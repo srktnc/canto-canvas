@@ -1,0 +1,41 @@
+@import "base.css";
+@function --u(--n) { result: calc(4px * var(--n)); }
+@layer studio {
+    #stage {
+        position:relative;
+        flex-grow:1;
+        background-image:url("embers");
+        background-size:cover;
+        overflow:hidden;
+        & > .head {
+            position:absolute; top:22px; left:32px; right:32px; height:44px;
+            justify-content:space-between;
+        }
+        & :is(.title,.brand) { font-family: Reading; }
+    }
+    .brand {font-size:25px; width:200px;height:36px;}
+    .edition {
+        flex-direction:row; width:200px;height:24px;
+        justify-content:space-between;align-items:center;
+        font-size:11px;letter-spacing:2px;font-weight:650;color:#b7afca;
+    }
+    .edition::before {content: attr(number) "    /";color:var(--accent);}
+    .title {position:absolute; bottom:62px; left:32px; font-size:50px; width:354px;height:62px;}
+    .hint {position:absolute; bottom:35px; left:34px; color:#ccc1d4; width:340px;height:23px;}
+    #garden { position:absolute; inset:0; }
+    #dock {
+        padding: --u(5) 32px;
+        height:164px; gap:14px;
+        border-top: 1px solid #443b55;
+        background:linear-gradient(110deg,#211c31,#161320);
+        & > Row:has(#play) {gap:16px;height:36px;}
+    }
+    #play {background:var(--accent);color:#261525;}
+    #reset {background:#352b45; color:#f5ebff; border:1px solid #564768;}
+    #play:hover {background:color-mix(in oklab, var(--accent), white 40%);}
+    #reset:hover {background:#58436d;}
+    .label {width:120px; font-weight:650;height:24px;}
+    .help {flex-grow:1; font-size:13px; color:#b9adc8; height:24px;}
+    #time {width:122px; text-align:right; color:var(--accent);height:24px;}
+    #track {flex-grow:1;}
+}

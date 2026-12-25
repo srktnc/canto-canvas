@@ -1,0 +1,21 @@
+<Window>
+    <Box id="stage">
+        <Row class="head">
+            <Text class="brand">Canto Canvas</Text>
+            <Text class="edition" number="04">MOTION STUDY</Text>
+        </Row>
+        <Canvas id="garden"/>
+        <Text class="title">Kinetic bloom</Text>
+        <Text class="hint">Drag the flower and release to spring back.</Text>
+    </Box>
+    <Box id="dock">
+        <Row class="bar">
+            <Button id="play">Pause</Button>
+            <Text class="label">Petal spread</Text>
+            <Text class="help">Drag the diamonds to retime</Text>
+            <Text id="time"/>
+            <Button id="reset">Reset</Button>
+        </Row>
+        <Canvas id="track"/>
+    </Box>
+</Window>

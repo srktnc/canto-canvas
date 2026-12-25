@@ -1,0 +1,8 @@
+@font-face { font-family: Reading; src: url("../../fonts/dmserifdisplay.ttf"); }
+@layer base, studio;
+@layer base {
+    :root { --accent: #ffb98b; --text: #fffbf7; --base: #13101f; }
+    Window { background: var(--base); color: var(--text); }
+    Row { flex-direction: row; align-items: center; }
+    Button { width: 78px; height: 32px; border-radius: 8px; font-size: 13px; text-align: center; font-weight: 650; }
+}

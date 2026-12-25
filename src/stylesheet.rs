@@ -16,8 +16,18 @@ impl Stylesheet {
     /// Recursively resolve local @import statements and @font-face rules.
     /// Paths are relative to the stylesheet containing the declaration.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
+        Self::with_resolver(path, |file| {
+            fs::read(file).map_err(|e| format!("{}: {e}", file.display()))
+        })
+    }
+    /// Resolve assets from an application-owned bundle or virtual filesystem.
+    /// The callback receives each source relative to the importing file.
+    pub fn with_resolver(
+        path: impl AsRef<Path>,
+        read: impl Fn(&Path) -> Result<Vec<u8>, String>,
+    ) -> Result<Self, String> {
         let mut sheet = Self::default();
-        sheet.append(path.as_ref(), &mut Vec::new())?;
+        sheet.append(path.as_ref(), &mut Vec::new(), &read)?;
         Ok(sheet)
     }
     pub fn parse(&self, xml: &str) -> Result<Ui, String> {
@@ -30,8 +40,13 @@ impl Stylesheet {
     pub fn css(&self) -> &str {
         &self.css
     }
-    fn append(&mut self, path: &Path, ancestors: &mut Vec<PathBuf>) -> Result<(), String> {
-        let path = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    fn append(
+        &mut self,
+        path: &Path,
+        ancestors: &mut Vec<PathBuf>,
+        read: &impl Fn(&Path) -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        let path = path.to_path_buf();
         if ancestors.len() >= 32 || ancestors.contains(&path) {
             return Err(format!(
                 "cyclic or too deeply nested import {}",
@@ -40,7 +55,8 @@ impl Stylesheet {
         }
         let dir = path.parent().ok_or("expected stylesheet file")?;
         ancestors.push(path.clone());
-        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let source =
+            String::from_utf8(read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
         let parts = css::tokens(&source)?;
         let mut rest = parts.as_slice();
         while let Some((first, tail)) = rest.split_first() {
@@ -51,7 +67,7 @@ impl Stylesheet {
                         .position(|part| part.raw == ";")
                         .ok_or("unterminated @import")?;
                     let file = local_path(dir, &css::serialize(&tail[..end]))?;
-                    self.append(&file, ancestors)?;
+                    self.append(&file, ancestors, read)?;
                     rest = &tail[end + 1..];
                 }
                 "@font-face" => {
@@ -71,13 +87,16 @@ impl Stylesheet {
                             }
                             "src" => file = Some(local_path(dir, &value)?),
                             _ => {
-                                return Err(format!("unsupported @font-face descriptor {}", d.name));
+                                return Err(format!(
+                                    "unsupported @font-face descriptor {}",
+                                    d.name
+                                ));
                             }
                         }
                     }
                     let name = family.ok_or("missing font-family")?;
                     let src = file.ok_or("missing font src")?;
-                    let data = fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+                    let data = read(&src)?;
                     self.fonts.insert(name, data);
                     rest = tail;
                 }
