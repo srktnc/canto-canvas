@@ -12,3 +12,4 @@ mod visual;
 mod css;
 mod values;
 mod typography;
+pub mod shader;
