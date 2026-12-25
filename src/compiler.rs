@@ -91,6 +91,12 @@ fn scoped(css: &str, scope: usize) -> Result<String, String> {
 }
 
 #[derive(Default)]
+struct Slots {
+    default: String,
+    named: BTreeMap<String, String>,
+}
+
+#[derive(Default)]
 struct Template {
     props: BTreeMap<String, String>,
     dependencies: Vec<PathBuf>,
@@ -99,7 +105,7 @@ struct Template {
     next_scope: usize,
 }
 impl Template {
-    fn file(&mut self, path: &Path, slot: &str) -> Result<String, String> {
+    fn file(&mut self, path: &Path, slots: &mut Slots) -> Result<String, String> {
         let path = path
             .canonicalize()
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -113,12 +119,12 @@ impl Template {
         self.dependencies.push(path.clone());
         let src = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let result = self
-            .component(&src, slot)
+            .component(&src, slots)
             .map_err(|e| format!("{}: {e}", path.display()));
         self.imports.pop();
         result
     }
-    fn component(&mut self, src: &str, slot: &str) -> Result<String, String> {
+    fn component(&mut self, src: &str, slots: &mut Slots) -> Result<String, String> {
         let doc = Document::parse(src).map_err(|e| e.to_string())?;
         let mut root = doc.root_element();
         let mut scope = None;
@@ -155,13 +161,13 @@ impl Template {
             }
             root = body.ok_or("empty component")?;
         }
-        self.expand(root, scope, slot)
+        self.expand(root, scope, slots)
     }
     fn expand(
         &mut self,
         n: Node<'_, '_>,
         scope: Option<usize>,
-        slot: &str,
+        slots: &mut Slots,
     ) -> Result<String, String> {
         if n.is_text() {
             return Ok(escape(n.text().unwrap_or("")));
@@ -173,15 +179,17 @@ impl Template {
             return Err("template nested too deeply".into());
         }
         let tag = n.tag_name().name();
-        if tag == "Slot" && !slot.trim().is_empty() {
-            return Ok(slot.to_owned());
-        }
-        let mut content = String::new();
-        for child in n.children() {
-            content.push_str(&self.expand(child, scope, slot)?)
-        }
         if tag == "Slot" {
-            return Ok(content);
+            if n.has_attribute("name") {
+                if let Some(content) = slots.named.remove(attr(n, "name")?) {
+                    return Ok(content);
+                }
+            } else if !slots.default.trim().is_empty() {
+                return Ok(slots.default.clone());
+            }
+        }
+        if tag == "Fill" {
+            return Err("<Fill> must be a direct child of <Include>".into());
         }
         if tag == "Include" {
             let path = self
@@ -190,7 +198,35 @@ impl Template {
                 .and_then(|p| p.parent())
                 .ok_or("Include requires compile_file")?
                 .join(attr(n, "src")?);
-            return self.file(&path, &content);
+            let mut supplied = Slots::default();
+            for child in n.children() {
+                if child.has_tag_name("Fill") {
+                    let name = attr(child, "name")?;
+                    let mut fill = String::new();
+                    for item in child.children() {
+                        fill.push_str(&self.expand(item, scope, slots)?);
+                    }
+                    if supplied.named.insert(name.into(), fill).is_some() {
+                        return Err(format!("duplicate fill {name}"));
+                    }
+                } else {
+                    supplied
+                        .default
+                        .push_str(&self.expand(child, scope, slots)?);
+                }
+            }
+            let expanded = self.file(&path, &mut supplied)?;
+            if let Some(name) = supplied.named.keys().next() {
+                return Err(format!("unknown slot {name} in {}", path.display()));
+            }
+            return Ok(expanded);
+        }
+        let mut content = String::new();
+        for child in n.children() {
+            content.push_str(&self.expand(child, scope, slots)?)
+        }
+        if tag == "Slot" {
+            return Ok(content);
         }
         let mut start = format!("<{tag}");
         if let Some(id) = scope {
@@ -212,6 +248,8 @@ struct Code<'a> {
     locals: Vec<String>,
     events: BTreeMap<String, bool>,
     arms: String,
+    updates: String,
+    initial: String,
     body: String,
 }
 impl Code<'_> {
@@ -286,6 +324,22 @@ impl Code<'_> {
             let value = a.value();
             if value.contains(['{', '}']) {
                 return Err(format!("only text accepts bindings; invalid {name}"));
+            }
+            if name.starts_with("bind-") {
+                let (field, event, assignment) = match (tag, name) {
+                    ("Slider", "bind-value") => {
+                        self.prop(value, "f32")?;
+                        ("value", "Slide(id, amount)", "*amount".to_owned())
+                    }
+                    ("Button", "bind-checked") => {
+                        self.prop(value, "bool")?;
+                        ("checked", "Click(id)", format!("!props.{value}"))
+                    }
+                    _ => return Err(format!("unsupported {name} on {tag}")),
+                };
+                writeln!(self.initial, "if let Some(control) = ui.get_mut({id:?}) {{ control.{field} = props.{value}; }}").unwrap();
+                writeln!(self.updates, "::canto_canvas::ui::Action::{event} if id == {id:?} => props.{value} = {assignment},").unwrap();
+                continue;
             }
             if !name.starts_with("on-") {
                 continue;
@@ -379,6 +433,8 @@ impl Template {
             sheet: Sheet::parse(&self.css)?,
             body: String::new(),
             arms: String::new(),
+            updates: String::new(),
+            initial: String::new(),
             locals: vec![],
             events: BTreeMap::new(),
         };
@@ -394,7 +450,23 @@ impl Template {
             writeln!(rust, "    {event}{},", if *slide { "(f32)" } else { "" }).unwrap();
         }
         writeln!(rust,"}}\npub fn event(action: &::canto_canvas::ui::Action) -> Option<Event> {{match action {{ {} _ => None }} }}",code.arms).unwrap();
-        writeln!(rust,"#[allow(clippy::vec_init_then_push, unused_variables)]\npub fn render(props: &Props) -> Result<::canto_canvas::ui::Ui,String> {{\nlet mut nodes = Vec::with_capacity({});\n{}::canto_canvas::ui::Ui::from_compiled({:?},nodes)\n}}",ui.elements().len(),code.body,self.css).unwrap();
+        writeln!(rust,"#[allow(clippy::vec_init_then_push, unused_variables)]\npub fn render(props: &Props) -> Result<::canto_canvas::ui::Ui,String> {{\nlet mut nodes = Vec::with_capacity({});\n{}",ui.elements().len(),code.body).unwrap();
+        if code.updates.is_empty() {
+            writeln!(
+                rust,
+                "::canto_canvas::ui::Ui::from_compiled({:?},nodes)\n}}",
+                self.css
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                rust,
+                "let mut ui = ::canto_canvas::ui::Ui::from_compiled({:?},nodes)?;\nsync(props, &mut ui);\nOk(ui)\n}}\npub fn sync(props: &Props, ui: &mut ::canto_canvas::ui::Ui) {{\n{}}}",
+                self.css, code.initial
+            )
+            .unwrap();
+            writeln!(rust,"pub fn update(props: &mut Props, action: &::canto_canvas::ui::Action) -> bool {{\nmatch action {{ {} _ => return false }}\ntrue\n}}",code.updates).unwrap();
+        }
         Ok(Generated {
             rust,
             template: xml,
@@ -410,18 +482,42 @@ pub fn compile(view: &str, css: &str) -> Result<Generated, String> {
         css: css.to_owned(),
         ..Template::default()
     };
-    let xml = doc.component(view, "")?;
+    let xml = doc.component(view, &mut Slots::default())?;
     doc.generate(xml)
 }
-/// Resolve includes relative to each containing .ui file.
-pub fn compile_file(view: &Path, style: &Path) -> Result<Generated, String> {
+fn expand_file(view: &Path, style: &Path) -> Result<(Template, String), String> {
     let css = fs::read_to_string(style).map_err(|e| format!("{}: {e}", style.display()))?;
     let mut doc = Template {
         css,
         dependencies: vec![style.to_owned()],
         ..Template::default()
     };
-    let xml = doc.file(view, "")?;
+    let xml = doc.file(view, &mut Slots::default())?;
+    Ok((doc, xml))
+}
+
+/// Expand runtime components without generating or evaluating Rust.
+pub(crate) fn live_component(view: &Path, style: &Path) -> Result<(String, String), String> {
+    let (doc, xml) = expand_file(view, style)?;
+    if !doc.props.is_empty() {
+        return Err("typed props require compile_file".into());
+    }
+    let parsed = Document::parse(&xml).map_err(|e| e.to_string())?;
+    if parsed.descendants().any(|node| {
+        node.attributes().any(|a| {
+            matches!(a.name(), "if" | "each")
+                || a.name().starts_with("bind-")
+                || a.name().starts_with("on-")
+        })
+    }) {
+        return Err("dynamic bindings require compile_file".into());
+    }
+    Ok((xml, doc.css))
+}
+
+/// Resolve includes relative to each containing .ui file.
+pub fn compile_file(view: &Path, style: &Path) -> Result<Generated, String> {
+    let (doc, xml) = expand_file(view, style)?;
     doc.generate(xml)
 }
 /// Build-script entry point. Returns every source path for Cargo's dependency list.
@@ -493,6 +589,23 @@ mod tests {
         let ui = Ui::parse(&result.template, &result.css).unwrap();
         assert_eq!(ui.computed(2)["color"], "blue");
         assert_eq!(ui.computed(3)["color"], "red");
+        fs::write(&b, "<Component><Style>Text{color:blue}</Style><Box><Slot name='title'/><Slot/><Slot name='footer'><Text>Fallback</Text></Slot></Box></Component>").unwrap();
+        fs::write(&a, "<Component><Style>Text{color:red}</Style><Include src='panel.ui'><Fill name='title'><Text>Title</Text></Fill><Text>Body</Text></Include></Component>").unwrap();
+        let result = compile_file(&a, &c).unwrap();
+        let ui = Ui::parse(&result.template, &result.css).unwrap();
+        assert_eq!(ui.elements()[1].text, "Title");
+        assert_eq!(ui.computed(1)["color"], "red");
+        assert_eq!(ui.elements()[2].text, "Body");
+        assert_eq!(ui.elements()[3].text, "Fallback");
+        assert_eq!(ui.computed(3)["color"], "blue");
+        for fill in [
+            "<Fill name='unknown'/>",
+            "<Fill name='title'/><Fill name='title'/>",
+        ] {
+            fs::write(&a, format!("<Include src='panel.ui'>{fill}</Include>")).unwrap();
+            assert!(compile_file(&a, &c).is_err());
+        }
+        fs::write(&a, "<Include src='panel.ui'/>").unwrap();
         fs::write(&b, "<Include src='main.ui'/>").unwrap();
         assert!(compile_file(&a, &c).err().unwrap().contains("cyclic"));
         for path in [a, b, c] {
@@ -500,6 +613,29 @@ mod tests {
         }
         fs::remove_dir(folder).unwrap();
     }
+    #[test]
+    fn two_way_bindings_are_typed_and_keep_existing_events() {
+        let source = "<Component><Prop name='gain' type='f32'/><Prop name='mute' type='bool'/><Box><Slider id='g' bind-value='gain' on-slide='Gain'/><Button id='m' bind-checked='mute'/></Box></Component>";
+        let rust = compile(source, "").unwrap().rust;
+        for statement in [
+            "control.value = props.gain",
+            "control.checked = props.mute",
+            "props.gain = *amount",
+            "props.mute = !props.mute",
+            "Event::Gain",
+        ] {
+            assert!(rust.contains(statement));
+        }
+        assert!(
+            compile(
+                &source.replace("bind-value='gain'", "bind-value='mute'"),
+                ""
+            )
+            .is_err()
+        );
+        assert!(compile(&source.replace("bind-checked", "bind-value"), "").is_err());
+    }
+
     #[test]
     fn typed_stream_rejects_invalid_depth_and_late_rule_indices() {
         let node = |depth, rules| CompiledNode {

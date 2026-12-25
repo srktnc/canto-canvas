@@ -2,6 +2,33 @@ use super::*;
 use crate::compiler::CompiledNode;
 
 impl Ui {
+    /// Call before the replacement's first layout, which clamps scroll
+    /// offsets to the new content. Never carry pointer capture across edits.
+    pub(crate) fn inherit_state(&mut self, previous: &Self) {
+        self.set_dark(previous.dark);
+        for (index, current) in self.elements.iter_mut().enumerate() {
+            let Some(&old_index) = previous.index.get(&current.id) else {
+                continue;
+            };
+            let old = &previous.elements[old_index];
+            if old.tag != current.tag {
+                continue;
+            }
+            current.checked = old.checked;
+            current.value = old.value;
+            current.scroll = old.scroll;
+            if previous.focus == Some(old_index) && !current.disabled {
+                self.focus = Some(index);
+            }
+            if let Some((selected, start, end)) = previous.selection
+                && selected == old_index
+                && current.text == old.text
+            {
+                self.selection = Some((index, start, end));
+            }
+        }
+    }
+
     /// Create a retained tree from the compiler's preorder stream. Dynamic
     /// conditionals and repeated rows affect depth, not the stylesheet indices.
     #[doc(hidden)]
