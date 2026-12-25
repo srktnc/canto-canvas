@@ -10,11 +10,15 @@ use crate::{
     style::{Sheet, Style},
 };
 use femtovg::{LayerEffects, Transform2D};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 use std::{
     collections::HashMap,
     sync::atomic::{AtomicU64, Ordering},
 };
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 fn revision() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -399,6 +403,7 @@ impl Ui {
         self.refresh_range(0..self.elements.len())
     }
     fn refresh_range(&mut self, range: std::ops::Range<usize>) {
+        self.sort_depth(range.clone());
         self.stats.transforms += range.len();
         for i in range {
             let (before, current) = self.elements.split_at_mut(i);
@@ -407,6 +412,7 @@ impl Ui {
             let mut world = Transform2D::identity();
             if let Some(parent) = el.parent {
                 let p = &before[parent];
+                m = p.project_child(el, m);
                 world = p.world;
                 let (mut dx, mut dy) = (-p.scroll.0, -p.scroll.1);
                 let style = &el.style.layout;

@@ -25,6 +25,7 @@ pub mod virtual_list;
 mod visual;
 pub mod widgets;
 
+pub mod application;
 pub mod design;
 #[cfg(feature = "desktop")]
 pub mod panel;

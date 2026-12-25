@@ -1,4 +1,8 @@
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 use wgpu::CurrentSurfaceTexture as Frame;
 use winit::{
     application::ApplicationHandler,
@@ -49,7 +53,7 @@ pub trait Scene {
 
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32);
     fn event(&mut self, _window: &Window, _event: WindowEvent) {}
-    fn wake(&mut self, _window: &Window) -> Option<std::time::Instant> {
+    fn wake(&mut self, _window: &Window) -> Option<Instant> {
         None
     }
     fn animating(&self) -> bool {

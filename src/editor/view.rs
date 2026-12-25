@@ -1,5 +1,6 @@
 use super::Document;
 use crate::{paint::*, typography::LineMap};
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 use arboard::Clipboard;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -86,6 +87,7 @@ pub struct Editor {
     pub placeholder: String,
     pub font: Option<femtovg::FontId>,
     pub clipboard_error: Option<String>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     clip: Option<Clipboard>,
     bounds: Rect,
     pointer: (f32, f32),
@@ -108,6 +110,7 @@ impl Editor {
             placeholder: String::new(),
             font: None,
             clipboard_error: None,
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             clip: None,
             bounds: Rect::default(),
             pointer: (-1., -1.),
@@ -241,6 +244,7 @@ impl Editor {
         }
         self.reveal = true;
     }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     fn clipboard(&mut self, op: char) -> Result<(), arboard::Error> {
         if self.clip.is_none() {
             self.clip = Some(Clipboard::new()?)
@@ -268,6 +272,10 @@ impl Editor {
             _ => (),
         }
         Ok(())
+    }
+    #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+    fn clipboard(&mut self, _op: char) -> Result<(), String> {
+        Err("Clipboard requires a host adapter on this platform".into())
     }
     fn key(&mut self, key: Key<&str>, text: Option<&str>) -> bool {
         let command = if cfg!(target_os = "macos") {
