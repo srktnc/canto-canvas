@@ -1,3 +1,4 @@
+mod cascade;
 mod scroll;
 use crate::{
     css::{self, Decl, Part, Selector, State, serialize, trim},
@@ -101,6 +102,7 @@ impl Query {
     }
 }
 struct Rule {
+    layer: usize,
     selector: Selector,
     props: Vec<Decl>,
     guards: Vec<(bool, Query)>,
@@ -108,6 +110,7 @@ struct Rule {
 #[derive(Default)]
 pub(crate) struct Sheet {
     rules: Vec<Rule>,
+    layers: HashMap<String, usize>,
     frames: HashMap<String, Keyframes>,
     pub parent_dependent: bool,
     pub responsive: bool,
@@ -128,49 +131,9 @@ impl Sheet {
                 .any(|s| css.contains(s)),
             ..Default::default()
         };
-        s.collect(&css::tokens(css)?, &[])?;
+        s.collect(&css::tokens(css)?, &[], &[], usize::MAX)?;
         s.rules.sort_by_key(|rule| rule.selector.specificity);
         Ok(s)
-    }
-    fn collect(&mut self, mut parts: &[Part], guards: &[(bool, Query)]) -> Result<(), String> {
-        while !trim(parts).is_empty() {
-            let i = parts
-                .iter()
-                .position(|p| p.raw == "{")
-                .ok_or("expected CSS rule block")?;
-            let head = trim(&parts[..i]);
-            let body = &parts[i].children;
-            parts = &parts[i + 1..];
-            let name = &head.first().ok_or("missing selector")?.raw;
-            match name.as_str() {
-                "@keyframes" => {
-                    let [key] = trim(&head[1..]) else {
-                        return Err("expected animation name".into());
-                    };
-                    self.frames
-                        .insert(key.raw.clone(), Keyframes::from_parts(body)?);
-                }
-                "@media" | "@container" => {
-                    let mut nested = guards.to_vec();
-                    for q in head[1..].split(|p| p.raw == "and") {
-                        nested.push((name == "@container", Query::parse(q)?))
-                    }
-                    self.collect(body, &nested)?;
-                }
-                _ if name.starts_with('@') => return Err(format!("unknown at-rule {name}")),
-                _ => {
-                    let props = css::declarations(body)?;
-                    for selector in head.split(|p| p.raw == ",") {
-                        self.rules.push(Rule {
-                            selector: Selector::parse(selector)?,
-                            props: props.clone(),
-                            guards: guards.to_vec(),
-                        });
-                    }
-                }
-            }
-        }
-        Ok(())
     }
     pub fn matching(&self, node: roxmltree::Node<'_, '_>) -> Vec<usize> {
         self.rules
@@ -195,19 +158,7 @@ impl Sheet {
             s.layout.direction = p.layout.direction;
             s.text = p.text.inherit();
         }
-        let mut props = vec![];
-        for &index in rules {
-            let rule = &self.rules[index];
-            if !rule.guards.iter().all(|(container, q)| {
-                q.matches(if *container { ctx.parent } else { ctx.viewport }, ctx.dark)
-            }) {
-                continue;
-            }
-            for decl in &rule.props {
-                props.push((rule.selector.state, decl));
-            }
-        }
-        props.sort_by_key(|(_, d)| d.important);
+        let props = self.applicable(rules, ctx);
         for (state, d) in &props {
             if d.name.starts_with("--") {
                 if *state != State::Base {
