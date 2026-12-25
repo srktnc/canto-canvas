@@ -1,3 +1,5 @@
 //! Canto Canvas — native Rust UI experiments.
 pub mod paint;
+mod snapshot;
 pub mod window;
+pub use snapshot::snapshot;

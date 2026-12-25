@@ -6,3 +6,5 @@ A native Rust UI engine built in small runnable steps.
 - `cargo run --example paint` — vector fills and DPI-aware text using FemtoVG on wgpu.
 
 The bundled Inter and DM Serif Display fonts retain their SIL Open Font Licenses in `fonts/`.
+
+Pass a PNG path to the paint example to render offscreen, e.g. `cargo run --example paint -- target/title.png`.

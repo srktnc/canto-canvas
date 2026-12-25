@@ -28,5 +28,8 @@ impl Scene for Title {
     }
 }
 fn main() {
+    if let Some(path) = std::env::args_os().nth(1) {
+        return canto_canvas::snapshot(path, 900, 480, 1., |gpu| Title(Canvas::new(gpu))).unwrap();
+    }
     window::run("Canto Canvas · Paint", |gpu| Title(Canvas::new(gpu))).unwrap();
 }
