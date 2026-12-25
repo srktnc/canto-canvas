@@ -265,6 +265,25 @@ impl Project {
         project.view()?;
         Ok(project)
     }
+    pub fn read_assets(&self, path: &Path) -> Result<Vec<Vec<u8>>, String> {
+        let Some(last) = self.layers.iter().filter_map(|l| l.asset).max() else {
+            return Ok(vec![]);
+        };
+        if last >= 128 {
+            return Err("Invalid image index".into());
+        }
+        (0..=last)
+            .map(|i| {
+                let png = path.with_file_name(format!("asset{i}.png"));
+                let svg = path.with_file_name(format!("asset{i}.svg"));
+                if png.exists() && svg.exists() {
+                    return Err(format!("Ambiguous asset{i}.png and .svg"));
+                }
+                fs::read(if png.is_file() { png } else { svg })
+                    .map_err(|e| format!("Cannot read asset{i}: {e}"))
+            })
+            .collect()
+    }
     pub fn read(path: &Path) -> Result<Self, String> {
         let read = |p: &Path| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
         let ext = path

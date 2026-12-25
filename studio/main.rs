@@ -1,5 +1,6 @@
 //! Canto Studio: a small visual editor built on the same renderer as its exports.
 mod design;
+mod draft;
 mod panels;
 mod project;
 mod source;
@@ -42,6 +43,10 @@ enum Tool {
     Preview,
     Export,
     Open,
+    Source,
+    Apply,
+    Cancel,
+    Tab(usize),
     Duplicate,
     Delete,
     Undo,
@@ -63,6 +68,8 @@ struct Drag {
 }
 struct Studio {
     project: Project,
+    draft: Option<draft::Draft>,
+    filename: String,
     view: Ui,
     assets: Vec<Vec<u8>>,
     selected: usize,
@@ -100,6 +107,8 @@ impl Studio {
         Self {
             view: project.view().unwrap(),
             project,
+            draft: None,
+            filename: "Postcard.ui".into(),
             selected: 0,
             selection: [0].into(),
             gap: 12.,
@@ -148,18 +157,7 @@ impl Studio {
         ) {
             let project = Project::read(path)?;
             let view = project.view()?;
-            let mut assets = vec![];
-            if let Some(last) = project.layers.iter().filter_map(|l| l.asset).max() {
-                if last >= 128 {
-                    return Err("Invalid image index".into());
-                }
-                for i in 0..=last {
-                    let bytes = fs::read(path.with_file_name(format!("asset{i}.png")))
-                        .or_else(|_| fs::read(path.with_file_name(format!("asset{i}.svg"))))
-                        .map_err(|e| e.to_string())?;
-                    assets.push(bytes)
-                }
-            }
+            let assets = project.read_assets(path)?;
             // Validate all decodes before replacing a single live image.
             let mut ready = vec![];
             for bytes in &assets {
@@ -179,6 +177,13 @@ impl Studio {
             for (i, id) in ready.into_iter().enumerate() {
                 c.register_image(&format!("asset{i}"), id)
             }
+            self.filename = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .chars()
+                .take(16)
+                .collect();
             self.assets = assets;
             self.project = project;
             self.view = view;
@@ -298,6 +303,10 @@ impl Studio {
             }
             Tool::Step(forward) => {
                 self.step_key(forward);
+                return;
+            }
+            Tool::Source => {
+                self.begin_source();
                 return;
             }
             Tool::Play => {
@@ -530,6 +539,11 @@ impl Scene for App {
     }
     fn event(&mut self, w: &Window, e: WindowEvent) {
         let s = &mut self.studio;
+        if s.draft.is_some() {
+            s.draft_event(&self.canvas, w, &e);
+            w.request_redraw();
+            return;
+        }
         if s.project.layers[s.selected].text.is_some() && !s.preview && s.selection.len() == 1 {
             let version = s.editor.document.revision();
             if s.editor.event(&self.canvas, w, &e) {
@@ -620,6 +634,7 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Character("e" | "E") if !s.preview => s.begin_source(),
                     Key::Character("0") => s.fit(),
                     Key::Character("[") => s.step_key(false),
                     Key::Character("]") => s.step_key(true),
@@ -669,22 +684,65 @@ impl Scene for App {
 }
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    match args.next().as_deref().and_then(|s| s.to_str()) {
-        Some("--snapshot") => {
-            snapshot(args.next().expect("PNG path"), 1280, 824, 1., App::new).unwrap()
+    let mut capture = None;
+    let mut open = None;
+    let mut source = false;
+    let mut export = None;
+    while let Some(option) = args.next() {
+        match option.to_str() {
+            Some("--source") => source = true,
+            Some("--snapshot") => capture = Some(args.next().expect("PNG path")),
+            Some("--open") => open = Some(args.next().expect(".ui, .css or .canto path")),
+            Some("--export") => export = Some(args.next().expect("new directory")),
+            _ => {
+                eprintln!(
+                    "Usage: canto-studio [--open FILE] [--source] [--snapshot FILE | --export NEW_FOLDER]"
+                );
+                std::process::exit(2)
+            }
         }
-        Some("--export") => Project::default()
-            .export(Path::new(&args.next().expect("new directory")), &[])
-            .unwrap(),
-        _ => window::run_windows(
+    }
+    if let Some(path) = export {
+        let result = if let Some(input) = open {
+            let input = Path::new(&input);
+            Project::read(input).and_then(|p| {
+                let images = p.read_assets(input)?;
+                p.export(Path::new(&path), &images)
+            })
+        } else {
+            Project::default().export(Path::new(&path), &[])
+        };
+        if let Err(e) = result {
+            eprintln!("Export failed: {e}");
+            std::process::exit(1)
+        }
+        return;
+    }
+    let create = |gpu: &Gpu| {
+        let mut app = App::new(gpu);
+        if let Some(path) = &open
+            && let Err(e) = app.studio.load(&mut app.canvas, Path::new(path))
+        {
+            eprintln!("Open failed: {e}");
+            std::process::exit(1)
+        }
+        if source {
+            app.studio.begin_source()
+        }
+        app
+    };
+    if let Some(path) = capture {
+        snapshot(path, 1280, 824, 1., create).unwrap();
+    } else {
+        window::run_windows(
             vec![
                 window::attributes("Canto Studio")
                     .with_inner_size(winit::dpi::LogicalSize::new(1280, 824))
                     .with_min_inner_size(winit::dpi::LogicalSize::new(1030, 740)),
             ],
-            |gpu, _| App::new(gpu),
+            |gpu, _| create(gpu),
         )
-        .unwrap(),
+        .unwrap()
     }
 }
 

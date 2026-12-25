@@ -38,7 +38,8 @@ fn diamond(c: &mut Canvas, x: f32, y: f32) {
 impl Studio {
     fn button(&mut self, c: &mut Canvas, r: Rect, name: &str, tool: Tool) {
         let hot = inside(r, self.pointer);
-        let prime = matches!(tool, Tool::Export);
+        let prime = matches!(tool, Tool::Export | Tool::Apply)
+            || matches!(tool,Tool::Tab(i) if self.draft.as_ref().is_some_and(|d|d.tab==i));
         fill(
             c,
             r,
@@ -66,6 +67,10 @@ impl Studio {
     }
     pub fn paint(&mut self, c: &mut Canvas, r: Rect) {
         self.targets.clear();
+        if self.draft.is_some() {
+            self.paint_source(c, r);
+            return;
+        }
         fill(c, r, 0., "101016");
         let w = r.w;
         let h = r.h;
@@ -223,9 +228,17 @@ impl Studio {
                 );
             }
         }
+        if !self.preview {
+            self.button(
+                c,
+                Rect::new(w - 389., 14., 75., 34.),
+                "Source",
+                Tool::Source,
+            );
+        }
         c.text(
             Rect::new(w * 0.5 - 70., 10., 140., 42.),
-            "Postcard.ui",
+            &self.filename,
             c.font(Color::hex(TEXT), 13., 590., false),
             Align::Center,
         );
@@ -622,6 +635,127 @@ impl Studio {
             h - 16.,
             11.,
             "K   Keyframe      Space   Play      P   Preview",
+            MUTED,
+        );
+    }
+}
+
+impl Studio {
+    fn paint_source(&mut self, c: &mut Canvas, r: Rect) {
+        let split = (r.w * 0.49).round();
+        fill(c, r, 0., "111118");
+        fill(c, Rect::new(0., 0., r.w, 62.), 0., PANEL);
+        fill(c, Rect::new(0., 61., r.w, 1.), 0., LINE);
+        c.text(
+            Rect::new(22., 10., 165., 42.),
+            "Canto Studio",
+            c.font(Color::hex(TEXT), 22., 400., true),
+            Align::Left,
+        );
+        label(c, 176., 31., 13., "/    Source", MUTED);
+        self.button(
+            c,
+            Rect::new(r.w - 223., 14., 88., 34.),
+            "Cancel",
+            Tool::Cancel,
+        );
+        let valid = self.draft.as_ref().unwrap().error.is_none();
+        let apply = Rect::new(r.w - 125., 14., 104., 34.);
+        if valid {
+            self.button(c, apply, "Apply", Tool::Apply);
+        } else {
+            fill(c, apply, 7., "262630");
+            label(c, apply.x + 34., 31., 12., "Apply", "747485");
+        }
+        self.button(c, Rect::new(20., 84., 102., 33.), "view.ui", Tool::Tab(0));
+        self.button(
+            c,
+            Rect::new(130., 84., 102., 33.),
+            "style.css",
+            Tool::Tab(1),
+        );
+        label(c, split + 32., 100., 14., "Live preview", TEXT);
+        self.button(
+            c,
+            Rect::new(r.w - 196., 84., 82., 33.),
+            if self.compact { "640 px" } else { "480 px" },
+            Tool::Size,
+        );
+        self.button(
+            c,
+            Rect::new(r.w - 106., 84., 86., 33.),
+            if self.playing.is_some() {
+                "Pause"
+            } else {
+                "Play"
+            },
+            Tool::Play,
+        );
+        let draft = self.draft.as_mut().unwrap();
+        let editor = &mut draft.editors[draft.tab];
+        editor.draw(c, Rect::new(20., 133., split - 40., r.h - 201.));
+        let status = draft
+            .error
+            .as_deref()
+            .unwrap_or("View and styles are valid");
+        let ink = if valid { "75dbb4" } else { "ff9e83" };
+        c.dot(26., r.h - 35., 4., Color::hex(ink));
+        label(
+            c,
+            40.,
+            r.h - 35.,
+            12.,
+            &status.chars().take(82).collect::<String>(),
+            ink,
+        );
+        let area = Rect::new(split, 133., r.w - split - 20., r.h - 201.);
+        fill(c, area, 10., "0c0c14");
+        let (cx, cy) = area.center();
+        let width = if self.compact { 480. } else { WIDTH };
+        let z = ((area.w - 56.) / width).min((area.h - 90.) / HEIGHT);
+        let left = cx - width * z / 2.;
+        let top = cy - HEIGHT * z / 2.;
+        label(
+            c,
+            left,
+            top - 22.,
+            12.,
+            &format!(
+                "{} × {}    ·    {:.2} s",
+                width,
+                HEIGHT,
+                self.time as f32 / 100.
+            ),
+            MUTED,
+        );
+        c.vg.save();
+        c.vg.translate(left, top);
+        c.vg.scale(z, z);
+        draft.preview.layout(width, HEIGHT);
+        draft.preview.draw_at(
+            c,
+            Duration::from_nanos((self.time as u64 * 10_000_000).min(2_999_999_999)),
+            |_, _| {},
+        );
+        c.vg.restore();
+        label(
+            c,
+            left,
+            top + HEIGHT * z + 25.,
+            12.,
+            if valid {
+                "Apply to edit the result on the canvas"
+            } else {
+                "Showing the last valid edit"
+            },
+            MUTED,
+        );
+        label(
+            c,
+            r.w - 314.,
+            r.h - 35.,
+            11.,
+            "Ctrl / Cmd + Enter    Apply       Esc    Cancel",
             MUTED,
         );
     }
