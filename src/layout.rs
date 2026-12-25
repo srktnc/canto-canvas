@@ -1,6 +1,8 @@
 //! CSS layout properties. Context-dependent units are resolved before this step.
 use std::str::FromStr;
-use taffy::{Overflow, prelude::*};
+use taffy::{
+    GridAutoTracks, GridTemplateArea, GridTemplateAreas, GridTemplateTracks, Overflow, prelude::*,
+};
 
 pub(crate) fn defaults() -> Style {
     // Canto containers have always defaulted to non-shrinking columns.
@@ -193,6 +195,146 @@ fn flow(s: &str) -> Result<(FlexDirection, FlexWrap), String> {
     ))
 }
 
+// Taffy's grid parser requires a unit even for zero (notably minmax(0,1fr)).
+fn tracks(s: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(s.len());
+    for part in s.split_inclusive(['(', ')', ',', ' ', '\n', '\t']) {
+        let word = part.trim_end_matches(['(', ')', ',', ' ', '\n', '\t']);
+        if word.starts_with('-') && word.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
+            return Err(format!("negative grid track {word}"));
+        }
+        out.push_str(word);
+        if word == "0" {
+            out.push_str("px");
+        }
+        out.push_str(&part[word.len()..]);
+    }
+    Ok(out)
+}
+
+fn template(s: &str) -> Result<GridTemplateTracks<String, GridTemplateComponent<String>>, String> {
+    if s == "none" {
+        return Ok(GridTemplateTracks::default());
+    }
+    parse(&tracks(s)?)
+}
+
+fn placement(s: &str) -> Result<GridPlacement, String> {
+    let p = parse(s.trim())?;
+    if p == GridPlacement::Span(0) {
+        return Err(format!("invalid grid span {s}"));
+    }
+    Ok(p)
+}
+
+fn implicit(start: &GridPlacement) -> GridPlacement {
+    if matches!(start, GridPlacement::NamedLine(_, 0)) {
+        start.clone()
+    } else {
+        GridPlacement::Auto
+    }
+}
+
+fn grid_line(s: &str) -> Result<Line<GridPlacement>, String> {
+    let (first, end) = s.split_once('/').map_or((s, None), |(a, b)| (a, Some(b)));
+    let start = placement(first)?;
+    let end = match end {
+        Some(v) => placement(v)?,
+        None => implicit(&start),
+    };
+    Ok(Line { start, end })
+}
+
+fn grid_area(s: &str) -> Result<(Line<GridPlacement>, Line<GridPlacement>), String> {
+    let mut parts = s.split('/').map(placement);
+    let row = parts.next().ok_or("missing row")??;
+    let col = parts.next().transpose()?.unwrap_or_else(|| implicit(&row));
+    let bottom = parts.next().transpose()?.unwrap_or_else(|| implicit(&row));
+    let right = parts.next().transpose()?.unwrap_or_else(|| implicit(&col));
+    if parts.next().is_some() {
+        return Err(format!("invalid grid area: {s}"));
+    }
+    Ok((
+        Line {
+            start: row,
+            end: bottom,
+        },
+        Line {
+            start: col,
+            end: right,
+        },
+    ))
+}
+
+fn areas(s: &str) -> Result<Option<GridTemplateAreas<String>>, String> {
+    if s == "none" {
+        return Ok(None);
+    }
+    let mut p = cssparser::Parser::new(s);
+    let mut names = std::collections::BTreeMap::new();
+    let (mut row_count, mut column_count) = (0u16, 0u16);
+    while !p.is_exhausted() {
+        let row = p
+            .expect_string()
+            .map_err(|_| "grid-template-areas requires quoted rows")?;
+        row_count = row_count
+            .checked_add(1)
+            .filter(|n| *n < u16::MAX)
+            .ok_or("too many grid rows")?;
+        let mut cols = 0u16;
+        for word in row.split_whitespace() {
+            cols = cols
+                .checked_add(1)
+                .filter(|n| *n < u16::MAX)
+                .ok_or("too many grid columns")?;
+            if word.trim_matches('.').is_empty() {
+                continue;
+            }
+            if word.contains('.') {
+                return Err(format!("invalid grid area name: {word}"));
+            }
+            let (area, count) = names.entry(word.to_string()).or_insert_with(|| {
+                (
+                    GridTemplateArea {
+                        name: word.into(),
+                        row_start: row_count,
+                        row_end: row_count + 1,
+                        column_start: cols,
+                        column_end: cols + 1,
+                    },
+                    0usize,
+                )
+            });
+            area.column_start = area.column_start.min(cols);
+            area.column_end = area.column_end.max(cols + 1);
+            area.row_end = row_count + 1;
+            *count += 1;
+        }
+        if cols == 0 || (column_count != 0 && column_count != cols) {
+            return Err("grid rows must be nonempty and equally wide".into());
+        }
+        column_count = cols;
+    }
+    if row_count == 0 {
+        return Err("missing grid template areas".into());
+    }
+    let mut areas = Vec::new();
+    for (area, count) in names.into_values() {
+        if count
+            != usize::from(area.row_end - area.row_start)
+                * usize::from(area.column_end - area.column_start)
+        {
+            return Err(format!("grid area {} must be rectangular", area.name));
+        }
+        areas.push(area);
+    }
+    Ok(Some(GridTemplateAreas {
+        areas,
+        row_count,
+        column_count,
+    }))
+}
+
 pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
     let v = v.trim();
     match key {
@@ -244,6 +386,27 @@ pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
         "align-self" => l.align_self = self_alignment(v)?,
         "justify-self" => l.justify_self = self_alignment(v)?,
         "place-self" => (l.align_self, l.justify_self) = pair(v, self_alignment)?,
+        "grid-template-columns" => {
+            let t = template(v)?;
+            l.grid_template_columns = t.tracks;
+            l.grid_template_column_names = t.line_names;
+        }
+        "grid-template-rows" => {
+            let t = template(v)?;
+            l.grid_template_rows = t.tracks;
+            l.grid_template_row_names = t.line_names;
+        }
+        "grid-template-areas" => l.grid_template_areas = areas(v)?,
+        "grid-auto-flow" => l.grid_auto_flow = parse(v)?,
+        "grid-auto-rows" => l.grid_auto_rows = parse::<GridAutoTracks>(&tracks(v)?)?.0,
+        "grid-auto-columns" => l.grid_auto_columns = parse::<GridAutoTracks>(&tracks(v)?)?.0,
+        "grid-column" => l.grid_column = grid_line(v)?,
+        "grid-row" => l.grid_row = grid_line(v)?,
+        "grid-row-start" => l.grid_row.start = placement(v)?,
+        "grid-column-start" => l.grid_column.start = placement(v)?,
+        "grid-row-end" => l.grid_row.end = placement(v)?,
+        "grid-column-end" => l.grid_column.end = placement(v)?,
+        "grid-area" => (l.grid_row, l.grid_column) = grid_area(v)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -340,6 +503,33 @@ mod tests {
         assert_eq!(flex_values("2").unwrap(), (2., 1., percent(0.)));
         assert_eq!(flex_values("none").unwrap(), (0., 0., auto()));
         assert!(flex_values("2 1 -3%").is_err());
+    }
+
+    #[test]
+    fn named_areas_and_repeated_tracks() {
+        let container = rules(&[
+            ("display", "grid"),
+            ("width", "340px"),
+            ("grid-template-columns", "repeat(3, minmax(0,1fr))"),
+            ("grid-template-rows", "20px 80px"),
+            ("gap", "10px"),
+            ("grid-template-areas", r#""head head head" "nav body body""#),
+        ]);
+        let mut tree = TaffyTree::<()>::new();
+        let body = tree.new_leaf(rules(&[("grid-area", "body")])).unwrap();
+        let head = tree
+            .new_leaf(rules(&[("grid-row", "1"), ("grid-column", "1 / span 3")]))
+            .unwrap();
+        let root = tree.new_with_children(container, &[body, head]).unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(head).unwrap().size.width, 340.);
+        let layout = tree.layout(body).unwrap();
+        assert_eq!(
+            (layout.location.x, layout.location.y, layout.size.width),
+            (117., 30., 223.)
+        );
+        assert!(areas(r#""a a" "b a""#).is_err());
+        assert!(grid_line("span 0").is_err());
     }
 
     #[test]
