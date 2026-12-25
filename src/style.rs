@@ -113,6 +113,9 @@ pub(crate) struct Sheet {
     pub responsive: bool,
 }
 impl Sheet {
+    pub(crate) fn rule_count(&self) -> usize {
+        self.rules.len()
+    }
     pub fn parse(css: &str) -> Result<Self, String> {
         let mut s = Self {
             parent_dependent: css.contains("@container")
