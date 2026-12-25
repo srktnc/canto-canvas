@@ -1,0 +1,20 @@
+<Component>
+    <Style>
+        .paper {
+            width: min(90%, 540px);
+            padding: 32px;
+            border-radius: 22px;
+            gap: 20px;
+            background: #f7f1e3;
+            box-shadow: 0 14px 28px #132c3450;
+        }
+        .divider { height: 1px; background: #b9b9a2; }
+    </Style>
+    <Box class="paper">
+        <Slot name="header"/>
+        <Box class="divider"/>
+        <Slot/>
+        <Box class="divider"/>
+        <Slot name="footer"/>
+    </Box>
+</Component>

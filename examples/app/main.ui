@@ -1,0 +1,26 @@
+<Component>
+    <Window>
+        <Include src="card.ui">
+            <Fill name="header">
+                <Row>
+                    <Text class="eyebrow" id="section">FIELD NOTES</Text>
+                    <Button id="language">EN / FR</Button>
+                </Row>
+            </Fill>
+            <Text id="title">On the shore</Text>
+            <Text id="excerpt"/>
+            <Row>
+                <Button id="read">Read entry</Button>
+                <Button id="bookmark">Bookmark</Button>
+                <Button id="undo">Undo</Button>
+            </Row>
+            <Fill name="footer">
+                <Row>
+                    <Button id="back">Back</Button>
+                    <Button id="forward">Forward</Button>
+                    <Text id="status"/>
+                </Row>
+            </Fill>
+        </Include>
+    </Window>
+</Component>

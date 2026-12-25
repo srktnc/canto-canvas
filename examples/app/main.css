@@ -1,0 +1,23 @@
+Window {
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(125deg, #315953, #152f38);
+    color: #15322d;
+}
+Row { flex-direction: row; align-items: center; gap: 12px; }
+.eyebrow { flex-grow: 1; letter-spacing: 2px; font-size: 13px; font-weight: 650; }
+#title { font-family: serif; font-size: 44px; }
+#excerpt { height: 100px; font-family: serif; font-size: 21px; line-height: 1.35; }
+#status { color: #396c5c; font-size: 14px; }
+Button {
+    padding: 0 14px;
+    height: 40px;
+    border-radius: 10px;
+    background: #e7e2d4;
+    font-size: 15px;
+    transition: background-color 160ms ease;
+}
+Button:hover { background: #d1d4bb; }
+#read { background: #1c5547; color: #fff6db; }
+#read:hover { background: #2c6e5c; }
+#bookmark:checked { background: #f7c66d; }
