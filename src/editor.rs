@@ -309,3 +309,8 @@ pub use view::{Editor, Highlighter, Span, rust_syntax};
 mod analysis;
 #[cfg(feature = "code")]
 pub use analysis::{Analysis, Language, Section};
+
+#[cfg(feature = "code")]
+mod workspace;
+#[cfg(feature = "code")]
+pub use workspace::{FileItem, SourceFile, Workspace};
