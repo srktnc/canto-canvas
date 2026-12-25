@@ -1,0 +1,13 @@
+[package]
+name = "canto-egui-comparison"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+canto-canvas = { path = "../.." }
+egui = "=0.38.1"
+egui-wgpu = "=0.38.1"
+wgpu = "=31.0.1"
+pollster = "0.4"
+png = "0.18"
