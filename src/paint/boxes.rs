@@ -72,6 +72,7 @@ struct Pipeline {
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
     offset: [f32; 2],
+    bundle: Option<(usize, wgpu::RenderBundle)>,
 }
 impl Pipeline {
     fn buffer(device: &Device, count: usize) -> wgpu::Buffer {
@@ -140,6 +141,7 @@ impl Pipeline {
             uniform,
             group,
             offset: [0.; 2],
+            bundle: None,
             format,
             pipeline,
             buffer: Self::buffer(device, count),
@@ -205,6 +207,7 @@ impl Boxes {
         if p.buffer.size() < n as u64 * STRIDE {
             p.buffer = Pipeline::buffer(device, n);
             p.uploaded.clear();
+            p.bundle = None;
         }
         if p.offset != offset {
             queue.write_buffer(&p.uniform, 0, offset.map(f32::to_ne_bytes).as_flattened());
@@ -222,6 +225,22 @@ impl Boxes {
                 dirty.start as u64 * STRIDE,
                 self.data[dirty].as_flattened().as_flattened(),
             );
+        }
+        // A retained run uses the same buffer and pipeline even when its
+        // parent moves. Record once per instance count, never per frame.
+        if reuse && p.bundle.as_ref().is_none_or(|(count, _)| *count != n) {
+            let mut b = device.create_render_bundle_encoder(&wgpu::RenderBundleEncoderDescriptor {
+                label: Some("Canto retained run"),
+                color_formats: &[Some(p.format)],
+                depth_stencil: None,
+                sample_count: 1,
+                multiview: None,
+            });
+            b.set_pipeline(&p.pipeline);
+            b.set_bind_group(0, &p.group, &[]);
+            b.set_vertex_buffer(0, p.buffer.slice(..));
+            b.draw(0..4, 0..n as u32);
+            p.bundle = Some((n, b.finish(&Default::default())));
         }
         let mut encoder = device.create_command_encoder(&Default::default());
         {
@@ -252,10 +271,14 @@ impl Boxes {
             });
             let [x, y, w, h] = scissor;
             pass.set_scissor_rect(x, y, w, h);
-            pass.set_pipeline(&p.pipeline);
-            pass.set_bind_group(0, &p.group, &[]);
-            pass.set_vertex_buffer(0, p.buffer.slice(..));
-            pass.draw(0..4, 0..n as u32);
+            if reuse && let Some((_, bundle)) = &p.bundle {
+                pass.execute_bundles(std::iter::once(bundle));
+            } else {
+                pass.set_pipeline(&p.pipeline);
+                pass.set_bind_group(0, &p.group, &[]);
+                pass.set_vertex_buffer(0, p.buffer.slice(..));
+                pass.draw(0..4, 0..n as u32);
+            }
         }
 
         #[cfg(feature = "profiling")]
