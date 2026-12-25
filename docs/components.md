@@ -29,6 +29,10 @@ A local Git checkout supplies a path dependency and a seed lockfile for offline 
 | `canto inspect` | Opens the starter's layout and motion inspector. Press I to toggle it. |
 | `canto lsp` | Speaks framed JSON-RPC over stdio. See [VS Code setup](../editors/vscode/README.md). |
 
+For a second starter, run `canto new mixer --template controls --theme light`. Both `counter` and `controls` support `dark` and `light`. The default is the dark counter. The controls model handles a two-way slider, toggle button and reset action. In either project, edit `src/model.rs` for events and `src/main.rs` for the window and inspector.
+
+Run `canto component panel.ui` to create a reusable panel with a title slot and a default body. The command leaves existing files untouched. Use `<Include src="panel.ui"/>` to insert it in your view. See the [application guide](application.md) for named fills and the generated two-way binding API. The [editor guide](../editors/vscode/README.md) covers local VSIX packaging and JetBrains TextMate setup.
+
 The CLI expects a single-binary project. The generated app implements `--snapshot` and `--inspect`. Keep these entry points if you replace the starter. In dev mode changes to UI, CSS, Rust or TOML files under the project trigger a rebuild. The previous app remains available after a build error. A successful rebuild restarts the app and resets its in-memory state. For state-preserving edits on a runtime-parsed view, see [LiveView](../src/live.rs).
 
 ## Build-time views
@@ -47,7 +51,7 @@ The starter calls [compile_to](../src/compiler.rs) in [build.rs](../src/bin/temp
 
 ```rust
 mod counter {
-    include!(concat!(env!("OUT_DIR"), "/counter.rs"));
+    include!(concat!(env!("OUT_DIR"), "/view.rs"));
 }
 
 let mut ui = counter::render(&counter::Props { count: 42 })?;
@@ -72,7 +76,7 @@ The generated Rust constructs the element tree directly. It stores static CSS se
 </Component>
 ```
 
-The imported `panel.ui` can provide one unnamed slot. Slot contents keep the caller's styling scope.
+The imported `panel.ui` can provide a default slot and named slots. Slot contents keep the caller's styling scope.
 
 ```xml
 <Component>
@@ -84,7 +88,7 @@ The imported `panel.ui` can provide one unnamed slot. Slot contents keep the cal
 </Component>
 ```
 
-Supported props are `String`, `i32`, `u32`, `usize`, `f32`, `bool` and `Vec<String>`. Escape angle brackets in XML attributes. Included fragments share the component's prop namespace. Bindings use simple names in text. Arbitrary Rust expressions and dynamic attributes are unsupported. Conditions and lists are evaluated when `render` is called. Re-render for structural changes. Repeated nodes must be ID-free. Avoid sibling or position-dependent selectors with conditional or repeated nodes. Scoped styles take ordinary rules. Put at-rules in the global stylesheet.
+Supported props are `String`, `i32`, `u32`, `usize`, `f32`, `bool` and `Vec<String>`. Escape angle brackets in XML attributes. Included fragments share the component's prop namespace. Use simple prop names in text, `bind-value` on a Slider and `bind-checked` on a Button. Other dynamic attributes and arbitrary Rust expressions are unsupported. Conditions and lists are evaluated when `render` is called. Re-render for structural changes. Repeated nodes must be ID-free. Avoid sibling or position-dependent selectors with conditional or repeated nodes. Scoped styles take ordinary rules. Put at-rules in the global stylesheet.
 
 ## Local reactive state
 
@@ -113,6 +117,6 @@ let _binding = count.bind_text(&view, "value")?;
 count.set(5);
 ```
 
-Drop any outstanding view borrow before writing to a bound signal. The binding calls `Ui::set_text`, so request a redraw after updating the model. See the [generated app's event routing](../src/bin/templates/main.rs.in).
+Drop any outstanding view borrow before writing to a bound signal. The binding calls `Ui::set_text`, so request a redraw after updating the model. See the [generated app's event routing](../src/bin/templates/counter.rs.in).
 
 Signals belong to one UI thread. For async work use `let (sender, inbox) = canto_canvas::reactive::inbox(initial)`. Send results from a worker and wake the host window. On the UI thread, `inbox.drain()` publishes the newest queued result to `inbox.value`. The engine starts no executor or worker of its own.

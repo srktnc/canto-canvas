@@ -4,7 +4,7 @@ use std::{
 };
 
 fn main() {
-    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("counter.rs");
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("view.rs");
     let inputs =
         canto_canvas::compiler::compile_to(Path::new("app.ui"), Path::new("style.css"), &output)
             .unwrap_or_else(|message| panic!("Canto UI error: {message}"));

@@ -1,0 +1,21 @@
+<Component name="Controls">
+    <Prop name="gain" type="f32"/>
+    <Prop name="mute" type="bool"/>
+    <Style>
+        Slider { height: 34px; }
+        #mute:checked { background: #a64439; }
+        Row { justify-content: center; }
+    </Style>
+    <Window>
+        <Box class="card">
+            <Text class="brand">CANTO   /   02</Text>
+            <Text class="title">Output level</Text>
+            <Text id="value">50%</Text>
+            <Slider id="level" bind-value="gain"/>
+            <Row>
+                <Button id="mute" bind-checked="mute">Mute</Button>
+                <Button id="reset" on-click="Reset">Reset</Button>
+            </Row>
+        </Box>
+    </Window>
+</Component>

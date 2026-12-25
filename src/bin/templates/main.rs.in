@@ -1,65 +1,42 @@
 use canto_canvas::{
     inspector::Inspector,
     paint::Canvas,
-    reactive::{Effect, Signal, signal},
-    ui::{Pointer, Ui},
+    ui::Pointer,
     window::{self, Gpu, Scene},
 };
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::time::Instant;
 use winit::{
     event::{MouseButton, WindowEvent},
     keyboard::Key,
     window::Window,
 };
 
-mod counter {
-    include!(concat!(env!("OUT_DIR"), "/counter.rs"));
-}
+mod model;
 
-struct Counter {
-    ui: Rc<RefCell<Ui>>,
-    count: Signal<i32>,
-    _text_binding: Effect,
+struct App {
+    model: model::Model,
     canvas: Canvas,
     cursor: (f32, f32),
     inspector: Inspector,
 }
 
-impl Counter {
+impl App {
     fn new(gpu: &Gpu) -> Self {
-        let props = counter::Props::default();
-        let ui = Rc::new(RefCell::new(counter::render(&props).unwrap()));
-        let count = signal(props.count);
-        let binding = count.bind_text(&ui, "value").unwrap();
         let mut inspector = Inspector::default();
         if std::env::args_os().any(|a| a == "--inspect") {
             inspector.toggle()
         }
         Self {
-            ui,
-            count,
-            _text_binding: binding,
+            model: model::Model::new(),
             canvas: Canvas::new(gpu),
             cursor: (-1., -1.),
             inspector,
         }
     }
-
-    fn pointer(&mut self, phase: Pointer) {
-        let (x, y) = self.cursor;
-        let action = self.ui.borrow_mut().pointer(x, y, phase);
-        if let Some(event) = action.as_ref().and_then(counter::event) {
-            match event {
-                counter::Event::Add => self.count.update(|x| *x = x.saturating_add(1)),
-                counter::Event::Subtract => self.count.update(|x| *x = x.saturating_sub(1)),
-                counter::Event::Reset => self.count.set(0),
-            }
-        }
-    }
 }
-impl Scene for Counter {
+impl Scene for App {
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32) {
-        let mut ui = self.ui.borrow_mut();
+        let mut ui = self.model.ui.borrow_mut();
         self.canvas.frame(gpu, target, scale, |canvas, r| {
             let start = Instant::now();
             ui.layout(r.w, r.h);
@@ -69,28 +46,31 @@ impl Scene for Counter {
         });
     }
     fn animating(&self) -> bool {
-        self.ui.borrow().animating()
+        self.model.ui.borrow().animating()
     }
     fn event(&mut self, window: &Window, event: WindowEvent) {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(window.scale_factor());
                 self.cursor = (p.x, p.y);
-                self.pointer(Pointer::Move);
+                self.model.pointer(self.cursor, Pointer::Move);
             }
             WindowEvent::MouseInput {
                 button: MouseButton::Left,
                 state,
                 ..
             } => {
-                self.pointer(if state.is_pressed() {
-                    Pointer::Down
-                } else {
-                    Pointer::Up
-                });
+                self.model.pointer(
+                    self.cursor,
+                    if state.is_pressed() {
+                        Pointer::Down
+                    } else {
+                        Pointer::Up
+                    },
+                );
             }
             WindowEvent::CursorLeft { .. } | WindowEvent::Focused(false) => {
-                self.ui.borrow_mut().cancel()
+                self.model.ui.borrow_mut().cancel()
             }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state.is_pressed()
@@ -109,21 +89,8 @@ fn main() {
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() == Some(std::ffi::OsStr::new("--snapshot")) {
         let path = args.next().expect("expected output PNG path");
-        canto_canvas::snapshot(path, 960, 680, 1., Counter::new).unwrap()
+        canto_canvas::snapshot(path, 960, 680, 1., App::new).unwrap()
     } else {
-        window::run("Canto · Counter", Counter::new).unwrap()
+        window::run(model::TITLE, App::new).unwrap()
     }
-}
-
-#[test]
-fn compiled_view_and_events() {
-    use canto_canvas::ui::Action;
-    let mut ui = counter::render(&counter::Props { count: 42 }).unwrap();
-    ui.try_layout(960., 680.).unwrap();
-    assert_eq!(ui.get("value").unwrap().text, "42");
-    let (x, y) = ui.get("add").unwrap().bounds.center();
-    ui.pointer(x, y, Pointer::Down);
-    let action = ui.pointer(x, y, Pointer::Up).unwrap();
-    assert_eq!(action, Action::Click("add".into()));
-    assert_eq!(counter::event(&action), Some(counter::Event::Add));
 }

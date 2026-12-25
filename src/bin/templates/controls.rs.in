@@ -1,0 +1,70 @@
+use canto_canvas::ui::{Pointer, Ui};
+use std::cell::RefCell;
+
+pub const TITLE: &str = "Canto · Controls";
+
+mod panel {
+    include!(concat!(env!("OUT_DIR"), "/view.rs"));
+}
+
+pub struct Model {
+    pub ui: RefCell<Ui>,
+    props: panel::Props,
+}
+impl Model {
+    pub fn new() -> Self {
+        let props = panel::Props {
+            gain: 0.5,
+            mute: false,
+        };
+        let ui = RefCell::new(panel::render(&props).unwrap());
+        Self { ui, props }
+    }
+
+    pub fn pointer(&mut self, (x, y): (f32, f32), phase: Pointer) {
+        let ui = self.ui.get_mut();
+        let Some(action) = ui.pointer(x, y, phase) else {
+            return;
+        };
+        if panel::update(&mut self.props, &action) {
+            panel::sync(&self.props, ui);
+        } else if panel::event(&action) == Some(panel::Event::Reset) {
+            self.props = panel::Props {
+                gain: 0.5,
+                mute: false,
+            };
+            panel::sync(&self.props, ui);
+        } else {
+            return;
+        }
+        let label = if self.props.mute {
+            "Off".to_owned()
+        } else {
+            format!("{:.0}%", self.props.gain * 100.)
+        };
+        ui.set_text("value", &label);
+    }
+}
+
+#[test]
+fn controls_update_in_both_directions() {
+    let mut model = Model::new();
+    model.ui.get_mut().try_layout(960., 680.).unwrap();
+    for id in ["mute", "reset"] {
+        let point = model.ui.get_mut().get(id).unwrap().bounds.center();
+        model.pointer(point, Pointer::Down);
+        model.pointer(point, Pointer::Up);
+        assert_eq!(model.props.mute, id == "mute");
+        assert_eq!(
+            model.ui.get_mut().get("mute").unwrap().checked,
+            model.props.mute
+        );
+    }
+    let rect = model.ui.get_mut().get("level").unwrap().bounds;
+    model.pointer((rect.x + rect.w * 0.8, rect.center().1), Pointer::Down);
+    assert!(model.props.gain > 0.75);
+    assert_eq!(
+        model.ui.get_mut().get("level").unwrap().value,
+        model.props.gain
+    );
+}

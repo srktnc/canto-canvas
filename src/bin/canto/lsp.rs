@@ -92,7 +92,7 @@ fn completions(css: bool) -> Vec<Value> {
             .collect()
     } else {
         ["Window","Row","Box","Text","Button","Slider","Image","Canvas","ProjectedScene",
-            "Component","Include","Prop","Slot","Style","id","class","src","on-click","on-slide","each","if"]
+            "Component","Include","Prop","Slot","Fill","Style","name","type","bind-checked","bind-value","id","class","src","on-click","on-slide","each","if"]
             .into_iter().map(|s|json!({"label":s,"kind":if s.starts_with(char::is_uppercase){7}else{10},"detail":"Canto UI"})).collect()
     }
 }

@@ -1,0 +1,9 @@
+<Component>
+    <Style>
+        .panel { padding: 20px; gap: 12px; border-radius: 16px; }
+    </Style>
+    <Box class="panel">
+        <Slot name="title"><Text>Panel</Text></Slot>
+        <Slot><Text>Content</Text></Slot>
+    </Box>
+</Component>

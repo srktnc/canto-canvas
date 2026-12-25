@@ -4,7 +4,7 @@ mod lsp;
 use canto_canvas::compiler;
 use std::{
     env, fs,
-    io::{self, BufRead, BufReader},
+    io::{self, BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode, Stdio},
     thread,
@@ -12,7 +12,8 @@ use std::{
 };
 
 const HELP: &str = "Canto Canvas
-  canto new DIRECTORY
+  canto new DIRECTORY [--template counter|controls] [--theme dark|light]
+  canto component FILE.ui
   canto check [VIEW.ui STYLE.css]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
   canto dev                   rebuild and relaunch on source changes
@@ -41,7 +42,48 @@ fn source_checkout(explicit: Option<PathBuf>, built_in: &Path) -> Result<Option<
     Ok(Some(dir.canonicalize()?))
 }
 
-fn new_project(dir: &Path) -> Result<()> {
+struct Starter {
+    model: &'static str,
+    view: &'static str,
+    css: String,
+}
+fn starter(options: &[&str]) -> Result<Starter> {
+    let (mut template, mut theme) = (None, None);
+    for pair in options.chunks(2) {
+        match pair {
+            ["--template", name] if template.is_none() => template = Some(*name),
+            ["--theme", name] if theme.is_none() => theme = Some(*name),
+            _ => return Err(HELP.into()),
+        }
+    }
+    let (model, view) = match template.unwrap_or("counter") {
+        "counter" => (
+            include_str!("templates/counter.rs.in"),
+            include_str!("templates/app.ui"),
+        ),
+        "controls" => (
+            include_str!("templates/controls.rs.in"),
+            include_str!("templates/controls.ui"),
+        ),
+        other => return Err(format!("unknown template {other}").into()),
+    };
+    let mut css = include_str!("templates/style.css").to_owned();
+    match theme.unwrap_or("dark") {
+        "light" => css.push_str(include_str!("templates/light.css")),
+        "dark" => (),
+        other => return Err(format!("unknown theme {other}").into()),
+    }
+    Ok(Starter { model, view, css })
+}
+fn component(path: &Path) -> Result<()> {
+    if path.extension().and_then(|ext| ext.to_str()) != Some("ui") {
+        return Err("expected a .ui file".into());
+    }
+    fs::File::create_new(path)?.write_all(include_bytes!("templates/component.ui"))?;
+    Ok(())
+}
+
+fn new_project(dir: &Path, starter: Starter) -> Result<()> {
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
@@ -97,8 +139,9 @@ debug = 0
         (".gitignore", "/target\n/preview.png\n"),
         ("build.rs", include_str!("templates/build.rs.in")),
         ("src/main.rs", include_str!("templates/main.rs.in")),
-        ("app.ui", include_str!("templates/app.ui")),
-        ("style.css", include_str!("templates/style.css")),
+        ("src/model.rs", starter.model),
+        ("app.ui", starter.view),
+        ("style.css", starter.css.as_str()),
     ] {
         fs::write(dir.join(file), text)?;
     }
@@ -211,7 +254,8 @@ fn cli() -> Result<()> {
     match args.as_slice() {
         [] | ["--help" | "-h" | "help"] => println!("{HELP}"),
         ["--version" | "-V"] => println!("canto {}", env!("CARGO_PKG_VERSION")),
-        ["new", path] => new_project(Path::new(path))?,
+        ["new", path, options @ ..] => new_project(Path::new(path), starter(options)?)?,
+        ["component", path] => component(Path::new(path))?,
         ["check"] | ["check", _, _] => {
             let view = Path::new(args.get(1).copied().unwrap_or("app.ui"));
             let css = Path::new(args.get(2).copied().unwrap_or("style.css"));
@@ -259,6 +303,20 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validate_starter_combinations_and_reject_bad_flags() {
+        for name in ["counter", "controls"] {
+            for theme in ["dark", "light"] {
+                let app = starter(&["--theme", theme, "--template", name]).unwrap();
+                compiler::compile(app.view, &app.css).unwrap();
+            }
+        }
+        assert!(starter(&["--template", "typo"]).is_err());
+        assert!(starter(&["--theme", "dark", "--theme", "light"]).is_err());
+        assert!(starter(&["--theme"]).is_err());
+        compiler::compile(include_str!("templates/component.ui"), "").unwrap();
+    }
+
     #[test]
     fn registry_installs_and_relocated_binaries_use_a_version_dependency() {
         let isolated = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/templates");

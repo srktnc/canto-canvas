@@ -1,0 +1,55 @@
+use canto_canvas::{
+    reactive::{Effect, Signal, signal},
+    ui::{Pointer, Ui},
+};
+use std::{cell::RefCell, rc::Rc};
+
+pub const TITLE: &str = "Canto · Counter";
+
+mod counter {
+    include!(concat!(env!("OUT_DIR"), "/view.rs"));
+}
+
+pub struct Model {
+    pub ui: Rc<RefCell<Ui>>,
+    count: Signal<i32>,
+    _text_binding: Effect,
+}
+
+impl Model {
+    pub fn new() -> Self {
+        let props = counter::Props::default();
+        let ui = Rc::new(RefCell::new(counter::render(&props).unwrap()));
+        let count = signal(props.count);
+        let binding = count.bind_text(&ui, "value").unwrap();
+        Self {
+            ui,
+            count,
+            _text_binding: binding,
+        }
+    }
+
+    pub fn pointer(&mut self, (x, y): (f32, f32), phase: Pointer) {
+        let action = self.ui.borrow_mut().pointer(x, y, phase);
+        if let Some(event) = action.as_ref().and_then(counter::event) {
+            match event {
+                counter::Event::Add => self.count.update(|x| *x = x.saturating_add(1)),
+                counter::Event::Subtract => self.count.update(|x| *x = x.saturating_sub(1)),
+                counter::Event::Reset => self.count.set(0),
+            }
+        }
+    }
+}
+
+#[test]
+fn compiled_view_and_events() {
+    use canto_canvas::ui::Action;
+    let mut ui = counter::render(&counter::Props { count: 42 }).unwrap();
+    ui.try_layout(960., 680.).unwrap();
+    assert_eq!(ui.get("value").unwrap().text, "42");
+    let (x, y) = ui.get("add").unwrap().bounds.center();
+    ui.pointer(x, y, Pointer::Down);
+    let action = ui.pointer(x, y, Pointer::Up).unwrap();
+    assert_eq!(action, Action::Click("add".into()));
+    assert_eq!(counter::event(&action), Some(counter::Event::Add));
+}
