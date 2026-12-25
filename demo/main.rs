@@ -147,7 +147,7 @@ impl Scene for Studio {
         });
     }
     fn animating(&self) -> bool {
-        !self.state.paused && !self.state.dragging
+        self.ui.animating() || (!self.state.paused && !self.state.dragging)
     }
     fn event(&mut self, window: &Window, event: WindowEvent) {
         match event {

@@ -1,14 +1,14 @@
-use crate::motion::{Transform, scalar};
+use crate::motion::{Patch, Transform, Transitions, Visual, scalar};
 use crate::paint::{Align, Color};
 use taffy::prelude::*;
 
 pub(crate) struct Style {
     pub layout: taffy::Style,
-    pub bg: Option<Color>,
-    pub opacity: f32,
-    pub transform: Transform,
-    pub hover: Option<Color>,
-    pub checked: Option<Color>,
+    pub base: Visual,
+    pub hover: Patch,
+    pub checked: Patch,
+    pub active: Patch,
+    pub transitions: Transitions,
     pub border: Option<Color>,
     pub radius: f32,
     pub size: f32,
@@ -25,11 +25,11 @@ impl Default for Style {
                 flex_shrink: 0.,
                 ..Default::default()
             },
-            bg: None,
-            opacity: 1.,
-            transform: Transform::default(),
-            hover: None,
-            checked: None,
+            base: Visual::default(),
+            hover: Patch::default(),
+            checked: Patch::default(),
+            active: Patch::default(),
+            transitions: Transitions::default(),
             border: None,
             radius: 0.,
             size: 14.,
@@ -57,6 +57,7 @@ impl<'a> Sheet<'a> {
             let selector = selector.trim();
             let base = selector.split_once(':').map_or(selector, |(s, _)| s);
             if selector.contains(':')
+                && !selector.ends_with(":active")
                 && !selector.ends_with(":hover")
                 && !selector.ends_with(":checked")
             {
@@ -71,10 +72,11 @@ impl<'a> Sheet<'a> {
                 let (k, v) = entry
                     .split_once(':')
                     .ok_or_else(|| format!("bad declaration {entry}"))?;
-                if selector != base && k.trim() != "background" {
-                    return Err("only background can change with state".into());
+                if selector != base {
+                    check.hover.set(k.trim(), v.trim())?
+                } else {
+                    check.set(k.trim(), v.trim())?;
                 }
-                check.set(k.trim(), v.trim())?;
                 props.push((k.trim(), v.trim()));
             }
             rules.push((selector, props));
@@ -104,8 +106,9 @@ impl<'a> Sheet<'a> {
             {
                 for &(k, v) in props {
                     match state {
-                        "hover" => style.hover = Some(color(v)?),
-                        "checked" => style.checked = Some(color(v)?),
+                        "hover" => style.hover.set(k, v)?,
+                        "active" => style.active.set(k, v)?,
+                        "checked" => style.checked.set(k, v)?,
                         _ => style.set(k, v)?,
                     }
                 }
@@ -130,6 +133,17 @@ fn color(s: &str) -> Result<Color, String> {
         Ok(Color::hex(s))
     } else {
         Err(format!("invalid color {s}"))
+    }
+}
+impl Patch {
+    pub fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
+        match key {
+            "opacity" => self.opacity = Some(scalar(v)?.clamp(0., 1.)),
+            "transform" => self.transform = Some(Transform::parse(v)?),
+            "background" => self.bg = Some(color(v)?),
+            _ => return Err(format!("unsupported animated property {key}")),
+        }
+        Ok(())
     }
 }
 impl Style {
@@ -170,9 +184,12 @@ impl Style {
                     right: length(x),
                 };
             }
-            ("opacity", _) => self.opacity = scalar(v)?.clamp(0., 1.),
-            ("transform", _) => self.transform = Transform::parse(v)?,
-            ("background", _) => self.bg = Some(color(v)?),
+            ("background" | "transform" | "opacity", _) => {
+                let mut patch = Patch::default();
+                patch.set(key, v)?;
+                patch.apply(&mut self.base);
+            }
+            ("transition", _) => self.transitions = Transitions::parse(v)?,
             ("border-color", _) => self.border = Some(color(v)?),
             ("border-radius", _) => self.radius = number(v)?,
             ("font-size", _) => self.size = number(v)?,

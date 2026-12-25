@@ -36,3 +36,11 @@ Button:hover { background: #292932; }
 .swatch:checked { background: #ece7ff; }
 .parameter { gap: 8px; }
 Slider { height: 24px; color: #b69aff; }
+
+/* Paint-only feedback also runs with the artwork paused. */
+Button {
+    transition: transform 160ms ease-out, background 180ms ease-in-out, opacity 120ms linear;
+}
+Button:hover { transform: translateY(-2px); }
+Button:active { transform: scale(0.95); opacity: 0.8; }
+#play:hover { transform: scale(1.08); }

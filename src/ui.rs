@@ -1,8 +1,10 @@
 use crate::{
+    motion::{Motion, Visual},
     paint::{Canvas, Color, Paint, Rect},
     style::{Sheet, Style},
 };
 use femtovg::{LayerEffects, Transform2D};
+use std::time::{Duration, Instant};
 use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree, length};
 
 #[derive(PartialEq, Debug)]
@@ -28,6 +30,8 @@ pub struct Element {
     world: Transform2D,
     node: NodeId,
     style: Style,
+    visual: Visual,
+    motion: Option<Motion>,
 }
 impl Element {
     fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
@@ -41,6 +45,8 @@ pub struct Ui {
     size: Option<(f32, f32)>,
     hover: Option<usize>,
     pressed: Option<usize>,
+    running: bool,
+    epoch: Option<Instant>,
 }
 impl Ui {
     pub fn parse(xml: &str, css: &str) -> Result<Self, String> {
@@ -51,6 +57,8 @@ impl Ui {
             size: None,
             hover: None,
             pressed: None,
+            running: false,
+            epoch: None,
         };
         ui.build(doc.root_element(), None, &Sheet::parse(css)?)?;
         Ok(ui)
@@ -83,6 +91,8 @@ impl Ui {
             end: index + 1,
             world: Transform2D::identity(),
             node,
+            visual: style.base,
+            motion: None,
             style,
         });
         for child in el.children().filter(|c| c.is_element()) {
@@ -133,7 +143,7 @@ impl Ui {
     fn update_transforms(&mut self) {
         for i in 0..self.elements.len() {
             let el = &self.elements[i];
-            let mut m = el.style.transform.matrix(el.bounds);
+            let mut m = el.visual.transform.matrix(el.bounds);
             if let Some(parent) = el.parent {
                 m *= self.elements[parent].world;
             }
@@ -179,7 +189,42 @@ impl Ui {
     pub fn elements(&self) -> &[Element] {
         &self.elements
     }
-    pub fn draw(&self, c: &mut Canvas, mut custom: impl FnMut(&mut Canvas, &Element)) {
+    /// Whether to request another frame after drawing the UI.
+    pub fn animating(&self) -> bool {
+        self.running
+    }
+    fn update(&mut self, now: f64) {
+        self.running = false;
+        for (i, el) in self.elements.iter_mut().enumerate() {
+            let s = &el.style;
+            let mut target = s.base;
+            if self.hover == Some(i) {
+                s.hover.apply(&mut target)
+            }
+            if el.checked {
+                s.checked.apply(&mut target)
+            }
+            if self.pressed == Some(i) {
+                s.active.apply(&mut target)
+            }
+            let motion = el.motion.get_or_insert_with(|| Motion::new(target));
+            el.visual = motion.update(target, &s.transitions, now, &mut self.running);
+        }
+        self.update_transforms();
+    }
+    pub fn draw(&mut self, c: &mut Canvas, custom: impl FnMut(&mut Canvas, &Element)) {
+        let now = Instant::now();
+        let elapsed = now - *self.epoch.get_or_insert(now);
+        self.draw_at(c, elapsed, custom);
+    }
+    /// Supply nondecreasing time since the first frame for deterministic rendering.
+    pub fn draw_at(
+        &mut self,
+        c: &mut Canvas,
+        elapsed: Duration,
+        mut custom: impl FnMut(&mut Canvas, &Element),
+    ) {
+        self.update(elapsed.as_secs_f64());
         self.draw_node(0, c, &mut custom);
     }
     fn draw_node(
@@ -191,25 +236,18 @@ impl Ui {
         let el = &self.elements[index];
         let s = &el.style;
         let r = el.bounds;
-        if s.opacity <= 0. || s.transform.scale == 0. {
+        if el.visual.opacity <= 0. || el.visual.transform.scale == 0. {
             return;
         }
         c.vg.save();
-        c.vg.set_transform(&s.transform.matrix(r));
-        if s.opacity < 1. {
+        c.vg.set_transform(&el.visual.transform.matrix(r));
+        if el.visual.opacity < 1. {
             let _ =
-                c.vg.begin_layer(&LayerEffects::new().with_opacity(s.opacity));
+                c.vg.begin_layer(&LayerEffects::new().with_opacity(el.visual.opacity));
         }
         let hover = Some(index) == self.hover;
-        let bg = if el.checked {
-            s.checked
-        } else if hover {
-            s.hover
-        } else {
-            None
-        };
-        if let Some(bg) = bg.or(s.bg) {
-            c.rect(r, s.radius, &Paint::color(bg));
+        if el.visual.bg.a > 0. {
+            c.rect(r, s.radius, &Paint::color(el.visual.bg));
         }
         if let Some(border) = s.border {
             let mut path = crate::paint::Path::new();
@@ -249,7 +287,7 @@ impl Ui {
             self.draw_node(child, c, custom);
             child = self.elements[child].end;
         }
-        if s.opacity < 1. {
+        if el.visual.opacity < 1. {
             c.vg.end_layer();
         }
         c.vg.restore();
@@ -308,6 +346,35 @@ mod tests {
         hidden.layout(100., 100.);
         hidden.pointer(50., 50., Pointer::Move);
         assert!(!hidden.hovering());
+    }
+    #[test]
+    fn transitions_retarget_from_the_current_frame() {
+        let mut ui = Ui::parse(
+            "<Button id='b'/>",
+            "Button{transition: transform 1s linear, opacity 200ms linear}
+             Button:hover{transform:translateY(-10px); opacity:0.4}
+             Button:active{transform:scale(0.9)}",
+        )
+        .unwrap();
+        ui.layout(100., 100.);
+        ui.update(0.);
+        ui.pointer(50., 50., Pointer::Move);
+        ui.update(1.);
+        ui.update(1.5);
+        assert!(ui.animating());
+        assert_eq!(ui.elements[0].visual.transform.y, -5.);
+        assert_eq!(ui.elements[0].visual.opacity, 0.4);
+        ui.cancel();
+        ui.update(1.5);
+        assert_eq!(ui.elements[0].visual.transform.y, -5.);
+        ui.update(2.);
+        assert_eq!(ui.elements[0].visual.transform.y, -2.5);
+        ui.update(2.5);
+        assert!(!ui.animating());
+        ui.pointer(50., 50., Pointer::Down);
+        ui.update(3.);
+        ui.update(4.);
+        assert_eq!(ui.elements[0].visual.transform.scale, 0.9);
     }
     #[test]
     fn reject_invalid_documents() {
