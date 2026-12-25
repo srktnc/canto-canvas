@@ -118,6 +118,81 @@ fn overflow(s: &str) -> Result<Overflow, String> {
     }
 }
 
+fn gap(s: &str) -> Result<LengthPercentage, String> {
+    if s == "normal" {
+        Ok(zero())
+    } else {
+        spacing(s)
+    }
+}
+
+fn self_alignment(s: &str) -> Result<Option<AlignSelf>, String> {
+    if s == "auto" {
+        Ok(None)
+    } else {
+        parse(s).map(Some)
+    }
+}
+
+fn basis(s: &str) -> Result<Dimension, String> {
+    if s == "content" {
+        parse(s)
+    } else {
+        dimension(s)
+    }
+}
+
+fn flex_values(s: &str) -> Result<(f32, f32, Dimension), String> {
+    match s {
+        "none" => return Ok((0., 0., auto())),
+        "auto" => return Ok((1., 1., auto())),
+        "initial" => return Ok((0., 1., auto())),
+        "" => return Err("missing flex value".into()),
+        _ => (),
+    }
+    let (mut grow, mut shrink, mut size) = (None, None, None);
+    for word in s.split_whitespace() {
+        if word.parse::<f32>().is_ok() && shrink.is_none() {
+            if grow.is_none() {
+                grow = Some(nonnegative(word)?)
+            } else {
+                shrink = Some(nonnegative(word)?)
+            }
+        } else if size.is_none() && (word == "0" || word.parse::<f32>().is_err()) {
+            size = Some(basis(word)?);
+        } else {
+            return Err(format!("invalid flex: {s}"));
+        }
+    }
+    Ok((
+        grow.unwrap_or(1.),
+        shrink.unwrap_or(1.),
+        size.unwrap_or_else(|| percent(0.)),
+    ))
+}
+
+fn flow(s: &str) -> Result<(FlexDirection, FlexWrap), String> {
+    let (mut direction, mut wrap) = (None, None);
+    for word in s.split_whitespace() {
+        if let Ok(dir) = word.parse::<FlexDirection>()
+            && direction.is_none()
+        {
+            direction = Some(dir);
+        } else if wrap.is_none() {
+            wrap = Some(parse(word)?)
+        } else {
+            return Err(format!("invalid flex-flow: {s}"));
+        }
+    }
+    if direction.is_none() && wrap.is_none() {
+        return Err("empty flex-flow".into());
+    }
+    Ok((
+        direction.unwrap_or(FlexDirection::Row),
+        wrap.unwrap_or(FlexWrap::NoWrap),
+    ))
+}
+
 pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
     let v = v.trim();
     match key {
@@ -150,6 +225,25 @@ pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
         "overflow" => (l.overflow.x, l.overflow.y) = pair(v, overflow)?,
         "overflow-x" => l.overflow.x = overflow(v)?,
         "overflow-y" => l.overflow.y = overflow(v)?,
+        "gap" => (l.gap.height, l.gap.width) = pair(v, gap)?,
+        "row-gap" => l.gap.height = gap(v)?,
+        "column-gap" => l.gap.width = gap(v)?,
+        "flex-direction" => l.flex_direction = parse(v)?,
+        "flex-wrap" => l.flex_wrap = parse(v)?,
+        "flex-flow" => (l.flex_direction, l.flex_wrap) = flow(v)?,
+        "flex-grow" => l.flex_grow = nonnegative(v)?,
+        "flex-shrink" => l.flex_shrink = nonnegative(v)?,
+        "flex-basis" => l.flex_basis = basis(v)?,
+        "flex" => (l.flex_grow, l.flex_shrink, l.flex_basis) = flex_values(v)?,
+        "align-items" => l.align_items = parse(v)?,
+        "justify-items" => l.justify_items = parse(v)?,
+        "place-items" => (l.align_items, l.justify_items) = pair(v, parse)?,
+        "align-content" => l.align_content = parse(v)?,
+        "justify-content" => l.justify_content = parse(v)?,
+        "place-content" => (l.align_content, l.justify_content) = pair(v, parse)?,
+        "align-self" => l.align_self = self_alignment(v)?,
+        "justify-self" => l.justify_self = self_alignment(v)?,
+        "place-self" => (l.align_self, l.justify_self) = pair(v, self_alignment)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -222,6 +316,30 @@ mod tests {
         let layout = tree.layout(child).unwrap();
         assert_eq!((layout.location.x, layout.location.y), (30., 10.));
         assert_eq!((layout.size.width, layout.size.height), (110., 30.));
+    }
+
+    #[test]
+    fn flex_wrap_uses_correct_row_and_column_gaps() {
+        let container = rules(&[
+            ("display", "flex"),
+            ("width", "130px"),
+            ("flex-flow", "wrap row"),
+            ("gap", "6px 10px"),
+            ("align-items", "center"),
+        ]);
+        let item = rules(&[("flex", "1 0 60px"), ("height", "20px")]);
+        let mut tree = TaffyTree::<()>::new();
+        let children = (0..3)
+            .map(|_| tree.new_leaf(item.clone()).unwrap())
+            .collect::<Vec<_>>();
+        let root = tree.new_with_children(container, &children).unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(children[1]).unwrap().location.x, 70.);
+        let last = tree.layout(children[2]).unwrap();
+        assert_eq!((last.location.y, last.size.width), (26., 130.));
+        assert_eq!(flex_values("2").unwrap(), (2., 1., percent(0.)));
+        assert_eq!(flex_values("none").unwrap(), (0., 0., auto()));
+        assert!(flex_values("2 1 -3%").is_err());
     }
 
     #[test]
