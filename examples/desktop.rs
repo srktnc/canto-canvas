@@ -4,7 +4,7 @@ use canto_canvas::{
     paint::*,
     window::{self, Gpu, Scene},
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use winit::{
     dpi::LogicalSize,
     event::WindowEvent,
@@ -79,7 +79,7 @@ impl Scene for Pane {
                 }
                 _window.request_redraw()
             }
-            return Some(Instant::now() + Duration::from_millis(150));
+            return Some(Instant::now() + std::time::Duration::from_millis(150));
         }
         None
     }
