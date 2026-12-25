@@ -185,44 +185,54 @@ impl Ui {
         if self.size == Some((w, h)) {
             return Ok(());
         }
-        for pass in 0..=usize::from(self.sheet.parent_dependent) {
-            let mut next = Vec::with_capacity(self.elements.len());
-            let mut ctx = crate::values::Context {
-                viewport: (w, h),
-                parent: (w, h),
-                dark: self.dark,
-                ..Default::default()
-            };
-            for el in &self.elements {
-                if pass > 0
-                    && let Some(i) = el.parent
-                {
-                    let r = self.elements[i].content;
-                    ctx.parent = (r.w, r.h)
-                }
-                let style = self
-                    .sheet
-                    .resolve(&el.rules, el.parent.map(|i| &next[i]), ctx)?;
-                if el.parent.is_none() {
-                    ctx.root = style.size;
-                }
-                next.push(style);
-            }
-            for (i, style) in next.into_iter().enumerate() {
-                let el = &mut self.elements[i];
-                if el.motion.is_none() {
-                    el.visual = style.base;
-                }
-                el.style = style;
-                self.tree
-                    .set_style(el.node, el.style.layout.clone())
-                    .unwrap();
-            }
+        // All fixed declarations were resolved when the tree was built.
+        // Percentage dimensions without math are handled directly by Taffy.
+        if !self.sheet.responsive && !self.sheet.parent_dependent {
             self.measure_layout(w, h);
+        } else {
+            for pass in 0..=usize::from(self.sheet.parent_dependent) {
+                let mut next = Vec::with_capacity(self.elements.len());
+                let mut ctx = crate::values::Context {
+                    viewport: (w, h),
+                    parent: (w, h),
+                    dark: self.dark,
+                    ..Default::default()
+                };
+                for el in &self.elements {
+                    if pass > 0
+                        && let Some(i) = el.parent
+                    {
+                        let r = self.elements[i].content;
+                        ctx.parent = (r.w, r.h)
+                    }
+                    let style = self
+                        .sheet
+                        .resolve(&el.rules, el.parent.map(|i| &next[i]), ctx)?;
+                    if el.parent.is_none() {
+                        ctx.root = style.size;
+                    }
+                    next.push(style);
+                }
+                for (i, style) in next.into_iter().enumerate() {
+                    let el = &mut self.elements[i];
+                    if el.motion.is_none() {
+                        el.visual = style.base;
+                    }
+                    el.style = style;
+                    self.tree
+                        .set_style(el.node, el.style.layout.clone())
+                        .unwrap();
+                }
+                self.measure_layout(w, h);
+            }
         }
-        for i in 0..self.elements.len() {
-            let (prev, rest) = self.elements.split_at_mut(i + 1);
-            prev[i].children.sort_by_key(|j| rest[*j - i - 1].style.z);
+        if self.size.is_none() || self.sheet.responsive || self.sheet.parent_dependent {
+            for i in 0..self.elements.len() {
+                let (prev, rest) = self.elements.split_at_mut(i + 1);
+                prev[i]
+                    .children
+                    .sort_by_key(|j| (rest[*j - i - 1].style.z, *j));
+            }
         }
         self.size = Some((w, h));
         self.update_transforms();

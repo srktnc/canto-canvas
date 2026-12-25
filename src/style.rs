@@ -25,7 +25,6 @@ pub(crate) struct Style {
     pub size: f32,
     pub weight: f32,
     pub color: Color,
-
     pub align: Align,
     vars: Vars,
     pub computed: HashMap<String, String>,
@@ -49,7 +48,6 @@ impl Default for Style {
             size: 14.,
             weight: 450.,
             color: Color::white(),
-
             align: Align::Left,
             vars: Vars::new(),
             computed: HashMap::new(),
@@ -107,12 +105,19 @@ pub(crate) struct Sheet {
     rules: Vec<Rule>,
     frames: HashMap<String, Keyframes>,
     pub parent_dependent: bool,
+    pub responsive: bool,
 }
 impl Sheet {
     pub fn parse(css: &str) -> Result<Self, String> {
         let mut s = Self {
             parent_dependent: css.contains("@container")
-                || css.contains('%') && css.contains("calc("),
+                || css.contains('%')
+                    && ["calc(", "min(", "max(", "clamp("]
+                        .iter()
+                        .any(|s| css.contains(s)),
+            responsive: ["@media", "vw", "vh", "vmin", "vmax"]
+                .iter()
+                .any(|s| css.contains(s)),
             ..Default::default()
         };
         s.collect(&css::tokens(css)?, &[])?;
@@ -179,7 +184,6 @@ impl Sheet {
             s.weight = p.weight;
             s.color = p.color;
             s.align = p.align;
-
             s.text = p.text.inherit();
         }
         let mut props = vec![];
