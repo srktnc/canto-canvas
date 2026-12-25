@@ -1,6 +1,10 @@
 //! Shared metrics and wrapping for Taffy measurement and GPU text drawing.
-use crate::paint::{Canvas, Color, Paint};
+use crate::{
+    paint::{Align, Canvas, Color, Paint, Rect},
+    style::Style,
+};
 use femtovg::{FontId, TextContext, TextDecoration};
+use std::borrow::Cow;
 use std::{
     collections::HashMap,
     ops::Range,
@@ -318,7 +322,7 @@ impl TextStyle {
         let mut start = 0;
         for paragraph in text.split('\n') {
             let end = start + paragraph.len();
-            if let Some(limit) = width.filter(|_| self.wrap) {
+            if let Some(limit) = width.filter(|w| self.wrap && fonts.width(paragraph, p) > *w) {
                 let mut line = start;
                 for (i, word) in paragraph.split_word_bound_indices() {
                     let i = start + i;
@@ -375,6 +379,134 @@ impl TextStyle {
     }
 }
 
+// Byte offsets refer to the source string, including for an ellipsized line.
+struct TextLine<'a> {
+    start: usize,
+    end: usize,
+    visible: Cow<'a, str>,
+    bounds: Rect,
+}
+
+impl TextStyle {
+    fn positioned<'a>(
+        &self,
+        fonts: &Fonts,
+        r: Rect,
+        text: &'a str,
+        p: &Paint,
+        align: Align,
+    ) -> Vec<TextLine<'a>> {
+        let lines = self.lines(fonts, text, p, Some(r.w));
+        let leading = self.leading(p.font_size());
+        let top = r.y + (r.h - lines.len() as f32 * leading).max(0.) * 0.5;
+        lines
+            .into_iter()
+            .enumerate()
+            .map(|(i, range)| {
+                let mut end = range.end;
+                let original = &text[range.clone()];
+                let mut width = fonts.width(original, p);
+                let visible = if self.ellipsis && width > r.w {
+                    let available = r.w - fonts.width("…", p);
+                    let stops = original
+                        .grapheme_indices(true)
+                        .map(|(i, _)| i)
+                        .collect::<Vec<_>>();
+                    let count =
+                        stops.partition_point(|&i| fonts.width(&original[..i], p) <= available);
+                    let short = if count == 0 {
+                        ""
+                    } else {
+                        original[..stops[count - 1]].trim_end()
+                    };
+                    end = range.start + short.len();
+                    let line = if available < 0. {
+                        String::new()
+                    } else {
+                        format!("{short}…")
+                    };
+                    width = fonts.width(&line, p);
+                    Cow::Owned(line)
+                } else {
+                    Cow::Borrowed(original)
+                };
+                let x = match align {
+                    Align::Left => r.x,
+                    Align::Center => r.x + (r.w - width) * 0.5,
+                    Align::Right => r.x + r.w - width,
+                };
+                TextLine {
+                    start: range.start,
+                    end,
+                    visible,
+                    bounds: Rect::new(x, top + i as f32 * leading, width, leading),
+                }
+            })
+            .collect()
+    }
+
+    /// Return the nearest grapheme boundary for selection in logical coordinates.
+    pub fn index_at(&self, fonts: &Fonts, r: Rect, text: &str, s: &Style, x: f32, y: f32) -> usize {
+        let p = self.paint(fonts, None, s.size, s.weight, s.color);
+        let lines = self.positioned(fonts, r, text, &p, s.align);
+        let Some(line) = lines
+            .iter()
+            .find(|l| y < l.bounds.y + l.bounds.h)
+            .or_else(|| lines.last())
+        else {
+            return 0;
+        };
+        let mut previous = 0.;
+        let source = &text[line.start..line.end];
+        for (i, g) in source.grapheme_indices(true) {
+            let width = fonts.width(&source[..i + g.len()], &p);
+            if x < line.bounds.x + (previous + width) * 0.5 {
+                return line.start + i;
+            }
+            previous = width;
+        }
+        line.end
+    }
+
+    pub fn draw(
+        &self,
+        fonts: &Fonts,
+        c: &mut Canvas,
+        r: Rect,
+        text: &str,
+        s: &Style,
+        selection: Option<Range<usize>>,
+    ) {
+        let metrics = self.paint(fonts, None, s.size, s.weight, s.color);
+        let paint = self.paint(fonts, Some(c), s.size, s.weight, s.color);
+        for line in self.positioned(fonts, r, text, &metrics, s.align) {
+            if line.visible.is_empty() {
+                continue;
+            }
+            let b = line.bounds;
+            if self.selectable
+                && let Some(range) = &selection
+            {
+                let lo = range.start.max(line.start);
+                let hi = range.end.min(line.end);
+                if lo < hi && text.is_char_boundary(lo) && text.is_char_boundary(hi) {
+                    let start = fonts.width(&text[line.start..lo], &metrics);
+                    let end = fonts.width(&text[line.start..hi], &metrics);
+                    c.rect(
+                        Rect::new(b.x + start, b.y, end - start, b.h),
+                        1.,
+                        &Paint::color(Color::rgba(107, 135, 255, 115)),
+                    );
+                }
+            }
+            let row = Rect::new(r.x, b.y, r.w, b.h);
+            s.decoration
+                .text_shadows(c, row, &line.visible, &paint, s.align);
+            c.text(row, &line.visible, paint.clone(), s.align);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,6 +527,23 @@ mod tests {
         style.set("letter-spacing", "2px").unwrap();
         assert!(style.measure(&fonts, "Canto Canvas", 25., 400., None).0 > a.0);
     }
+    #[test]
+    fn selection_respects_graphemes_and_ellipsis() {
+        let fonts = Fonts::default();
+        let mut t = TextStyle::default();
+        t.set("white-space", "nowrap").unwrap();
+        t.set("text-overflow", "ellipsis").unwrap();
+        let s = Style::default();
+        let text = "e\u{301} and a long line";
+        let p = t.paint(&fonts, None, s.size, s.weight, s.color);
+        let width = fonts.width("e\u{301}…", &p) + 0.2;
+        let r = Rect::new(0., 0., width, 30.);
+        let lines = t.positioned(&fonts, r, text, &p, Align::Left);
+        assert_eq!(&*lines[0].visible, "e\u{301}…");
+        assert_eq!(t.index_at(&fonts, r, text, &s, -20., 0.), 0);
+        assert_eq!(t.index_at(&fonts, r, text, &s, 999., 0.), 3);
+    }
+
     #[test]
     fn wrap_preserves_graphemes_and_hard_breaks() {
         let fonts = Fonts::default();
