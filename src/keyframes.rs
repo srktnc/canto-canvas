@@ -5,11 +5,12 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub(crate) struct Keyframes(Rc<[(f32, Patch)]>);
 
-use crate::css::{declarations, serialize, tokens, trim};
+use crate::css::{declarations, serialize, trim};
 use std::{borrow::Borrow, collections::HashMap, hash::Hash};
 impl Keyframes {
+    #[cfg(test)]
     pub fn parse(body: &str) -> Result<Self, String> {
-        Self::from_parts(&tokens(body)?)
+        Self::from_parts(&crate::css::tokens(body)?)
     }
     pub fn from_parts(body: &[crate::css::Part]) -> Result<Self, String> {
         let mut frames = vec![];

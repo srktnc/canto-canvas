@@ -179,6 +179,7 @@ impl Transform {
         out.linear.copy_from_slice(&m.0[..4]);
         Ok(out)
     }
+    #[cfg(test)]
     pub fn matrix(self, r: Rect) -> Transform2D {
         self.around(r, Origin::default())
     }
