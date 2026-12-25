@@ -116,8 +116,14 @@ pub struct Ui {
 }
 impl Ui {
     pub fn parse(xml: &str, css: &str) -> Result<Self, String> {
+        Self::parse_with_filters(xml, css, "")
+    }
+    /// Resolve local CSS filter references against application-supplied SVG definitions.
+    pub fn parse_with_filters(xml: &str, css: &str, svg: &str) -> Result<Self, String> {
         let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
-        let mut ui = Self::empty(Sheet::parse(css)?);
+        let mut sheet = Sheet::parse(css)?;
+        sheet.filters = crate::visual::Filters::parse(svg)?;
+        let mut ui = Self::empty(sheet);
         ui.build(doc.root_element(), None)?;
         ui.refresh_dynamic();
         Ok(ui)

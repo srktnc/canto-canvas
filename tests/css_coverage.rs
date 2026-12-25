@@ -7,6 +7,7 @@ const STANDARD: &[(&str, &str)] = &[
     (
         "projection and path anchoring",
         "perspective:600px; perspective-origin:right bottom;
+         color-interpolation-filters:sRGB;view-transition-name:hero;view-transition-class:card;
          transform-style:preserve-3d; backface-visibility:hidden; offset-anchor:center;",
     ),
     (
@@ -96,7 +97,7 @@ const STANDARD: &[(&str, &str)] = &[
         "
         filter: contrast(1.1) saturate(120%); backdrop-filter: blur(8px);
         clip-path: inset(0 round 8px); mix-blend-mode: screen; isolation: isolate;
-        mask: url('soft'); mask-image: url('shape'); mask-mode: alpha;
+        mask: url('soft'); mask-image: url('shape'), url('soft'); mask-mode: alpha; mask-composite:intersect;
     ",
     ),
     (
@@ -323,7 +324,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (330, 42, 1)
+        (334, 42, 1)
     );
 }
 

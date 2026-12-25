@@ -8,7 +8,8 @@ pub(super) struct Effects {
     backdrop: f32,
     blend: Option<BlendMode>,
     isolated: bool,
-    mask: Option<String>,
+    masks: Vec<String>,
+    intersect: bool,
     mask_pos: Option<[Length; 2]>,
     mask_size: Option<[Length; 2]>,
     mask_padding: bool,
@@ -33,6 +34,9 @@ fn ratio(s: &str) -> Result<f32, String> {
     }
 }
 fn filter_chain(s: &str) -> Result<Vec<Pass>, String> {
+    with_filters(s, &Filters::default(), true)
+}
+fn with_filters(s: &str, filters: &Filters, linear: bool) -> Result<Vec<Pass>, String> {
     if s == "none" {
         return Ok(vec![]);
     }
@@ -41,6 +45,17 @@ fn filter_chain(s: &str) -> Result<Vec<Pass>, String> {
     for part in parts(s)? {
         let (name, arg) = function(part)?;
         let filter = match name {
+            "url" => {
+                let primitives = filters.lookup(&url(part)?)?;
+                if linear {
+                    pass.filters.push(ImageFilter::SrgbToLinearRgb)
+                }
+                pass.filters.extend_from_slice(primitives);
+                if linear {
+                    pass.filters.push(ImageFilter::LinearRgbToSrgb)
+                }
+                continue;
+            }
             "blur" => ImageFilter::gaussian_blur(non_negative(px(arg)?)?),
             "brightness" => ImageFilter::brightness(ratio(arg)?),
             "contrast" => ImageFilter::contrast(ratio(arg)?),
@@ -240,7 +255,23 @@ impl Effects {
                     non_negative(px(arg)?)?
                 }
             }
-            "mask-image" | "mask" => self.mask = if v == "none" { None } else { Some(url(v)?) },
+            "mask-image" | "mask" => {
+                self.masks = if v == "none" {
+                    vec![]
+                } else {
+                    list(v)?.into_iter().map(url).collect::<Result<_, _>>()?
+                };
+                if self.masks.len() > 8 {
+                    return Err("at most eight mask layers".into());
+                }
+            }
+            "mask-composite" => {
+                self.intersect = match v {
+                    "intersect" => true,
+                    "add" => false,
+                    _ => return Err(format!("unsupported mask composition {v}")),
+                }
+            }
             "mask-origin" => self.mask_padding = padding_box(v)?,
             "mask-clip" => self.mask_clip_padding = Some(padding_box(v)?),
             "mask-position" => self.mask_pos = Some(position(v)?),
@@ -294,10 +325,20 @@ impl Effects {
         Ok(true)
     }
     fn group(&self) -> bool {
-        self.isolated || self.blend.is_some() || self.mask.is_some()
+        self.isolated || self.blend.is_some() || !self.masks.is_empty()
     }
 }
 impl Decoration {
+    pub fn validate_masks(&self) -> Result<(), String> {
+        if self.effects.masks.len() > 1 && !self.effects.intersect {
+            return Err("multiple mask layers require mask-composite: intersect".into());
+        }
+        Ok(())
+    }
+    pub fn set_filter(&mut self, s: &str, library: &Filters, linear: bool) -> Result<(), String> {
+        self.effects.filters = with_filters(s, library, linear)?;
+        Ok(())
+    }
     pub fn isolates(&self) -> bool {
         let fx = &self.effects;
         fx.clip.is_some() || fx.backdrop != 0. || fx.group() || !fx.filters.is_empty()
@@ -314,12 +355,15 @@ impl Decoration {
             let _ =
                 c.vg.blur_path(&self.shape(r), FillRule::NonZero, fx.backdrop);
         }
-        if fx.group() {
+        // Nest alpha captures. Multiplying their coverage implements intersection.
+        for i in 0..fx.masks.len().max(usize::from(fx.group())) {
             let mut effects = LayerEffects::new();
-            if let Some(blend) = fx.blend {
+            if i == 0
+                && let Some(blend) = fx.blend
+            {
                 effects = effects.with_blend(blend)
             }
-            if let Some(name) = &fx.mask {
+            if let Some(name) = fx.masks.get(i) {
                 if let Some(padding) = fx.mask_clip_padding {
                     let clip = self.painting_box(r, padding);
                     c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
@@ -370,9 +414,38 @@ impl Decoration {
                 .filters
                 .iter()
                 .map(|&filter| match filter {
-                    ImageFilter::GaussianBlur { sigma_x, .. } => {
-                        ImageFilter::gaussian_blur(sigma_x * scale)
-                    }
+                    ImageFilter::GaussianBlur { sigma_x, sigma_y } => ImageFilter::GaussianBlur {
+                        sigma_x: sigma_x * scale,
+                        sigma_y: sigma_y * scale,
+                    },
+                    ImageFilter::Offset { dx, dy } => ImageFilter::Offset {
+                        dx: dx * scale,
+                        dy: dy * scale,
+                    },
+                    ImageFilter::Morphology {
+                        radius_x,
+                        radius_y,
+                        operator,
+                    } => ImageFilter::Morphology {
+                        radius_x: (radius_x * scale).min(512.),
+                        radius_y: (radius_y * scale).min(512.),
+                        operator,
+                    },
+                    ImageFilter::Turbulence {
+                        base_frequency,
+                        num_octaves,
+                        seed,
+                        stitch_tiles,
+                        kind,
+                        ..
+                    } => ImageFilter::Turbulence {
+                        base_frequency,
+                        num_octaves,
+                        seed,
+                        stitch_tiles,
+                        kind,
+                        transform,
+                    },
                     other => other,
                 })
                 .collect::<Vec<_>>();
@@ -381,7 +454,12 @@ impl Decoration {
         }
     }
     pub fn end(&self, c: &mut Canvas) {
-        let count = self.effects.filters.len() + usize::from(self.effects.group());
+        let count = self.effects.filters.len()
+            + self
+                .effects
+                .masks
+                .len()
+                .max(usize::from(self.effects.group()));
         for _ in 0..count {
             c.vg.end_layer();
         }

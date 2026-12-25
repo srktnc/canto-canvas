@@ -106,6 +106,7 @@ clip
 clip-path
 clip-rule
 color
+color-interpolation-filters
 color-scheme
 column-gap
 contain
@@ -233,6 +234,7 @@ marker-mid
 marker-start
 mask
 mask-clip
+mask-composite
 mask-image
 mask-mode
 mask-origin
@@ -364,6 +366,8 @@ transition-timing-function
 translate
 user-select
 vector-effect
+view-transition-class
+view-transition-name
 visibility
 white-space
 width

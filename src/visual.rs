@@ -8,6 +8,8 @@ use cssparser::{Parser, Token};
 mod border;
 mod corners;
 mod effects;
+mod filters;
+pub(crate) use filters::Filters;
 mod gradient;
 mod shadow;
 mod slice;

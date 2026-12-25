@@ -26,6 +26,54 @@ impl Element {
 }
 
 impl Ui {
+    /// Animate matched view rectangles from a previous layout. Only destination
+    /// elements with a layout-transition duration participate. Pass a class to
+    /// include just the named group. Both trees must have completed layout.
+    pub fn transition_from(&mut self, previous: &Ui, class: Option<&str>) -> Result<usize, String> {
+        if previous.size.is_none() || self.size.is_none() {
+            return Err("lay out both views before starting a transition".into());
+        }
+        fn named(ui: &Ui) -> Result<std::collections::HashMap<String, usize>, String> {
+            let mut names = std::collections::HashMap::new();
+            for (i, el) in ui.elements.iter().enumerate() {
+                if let Some(name) = el.style.computed.get("view-transition-name")
+                    && name != "none"
+                    && names.insert(name.clone(), i).is_some()
+                {
+                    return Err(format!("duplicate view transition name {name}"));
+                }
+            }
+            Ok(names)
+        }
+        let from = named(previous)?;
+        let mut count = 0;
+        for (name, index) in named(self)? {
+            let Some(&source) = from.get(&name) else {
+                continue;
+            };
+            let el = &mut self.elements[index];
+            if el.style.layout_transition.seconds == 0.
+                || class.is_some_and(|group| {
+                    !el.style
+                        .computed
+                        .get("view-transition-class")
+                        .is_some_and(|v| v.split_whitespace().any(|s| s == group && s != "none"))
+                })
+            {
+                continue;
+            }
+            let r = previous.elements[source].bounds;
+            if r.w <= 0. || r.h <= 0. || el.bounds.w <= 0. || el.bounds.h <= 0. {
+                continue;
+            }
+            el.layout_motion = crate::motion::LayoutMotion::from_rect(r);
+            el.dirty = true;
+            count += 1;
+        }
+        self.running |= count > 0;
+        Ok(count)
+    }
+
     pub(super) fn sort_depth(&mut self, range: std::ops::Range<usize>) {
         if !self.sheet.depth_order || range.is_empty() {
             return;
@@ -102,6 +150,26 @@ mod tests {
         assert_eq!(ui.inspect_at(75., 75.), Some(1));
         assert_eq!(ui.inspect_at(12., 12.), Some(2));
         assert_eq!(ui.world(1).transform_point(10., 10.), (20., 20.));
+    }
+    #[test]
+    fn named_view_transitions_interpolate_and_filter_by_class() {
+        let mut old = Ui::parse(
+            "<Root><A/></Root>",
+            "A{height:60px;width:60px;view-transition-name:hero}",
+        )
+        .unwrap();
+        let mut new = Ui::parse("<Root><B/></Root>", "B{height:60px;width:120px;margin-left:100px;view-transition-name:hero;view-transition-class:big card;layout-transition:1s linear}").unwrap();
+        assert!(new.transition_from(&old, None).is_err());
+        old.layout(300., 100.);
+        new.layout(300., 100.);
+        assert_eq!(new.transition_from(&old, Some("label")).unwrap(), 0);
+        assert_eq!(new.transition_from(&old, Some("card")).unwrap(), 1);
+        new.update(0.);
+        assert_eq!(new.world(1).transform_point(100., 0.), (0., 0.));
+        new.update(0.5);
+        assert_eq!(new.world(1).transform_point(220., 0.), (140., 0.));
+        new.update(1.);
+        assert_eq!(new.world(1).transform_point(100., 0.), (100., 0.));
     }
     #[test]
     fn offset_anchor_positions_center_on_path() {

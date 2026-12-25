@@ -228,6 +228,9 @@ impl Motion {
 #[derive(Default)]
 pub(crate) struct LayoutMotion(Option<Tween<[f32; 4]>>);
 impl LayoutMotion {
+    pub fn from_rect(r: Rect) -> Self {
+        Self(Some(Tween::new([r.x, r.y, r.w, r.h])))
+    }
     pub fn apply(&mut self, r: Rect, timing: Timing, now: f64, v: &mut Visual, running: &mut bool) {
         if timing.seconds == 0. || r.w <= 0. || r.h <= 0. {
             self.0 = None;

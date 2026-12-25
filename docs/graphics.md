@@ -1,5 +1,7 @@
 # Liquid light
 
+![A circular lens displaces a turquoise mesh and points of light](materials.png)
+
 Run `cargo run --example materials` and move the pointer over the scene. Edit [the lens](../src/shader/liquid.wgsl) while it runs. The example checks for changed source every 400 ms. A failed edit prints the WGSL diagnostic and keeps the last good pipeline. Run `cargo run --example materials -- target/materials.png` for a deterministic frame with a fixed lens position.
 
 ## Composing effects

@@ -108,6 +108,7 @@ struct Rule {
 }
 #[derive(Default)]
 pub(crate) struct Sheet {
+    pub filters: crate::visual::Filters,
     rules: Vec<Rule>,
     layers: HashMap<String, usize>,
     has_generated: bool,
@@ -401,6 +402,8 @@ impl Sheet {
                     }
                     if k == "animation" {
                         s.animation = Animations::parse(v, &frames)?
+                    } else if k == "filter" {
+                        // Resolve SVG colors after the cascade, regardless of source order.
                     } else if !k.starts_with("animation-")
                         && !k.starts_with("transition-")
                         && !matches!(k, "translate" | "rotate" | "scale")
@@ -424,6 +427,14 @@ impl Sheet {
         if let Some(v) = s.computed.get("offset-position") {
             s.path.set_position(v)?;
         }
+        if let Some(v) = s.computed.get("filter") {
+            let linear = s
+                .computed
+                .get("color-interpolation-filters")
+                .is_none_or(|v| v != "sRGB");
+            s.decoration.set_filter(v, &self.filters, linear)?;
+        }
+        s.decoration.validate_masks()?;
         s.finish_containment()?;
         if let Some(v) = s.computed.get("offset-rotate") {
             s.path.set_rotate(v)?;
@@ -581,6 +592,22 @@ impl Style {
                 (self.path, self.base.distance) = crate::motion::MotionPath::offset(v)?
             }
             ("offset-path", _) => self.path = crate::motion::MotionPath::parse(v)?,
+            ("view-transition-name" | "view-transition-class", _) => {
+                let names = v.split_whitespace().collect::<Vec<_>>();
+                if names.is_empty()
+                    || (names.len() > 1
+                        && (key == "view-transition-name" || names.contains(&"none")))
+                    || names.iter().any(|n| {
+                        n.starts_with(|c: char| c.is_ascii_digit())
+                            || !n
+                                .chars()
+                                .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+                    })
+                {
+                    return Err(format!("invalid {key} {v}"));
+                }
+            }
+            ("color-interpolation-filters", "sRGB" | "linearRGB" | "auto") => (),
             ("perspective", "none") => self.inverse_perspective = 0.,
             ("perspective", _) => self.inverse_perspective = 1. / number(v)?.max(1.),
             ("perspective-origin", _) => self.perspective_origin = crate::motion::Origin::parse(v)?,
