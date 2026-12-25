@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     keyboard::{Key, NamedKey},
-    window::{CursorIcon, Window},
+    window::Window,
 };
 
 const FORMS: [Form; 3] = [Form::Wave, Form::Orbit, Form::Bloom];
@@ -132,11 +132,7 @@ impl Studio {
         if release {
             self.state.dragging = false;
         }
-        window.set_cursor(if self.ui.hovering() {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        });
+        window.set_cursor(self.ui.cursor_at(self.cursor.0, self.cursor.1));
         window.request_redraw();
     }
 }

@@ -134,6 +134,11 @@ const STANDARD: &[(&str, &str)] = &[
         grid: auto auto / 1fr 1fr; grid-template: 40px 20px / 60px 1fr;
     ",
     ),
+    ("interaction and order","
+       order: -1; cursor: crosshair; accent-color:#56aaff; visibility:visible; pointer-events:auto;
+       overscroll-behavior: auto contain; overscroll-behavior-x:none; overscroll-behavior-y:auto;
+       overscroll-behavior-block:contain; overscroll-behavior-inline:auto;
+    "),
     (
         "typography",
         r#"
@@ -205,7 +210,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (240, 1));
+    assert_eq!((standard.len(), extensions.len()), (250, 1));
 }
 
 #[test]
@@ -237,4 +242,15 @@ fn generated_labels_preserve_structural_sibling_matching() {
     assert_eq!(ui.elements()[2].text, "→ ");
     assert_eq!(ui.elements()[3].text, "Inbox");
     assert_eq!(ui.elements()[4].text, "(7)");
+}
+
+#[test]
+fn hit_order_and_hidden_nodes() {
+    let mut ui=Ui::parse("<Box><Button id='a'/><Button id='b'/><Button id='c'/></Box>",
+        "Button {height:30px} #c{order:-1;cursor:crosshair} #a{pointer-events:none} #b{visibility:hidden}").unwrap();
+    ui.try_layout(200., 120.).unwrap();
+    assert_eq!(ui.get("c").unwrap().bounds.y, 0.);
+    assert_eq!(ui.cursor_at(10., 15.), winit::window::CursorIcon::Crosshair);
+    assert_eq!(ui.inspect_at(10., 45.), Some(0));
+    assert_eq!(ui.inspect_at(10., 75.), Some(0));
 }

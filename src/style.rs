@@ -29,6 +29,12 @@ pub(crate) struct Style {
     pub path: crate::motion::MotionPath,
     pub layout_transition: crate::motion::Timing,
     pub z: i32,
+    pub order: i32,
+    pub hidden: bool,
+    pub passthrough: bool,
+    pub cursor: Option<winit::window::CursorIcon>,
+    pub accent: Option<Color>,
+    pub contain: [bool; 2],
     scroll: scroll::Scroll,
     pub smooth: bool,
     pub size: f32,
@@ -54,6 +60,12 @@ impl Default for Style {
             path: Default::default(),
             layout_transition: Default::default(),
             z: 0,
+            order: 0,
+            hidden: false,
+            passthrough: false,
+            cursor: None,
+            accent: None,
+            contain: [false; 2],
             scroll: Default::default(),
             smooth: false,
             size: 14.,
@@ -213,6 +225,10 @@ impl Sheet {
             s.weight = p.weight;
             s.color = p.color;
             s.align = p.align;
+            s.cursor = p.cursor;
+            s.accent = p.accent;
+            s.passthrough = p.passthrough;
+            s.hidden = p.hidden;
             s.layout.direction = p.layout.direction;
             s.text = p.text.inherit();
             s.computed.extend(
@@ -418,6 +434,34 @@ impl Style {
                 patch.apply(&mut self.base);
             }
             ("transition", _) => self.transitions = Transitions::parse(v)?,
+            ("order", _) => self.order = v.parse().map_err(|_| "expected integer order")?,
+            ("visibility", "visible") => self.hidden = false,
+            ("visibility", "hidden") => self.hidden = true,
+            ("cursor", "auto") => self.cursor = None,
+            ("cursor", _) => {
+                self.cursor = Some(v.parse().map_err(|_| format!("unsupported cursor {v}"))?)
+            }
+            ("pointer-events", "none") => self.passthrough = true,
+            ("pointer-events", "auto") => self.passthrough = false,
+            ("accent-color", "auto") => self.accent = None,
+            ("accent-color", _) => self.accent = Some(color(v)?),
+            ("overscroll-behavior", _) => {
+                let args = v
+                    .split_whitespace()
+                    .map(overscroll)
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.contain = match args.as_slice() {
+                    [v] => [*v, *v],
+                    [x, y] => [*x, *y],
+                    _ => return Err("expected one or two overscroll values".into()),
+                }
+            }
+            ("overscroll-behavior-x" | "overscroll-behavior-inline", _) => {
+                self.contain[0] = overscroll(v)?
+            }
+            ("overscroll-behavior-y" | "overscroll-behavior-block", _) => {
+                self.contain[1] = overscroll(v)?
+            }
             ("z-index", "auto") => self.z = 0,
             ("z-index", _) => self.z = v.parse().map_err(|_| "invalid z-index")?,
             ("offset-rotate", _) => (),
@@ -464,5 +508,13 @@ impl Style {
             _ => return Err(format!("unsupported CSS: {key}: {v}")),
         }
         Ok(())
+    }
+}
+
+fn overscroll(v: &str) -> Result<bool, String> {
+    match v {
+        "auto" => Ok(false),
+        "contain" | "none" => Ok(true),
+        _ => Err(format!("invalid overscroll mode {v}")),
     }
 }

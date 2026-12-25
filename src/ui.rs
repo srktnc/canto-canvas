@@ -66,6 +66,7 @@ impl Element {
         if !self.children.is_empty()
             || !self.text.is_empty()
             || self.visual.opacity != 1.
+            || self.style.hidden
             || self.style.layout.display == taffy::Display::None
             || matches!(self.tag.as_str(), "Canvas" | "Image" | "Slider")
         {
@@ -304,7 +305,7 @@ impl Ui {
                 let (prev, rest) = self.elements.split_at_mut(i + 1);
                 prev[i]
                     .children
-                    .sort_by_key(|j| (rest[*j - i - 1].style.z, *j));
+                    .sort_by_key(|j| (rest[*j - i - 1].style.z, rest[*j - i - 1].style.order, *j));
             }
         }
         self.refresh_dynamic();
@@ -313,6 +314,20 @@ impl Ui {
         Ok(())
     }
     fn measure_layout(&mut self, w: f32, h: f32) {
+        // Keep tree indices stable for DOM selectors. Only reorder Taffy's layout inputs.
+        if self.size.is_none() || self.sheet.responsive || self.sheet.parent_dependent {
+            for el in &self.elements {
+                if el.children.len() < 2 {
+                    continue;
+                }
+                let mut nodes = el.children.clone();
+                nodes.sort_by_key(|i| (self.elements[*i].style.order, *i));
+                let ordered: Vec<_> = nodes.iter().map(|i| self.elements[*i].node).collect();
+                if self.tree.children(el.node).unwrap() != ordered {
+                    self.tree.set_children(el.node, &ordered).unwrap()
+                }
+            }
+        }
         let root = &self.elements[0];
         let mut style = root.style.layout.clone();
         style.size = Size {
@@ -472,6 +487,11 @@ impl Ui {
                 }
                 return true;
             }
+            if (dx != 0. && el.style.contain[0] && overflow.x == taffy::Overflow::Scroll)
+                || (dy != 0. && el.style.contain[1] && overflow.y == taffy::Overflow::Scroll)
+            {
+                return false;
+            }
             at = el.parent;
         }
         false
@@ -510,6 +530,16 @@ impl Ui {
         self.elements[i].dirty = true;
         Some(&mut self.elements[i])
     }
+    pub fn cursor_at(&self, x: f32, y: f32) -> winit::window::CursorIcon {
+        use winit::window::CursorIcon;
+        self.inspect_at(x, y)
+            .and_then(|i| self.elements[i].style.cursor)
+            .unwrap_or(if self.hovering() {
+                CursorIcon::Pointer
+            } else {
+                CursorIcon::Default
+            })
+    }
     pub fn hovering(&self) -> bool {
         self.hover.is_some()
     }
@@ -520,7 +550,7 @@ impl Ui {
     }
     fn hit(&self, i: usize, x: f32, y: f32, accept: fn(&Element) -> bool) -> Option<usize> {
         let el = &self.elements[i];
-        if el.style.layout.display == taffy::Display::None {
+        if el.style.hidden || el.style.layout.display == taffy::Display::None {
             return None;
         }
         let (a, b) = el.local(self.world(i), x, y)?;
@@ -536,7 +566,13 @@ impl Ui {
                 return Some(j);
             }
         }
-        (a >= r.x && b >= r.y && a < r.x + r.w && b < r.y + r.h && accept(el)).then_some(i)
+        (a >= r.x
+            && b >= r.y
+            && a < r.x + r.w
+            && b < r.y + r.h
+            && !el.style.passthrough
+            && accept(el))
+        .then_some(i)
     }
     fn text_index(&self, i: usize, x: f32, y: f32) -> usize {
         let el = &self.elements[i];
@@ -716,7 +752,8 @@ impl Ui {
         let el = &self.elements[index];
         let s = &el.style;
         let r = el.bounds;
-        if s.layout.display == taffy::Display::None
+        if s.hidden
+            || s.layout.display == taffy::Display::None
             || el.visual.opacity <= 0.
             || el.visual.transform.scale == 0.
         {
@@ -775,7 +812,11 @@ impl Ui {
                 &Paint::color(Color::hex("353541")),
             );
             if fill > 0. {
-                c.rect(Rect::new(x, y - 2., fill, 4.), 2., &Paint::color(s.color));
+                c.rect(
+                    Rect::new(x, y - 2., fill, 4.),
+                    2.,
+                    &Paint::color(s.accent.unwrap_or(s.color)),
+                );
             }
             c.dot(x + fill, y, if hover { 7. } else { 5.5 }, Color::white());
         }

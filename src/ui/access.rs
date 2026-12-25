@@ -15,7 +15,7 @@ impl Ui {
             if i < skip {
                 continue;
             }
-            if i > 0 && el.style.layout.display == taffy::Display::None {
+            if i > 0 && (el.style.hidden || el.style.layout.display == taffy::Display::None) {
                 skip = el.subtree_end;
                 continue;
             }
@@ -88,7 +88,10 @@ impl Ui {
                 el.children
                     .iter()
                     .copied()
-                    .filter(|&j| self.elements[j].style.layout.display != taffy::Display::None)
+                    .filter(|&j| {
+                        !self.elements[j].style.hidden
+                            && self.elements[j].style.layout.display != taffy::Display::None
+                    })
                     .map(id)
                     .collect::<Vec<_>>(),
             );
@@ -107,7 +110,7 @@ impl Ui {
         }
         let index = usize::try_from(request.target_node.0.checked_sub(1)?).ok()?;
         let el = self.elements.get_mut(index)?;
-        if el.disabled || el.style.layout.display == taffy::Display::None {
+        if el.disabled || (el.style.hidden || el.style.layout.display == taffy::Display::None) {
             return None;
         }
         match (el.tag.as_str(), request.action) {
