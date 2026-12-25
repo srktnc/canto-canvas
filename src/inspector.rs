@@ -216,6 +216,13 @@ impl Inspector {
         let peak = self.times.iter().copied().fold(1000. / 60., f32::max);
         let step = body.w / HISTORY as f32;
         let baseline = body.y + y + 138.;
+        for offset in [0., 15., 30.] {
+            c.rect(
+                Rect::new(body.x, baseline - offset, body.w, 1.),
+                0.,
+                &Paint::color(Color::hex("28283a")),
+            );
+        }
         let mut bars = Path::new();
         for (i, dt) in self.times.iter().rev().enumerate() {
             let h = (dt / peak * 30.).max(1.);
@@ -230,10 +237,18 @@ impl Inspector {
         label(
             c,
             row(y + 146.),
-            &format!("{} frames   ·   0–{peak:.1} ms", self.times.len()),
+            &format!("History   {}/{HISTORY}", self.times.len()),
             MUTED,
             11.,
             Align::Left,
+        );
+        label(
+            c,
+            row(y + 146.),
+            &format!("0–{peak:.1} ms"),
+            MUTED,
+            11.,
+            Align::Right,
         );
         c.vg.restore();
     }
