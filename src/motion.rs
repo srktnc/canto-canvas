@@ -127,18 +127,24 @@ impl Patch {
 
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Timing {
-    pub seconds: f32,
+    pub seconds: f64,
     curve: Option<[f32; 4]>,
 }
 impl Timing {
     pub fn parse(duration: &str, easing: Option<&str>) -> Result<Self, String> {
-        let seconds = if let Some(ms) = duration.strip_suffix("ms") {
-            scalar(ms)? / 1000.
+        let (value, unit) = if let Some(ms) = duration.strip_suffix("ms") {
+            (ms, 1000.)
+        } else if duration == "0" {
+            ("0", 1.)
         } else {
-            dimension(duration, "s")?
+            (duration.strip_suffix('s').ok_or("expected s or ms")?, 1.)
         };
-        if seconds < 0. {
-            return Err("negative duration".into());
+        let seconds = value
+            .parse::<f64>()
+            .map_err(|_| format!("invalid duration {duration}"))?
+            / unit;
+        if !seconds.is_finite() || seconds < 0. || (seconds > 0. && seconds < 1e-9) {
+            return Err(format!("invalid duration {duration}"));
         }
         let curve = match easing.unwrap_or("ease") {
             "linear" => None,
@@ -255,12 +261,12 @@ impl<T: Mix> Tween<T> {
         }
     }
     fn sample(&self, now: f64, timing: Timing) -> T {
-        let elapsed = (now - self.start).max(0.) as f32;
+        let elapsed = (now - self.start).max(0.);
         if self.from == self.to || elapsed >= timing.seconds {
             return self.to;
         }
         self.from
-            .mix(self.to, timing.ease(elapsed / timing.seconds))
+            .mix(self.to, timing.ease((elapsed / timing.seconds) as f32))
     }
     fn update(&mut self, to: T, now: f64, timing: Timing, running: &mut bool) -> T {
         if self.to != to {

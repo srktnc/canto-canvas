@@ -134,9 +134,13 @@ impl Animation {
     }
 
     pub fn apply(&self, now: f64, v: &mut Visual, running: &mut bool) {
-        let cycles = now / f64::from(self.timing.seconds);
+        // Use integer clock ticks so e.g. 600ms lands exactly on the third
+        // boundary of a 200ms animation, including after a restart.
+        let ns = (now * 1e9).round() as u128;
+        let period = (self.timing.seconds * 1e9).round() as u128;
+        let cycles = ns / period;
         let (iteration, mut progress) = match self.iterations {
-            Some(count) if cycles >= f64::from(count) => {
+            Some(count) if cycles >= u128::from(count) => {
                 if !self.forwards {
                     return;
                 }
@@ -144,7 +148,7 @@ impl Animation {
             }
             _ => {
                 *running = true;
-                ((cycles.floor() % 2.) as u32, cycles.fract() as f32)
+                ((cycles % 2) as u32, (ns % period) as f32 / period as f32)
             }
         };
         if self.alternate && iteration % 2 == 1 {

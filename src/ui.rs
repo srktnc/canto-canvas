@@ -441,6 +441,15 @@ mod tests {
         }
     }
     #[test]
+    fn milliseconds_end_on_the_requested_frame() {
+        let mut ui=Ui::parse("<Box/>","Box {animation: fade 200ms linear 3} @keyframes fade { from {opacity:0} to {opacity:0.5} }").unwrap();
+        ui.update(0.2);
+        assert_eq!(ui.elements[0].visual.opacity, 0.);
+        ui.update(0.6);
+        assert!(!ui.animating());
+        assert_eq!(ui.elements[0].visual.opacity, 1.);
+    }
+    #[test]
     fn reject_invalid_documents() {
         assert!(Ui::parse("<Box>", "").is_err());
         assert!(Ui::parse("<Box/>", "Box { backgrond: #123456; }").is_err());
