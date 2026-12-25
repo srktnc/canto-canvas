@@ -157,7 +157,7 @@ fn render_svg_matrix_and_mask_intersection() {
     for (name, offset) in [("left", 0), ("right", 16)] {
         let image = viewport(&gpu, &mut canvas, name, 64, 32).unwrap();
         let mut frame = vec![0; 64 * 32 * 4];
-        for (i, pixel) in frame.chunks_exact_mut(4).enumerate() {
+        for (i, pixel) in frame.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             if (offset..offset + 48).contains(&(i % 64)) {
                 pixel.fill(255)
             }

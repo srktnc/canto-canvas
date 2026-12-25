@@ -129,6 +129,6 @@ mod tests {
         pass.render(&gpu, &output, params).unwrap();
         let pixels = crate::snapshot::read_rgba(&gpu, &output).unwrap();
         assert_ne!(pixels, crate::snapshot::read_rgba(&gpu, &input).unwrap());
-        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+        assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     }
 }
