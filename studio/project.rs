@@ -224,9 +224,11 @@ impl Project {
             .enumerate()
             {
                 let (value, unit) = if l.pixels[j] {
-                    (n, "px")
+                    (f64::from(n), "px")
                 } else {
-                    (n * 100. / basis, "%")
+                    // Preserve a centipixel across repeated export/import cycles.
+                    let pct = f64::from(n) * 100. / f64::from(basis);
+                    ((pct * 10_000_000.).round() / 10_000_000., "%")
                 };
                 writeln!(css, "    {key}: {value}{unit};").unwrap();
             }

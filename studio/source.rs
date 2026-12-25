@@ -51,7 +51,11 @@ fn declarations(s: &str) -> Result<Rules<'_>, String> {
         let value = p
             .parse_until_after(Delimiter::Semicolon, contents)
             .map_err(|_| format!("Invalid {key} value"))?;
-        if value.is_empty() || value.contains("!important") || out.insert(key, value).is_some() {
+        if value.is_empty()
+            || value.contains("!important")
+            || value.contains("url(")
+            || out.insert(key, value).is_some()
+        {
             return Err(format!("Invalid or duplicate property {key}"));
         }
     }
@@ -173,7 +177,14 @@ fn layer(n: roxmltree::Node<'_, '_>, css: &mut Rules<'_>) -> Result<Layer, Strin
             .remove(key)
             .ok_or_else(|| format!("Missing {key} on #{id}"))?;
         rect[i] = if let Some(n) = v.strip_suffix('%') {
-            number(n)? * basis / 100.
+            let pct = n
+                .parse::<f64>()
+                .map_err(|_| format!("Invalid percentage {n}"))?;
+            let absolute = (pct * f64::from(basis) / 100.) as f32;
+            if !absolute.is_finite() {
+                return Err("Percentage out of range".into());
+            }
+            absolute
         } else {
             pixels[i] = true;
             px(v)?
@@ -341,6 +352,7 @@ mod tests {
         assert_eq!(restored.layers[0].bounds(75).y, 46.);
         assert_eq!(restored.layers[1].clip, p.layers[1].clip);
         assert_eq!(restored.background, p.background);
+        assert_eq!(restored.source(), (xml, css));
     }
     #[test]
     fn preserve_pixel_and_percentage_dimensions() {
