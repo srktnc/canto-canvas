@@ -125,58 +125,8 @@ impl Patch {
     }
 }
 
-#[derive(Default, Clone, Copy)]
-pub(crate) struct Timing {
-    pub seconds: f64,
-    curve: Option<[f32; 4]>,
-}
-impl Timing {
-    pub fn parse(duration: &str, easing: Option<&str>) -> Result<Self, String> {
-        let (value, unit) = if let Some(ms) = duration.strip_suffix("ms") {
-            (ms, 1000.)
-        } else if duration == "0" {
-            ("0", 1.)
-        } else {
-            (duration.strip_suffix('s').ok_or("expected s or ms")?, 1.)
-        };
-        let seconds = value
-            .parse::<f64>()
-            .map_err(|_| format!("invalid duration {duration}"))?
-            / unit;
-        if !seconds.is_finite() || seconds < 0. || (seconds > 0. && seconds < 1e-9) {
-            return Err(format!("invalid duration {duration}"));
-        }
-        let curve = match easing.unwrap_or("ease") {
-            "linear" => None,
-            "ease" => Some([0.25, 0.1, 0.25, 1.]),
-            "ease-in" => Some([0.42, 0., 1., 1.]),
-            "ease-out" => Some([0., 0., 0.58, 1.]),
-            "ease-in-out" => Some([0.42, 0., 0.58, 1.]),
-            name => return Err(format!("unsupported easing {name}")),
-        };
-        Ok(Self { seconds, curve })
-    }
-    pub fn ease(self, x: f32) -> f32 {
-        let Some([x1, y1, x2, y2]) = self.curve else {
-            return x;
-        };
-        if x == 0. || x == 1. {
-            return x;
-        }
-        fn cubic(t: f32, a: f32, b: f32) -> f32 {
-            let u = 1. - t;
-            3. * u * u * t * a + 3. * u * t * t * b + t * t * t
-        }
-        // Solve the curve's x-coordinate for elapsed time before sampling y.
-        let (mut lo, mut hi) = (0., 1.);
-        for _ in 0..16 {
-            let t = (lo + hi) * 0.5;
-            if cubic(t, x1, x2) < x { lo = t } else { hi = t }
-        }
-        cubic((lo + hi) * 0.5, y1, y2)
-    }
-}
-
+mod timing;
+pub(crate) use timing::{Timing, list};
 #[derive(Default)]
 pub(crate) struct Transitions {
     bg: Timing,
@@ -189,13 +139,9 @@ impl Transitions {
         if s == "none" {
             return Ok(spec);
         }
-        for item in s.split(',') {
-            let mut fields = item.split_whitespace();
-            let property = fields.next().ok_or("missing transition property")?;
-            let timing = Timing::parse(fields.next().ok_or("missing duration")?, fields.next())?;
-            if fields.next().is_some() {
-                return Err(format!("invalid transition {item}"));
-            }
+        for item in list(s)? {
+            let property = item[0];
+            let timing = Timing::fields(&item[1..])?;
             match property {
                 "all" => {
                     spec = Self {
@@ -204,7 +150,7 @@ impl Transitions {
                         transform: timing,
                     }
                 }
-                "background" => spec.bg = timing,
+                "background" | "background-color" => spec.bg = timing,
                 "opacity" => spec.opacity = timing,
                 "transform" => spec.transform = timing,
                 _ => return Err(format!("unsupported transition {property}")),
@@ -238,12 +184,12 @@ impl Mix for Color {
         if a <= 0. {
             return Color::rgba(0, 0, 0, 0);
         }
-        let channel = |x: f32, y: f32| (x * self.a).mix(y * b.a, t) / a;
+        let channel = |x: f32, y: f32| ((x * self.a).mix(y * b.a, t) / a).clamp(0., 1.);
         Color::rgbaf(
             channel(self.r, b.r),
             channel(self.g, b.g),
             channel(self.b, b.b),
-            a,
+            a.min(1.),
         )
     }
 }
@@ -261,7 +207,10 @@ impl<T: Mix> Tween<T> {
         }
     }
     fn sample(&self, now: f64, timing: Timing) -> T {
-        let elapsed = (now - self.start).max(0.);
+        let elapsed = now - self.start - timing.delay;
+        if elapsed < 0. {
+            return self.from;
+        }
         if self.from == self.to || elapsed >= timing.seconds {
             return self.to;
         }
@@ -275,7 +224,7 @@ impl<T: Mix> Tween<T> {
             self.start = now;
         }
         let value = self.sample(now, timing);
-        *running |= value != to;
+        *running |= self.from != self.to && now < self.start + timing.delay + timing.seconds;
         value
     }
 }
@@ -302,10 +251,59 @@ impl Motion {
     ) -> Visual {
         Visual {
             bg: self.bg.update(v.bg, now, spec.bg, running),
-            opacity: self.opacity.update(v.opacity, now, spec.opacity, running),
+            opacity: self
+                .opacity
+                .update(v.opacity, now, spec.opacity, running)
+                .clamp(0., 1.),
             transform: self
                 .transform
                 .update(v.transform, now, spec.transform, running),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn nested_functions_keep_their_commas_and_delays() {
+        let spec=Transitions::parse("transform 1s cubic-bezier(.25, .25, .75, .75) -0.5s, opacity 400ms 100ms steps(4, end)").unwrap();
+        let mut m = Motion::new(Visual::default());
+        let mut target = Visual {
+            opacity: 0.,
+            ..Visual::default()
+        };
+        target.transform.x = 100.;
+        let mut running = false;
+        let v = m.update(target, &spec, 0., &mut running);
+        assert!(running && (v.transform.x - 50.).abs() < 0.001);
+        assert_eq!(v.opacity, 1.);
+        assert_eq!(m.update(target, &spec, 0.225, &mut running).opacity, 0.75);
+        running = false;
+        assert_eq!(m.update(target, &spec, 0.6, &mut running).opacity, 0.);
+        assert!(!running);
+    }
+    #[test]
+    fn step_modes_and_springs() {
+        assert_eq!(
+            Timing::transition("1s steps(2, start)").unwrap().ease(0.),
+            0.5
+        );
+        assert_eq!(
+            Timing::transition("1s steps(2, jump-none)")
+                .unwrap()
+                .ease(0.5),
+            1.
+        );
+        let bounce = Timing::transition("1s spring(1, 180, 10)").unwrap();
+        assert!(bounce.ease(0.25) > 1.);
+        for s in [
+            "1s steps(0)",
+            "1s steps(1,jump-none)",
+            "1s cubic-bezier(1.2,0,0,1)",
+            "1s spring(0,20,3)",
+        ] {
+            assert!(Timing::transition(s).is_err())
         }
     }
 }
