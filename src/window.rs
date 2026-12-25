@@ -29,7 +29,20 @@ impl Gpu {
     }
 }
 
+#[cfg(feature = "desktop")]
+type UserEvent = accesskit_winit::Event;
+#[cfg(not(feature = "desktop"))]
+type UserEvent = ();
+
 pub trait Scene {
+    fn mounted(&mut self, _window: &Window) {}
+    #[cfg(feature = "desktop")]
+    fn accessible_ui(&self) -> Option<&crate::ui::Ui> {
+        None
+    }
+    #[cfg(feature = "desktop")]
+    fn accessibility_action(&mut self, _request: accesskit::ActionRequest) {}
+
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32);
     fn event(&mut self, _window: &Window, _event: WindowEvent) {}
     fn wake(&mut self, _window: &Window) -> Option<std::time::Instant> {
@@ -41,6 +54,8 @@ pub trait Scene {
 }
 
 struct Display<S> {
+    #[cfg(feature = "desktop")]
+    access: Option<accesskit_winit::Adapter>,
     instance: wgpu::Instance,
     window: Arc<Window>,
     gpu: Gpu,
@@ -69,6 +84,12 @@ impl<S: Scene> Display<S> {
                     .render(&self.gpu, &frame.texture, self.window.scale_factor() as f32);
                 self.window.pre_present_notify();
                 self.gpu.queue.present(frame);
+                #[cfg(feature = "desktop")]
+                if let Some(adapter) = &mut self.access
+                    && let Some(ui) = self.scene.accessible_ui()
+                {
+                    adapter.update_if_active(|| ui.accessibility_tree(self.window.scale_factor()));
+                }
                 if self.scene.animating() {
                     self.window.request_redraw();
                 }
@@ -89,66 +110,101 @@ impl<S: Scene> Display<S> {
 }
 
 struct App<S, F> {
-    title: String,
+    attrs: Vec<winit::window::WindowAttributes>,
     init: F,
-    display: Option<Display<S>>,
+    windows: std::collections::HashMap<WindowId, Display<S>>,
+    #[cfg(feature = "desktop")]
+    proxy: winit::event_loop::EventLoopProxy<UserEvent>,
 }
 
-impl<S: Scene, F: Fn(&Gpu) -> S> ApplicationHandler for App<S, F> {
+impl<S: Scene, F: Fn(&Gpu, usize) -> S> ApplicationHandler<UserEvent> for App<S, F> {
     fn resumed(&mut self, events: &ActiveEventLoop) {
-        if self.display.is_some() {
-            return;
+        for (index, attrs) in self.attrs.drain(..).enumerate() {
+            let visible = attrs.visible;
+            let transparent = attrs.transparent;
+            let attrs = attrs.with_visible(false);
+            let window = Arc::new(events.create_window(attrs).expect("create window"));
+            let instance = wgpu::Instance::default();
+            let surface = instance
+                .create_surface(window.clone())
+                .expect("create surface");
+            let (gpu, adapter) = Gpu::new(&instance, Some(&surface));
+            let mut config = surface
+                .get_default_config(&adapter, 1, 1)
+                .expect("surface format");
+            let caps = surface.get_capabilities(&adapter);
+            config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
+            let formats = caps.formats;
+            if let Some(format) = formats.into_iter().find(|f| {
+                matches!(
+                    f,
+                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+                )
+            }) {
+                config.format = format;
+            }
+            config.present_mode = wgpu::PresentMode::AutoVsync;
+            if transparent
+                && caps
+                    .alpha_modes
+                    .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+            {
+                config.alpha_mode = wgpu::CompositeAlphaMode::PreMultiplied;
+            }
+            let mut scene = (self.init)(&gpu, index);
+            #[cfg(feature = "desktop")]
+            let access = scene.accessible_ui().map(|_| {
+                accesskit_winit::Adapter::with_event_loop_proxy(events, &window, self.proxy.clone())
+            });
+            scene.mounted(&window);
+            window.set_visible(visible);
+            let mut display = Display {
+                #[cfg(feature = "desktop")]
+                access,
+                instance,
+                window,
+                gpu,
+                surface,
+                config,
+                scene,
+            };
+            display.resize();
+            self.windows.insert(display.window.id(), display);
         }
-        let attrs = Window::default_attributes()
-            .with_title(&self.title)
-            .with_inner_size(LogicalSize::new(1160, 740))
-            .with_min_inner_size(LogicalSize::new(880, 660));
-        let window = Arc::new(events.create_window(attrs).expect("create window"));
-        let instance = wgpu::Instance::default();
-        let surface = instance
-            .create_surface(window.clone())
-            .expect("create surface");
-        let (gpu, adapter) = Gpu::new(&instance, Some(&surface));
-        let mut config = surface
-            .get_default_config(&adapter, 1, 1)
-            .expect("surface format");
-        let caps = surface.get_capabilities(&adapter);
-        config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
-        let formats = caps.formats;
-        if let Some(format) = formats.into_iter().find(|f| {
-            matches!(
-                f,
-                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-            )
-        }) {
-            config.format = format;
+    }
+    #[cfg(feature = "desktop")]
+    fn user_event(&mut self, _: &ActiveEventLoop, event: UserEvent) {
+        if let Some(d) = self.windows.get_mut(&event.window_id) {
+            if let accesskit_winit::WindowEvent::ActionRequested(request) = event.window_event {
+                d.scene.accessibility_action(request);
+            }
+            d.window.request_redraw();
         }
-        config.present_mode = wgpu::PresentMode::AutoVsync;
-        let scene = (self.init)(&gpu);
-        let mut display = Display {
-            instance,
-            window,
-            gpu,
-            surface,
-            config,
-            scene,
-        };
-        display.resize();
-        self.display = Some(display);
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
-        if let Some(d) = self.display.as_mut()
-            && let Some(deadline) = d.scene.wake(&d.window)
-        {
-            events.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(deadline));
-        }
+        use winit::event_loop::ControlFlow;
+        let next = self
+            .windows
+            .values_mut()
+            .filter_map(|d| d.scene.wake(&d.window))
+            .min();
+        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
-    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        let Some(d) = self.display.as_mut() else {
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(d) = self.windows.get_mut(&id) else {
             return;
         };
+        #[cfg(feature = "desktop")]
+        if let Some(a) = &mut d.access {
+            a.process_event(&d.window, &event);
+        }
         match event {
-            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::CloseRequested => {
+                self.windows.remove(&id);
+                if self.windows.is_empty() {
+                    events.exit()
+                }
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => d.resize(),
             WindowEvent::RedrawRequested => d.render(),
             WindowEvent::Occluded(false) => d.window.request_redraw(),
@@ -161,9 +217,31 @@ pub fn run<S: Scene>(
     title: &str,
     init: impl Fn(&Gpu) -> S,
 ) -> Result<(), winit::error::EventLoopError> {
-    EventLoop::new()?.run_app(&mut App {
-        title: title.into(),
+    run_windows(vec![attributes(title)], |gpu, _| init(gpu))
+}
+
+pub fn attributes(title: &str) -> winit::window::WindowAttributes {
+    Window::default_attributes()
+        .with_title(title)
+        .with_inner_size(LogicalSize::new(1160, 740))
+        .with_min_inner_size(LogicalSize::new(880, 660))
+}
+
+pub fn run_windows<S: Scene>(
+    attrs: Vec<winit::window::WindowAttributes>,
+    init: impl Fn(&Gpu, usize) -> S,
+) -> Result<(), winit::error::EventLoopError> {
+    if attrs.is_empty() {
+        return Ok(());
+    }
+    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+    #[cfg(feature = "desktop")]
+    let proxy = event_loop.create_proxy();
+    event_loop.run_app(&mut App {
+        attrs,
         init,
-        display: None,
+        windows: Default::default(),
+        #[cfg(feature = "desktop")]
+        proxy,
     })
 }

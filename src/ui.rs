@@ -1,3 +1,5 @@
+#[cfg(feature = "desktop")]
+mod access;
 mod compiled;
 mod projection;
 use crate::{

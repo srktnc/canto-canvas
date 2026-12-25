@@ -141,6 +141,19 @@ impl Studio {
     }
 }
 impl Scene for Studio {
+    #[cfg(feature = "desktop")]
+    fn accessible_ui(&self) -> Option<&Ui> {
+        Some(&self.ui)
+    }
+    #[cfg(feature = "desktop")]
+    fn accessibility_action(&mut self, request: accesskit::ActionRequest) {
+        if let Some(action) = self.ui.accessibility_action(request) {
+            self.state.change(action);
+            self.state.dragging = false;
+            self.last = None
+        }
+    }
+
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32) {
         let now = Instant::now();
         if let Some(last) = self.last.replace(now) {
