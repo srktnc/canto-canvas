@@ -679,3 +679,6 @@ mod tests {
         assert_eq!(w.focused(), Some(2));
     }
 }
+
+mod composite;
+pub use composite::{DataGrid, Date, Dock, Entry, FileExplorer};
