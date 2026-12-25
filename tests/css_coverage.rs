@@ -178,6 +178,7 @@ const STANDARD: &[(&str, &str)] = &[
         animation: pulse 2s linear; animation-name: pulse; animation-duration: 900ms; animation-delay: 100ms;
         animation-iteration-count: 3; animation-direction: alternate;
         animation-timing-function: ease-in-out; animation-fill-mode: forwards;
+        animation-range: 10% 90%; animation-range-start: 15%; animation-range-end: 80%;
         animation-play-state: running; animation-timeline: scroll();
     "#,
     ),
@@ -236,7 +237,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (282, 1));
+    assert_eq!((standard.len(), extensions.len()), (285, 1));
 }
 
 #[test]

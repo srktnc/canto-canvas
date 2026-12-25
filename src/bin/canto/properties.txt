@@ -10,6 +10,9 @@ animation-fill-mode
 animation-iteration-count
 animation-name
 animation-play-state
+animation-range
+animation-range-end
+animation-range-start
 animation-timeline
 animation-timing-function
 aspect-ratio

@@ -98,6 +98,7 @@ pub(crate) struct Sheet {
     layers: HashMap<String, usize>,
     has_generated: bool,
     frames: HashMap<String, Keyframes>,
+    deferred: HashMap<String, Vec<Part>>,
     pub parent_dependent: bool,
     pub responsive: bool,
 }
@@ -297,6 +298,23 @@ impl Sheet {
             ctx.color = s.color;
             s.computed.insert(d.name.clone(), value);
         }
+        let mut frames = std::borrow::Cow::Borrowed(&self.frames);
+        if !self.deferred.is_empty() {
+            for (_, decl) in props
+                .iter()
+                .filter(|(_, d)| matches!(d.name.as_str(), "animation" | "animation-name"))
+            {
+                let value = ctx.value(&decl.value, &s.vars, &decl.name)?;
+                for item in crate::motion::list(&value)?.into_iter().flatten() {
+                    if let Some(body) = self.deferred.get(item) {
+                        frames.to_mut().insert(
+                            item.to_owned(),
+                            Keyframes::from_context(body, ctx, &s.vars)?,
+                        );
+                    }
+                }
+            }
+        }
         for (state, d) in props {
             let k = d.name.as_str();
             if k == "content"
@@ -314,6 +332,10 @@ impl Sheet {
                 State::Checked => s.checked.set(k, v)?,
                 State::Focus => s.focus.set(k, v)?,
                 State::Base => {
+                    if k == "animation-range" {
+                        s.computed.remove("animation-range-start");
+                        s.computed.remove("animation-range-end");
+                    }
                     if k == "animation" || k == "transition" {
                         let prefix = if k == "animation" {
                             "animation-"
@@ -323,7 +345,7 @@ impl Sheet {
                         s.computed.retain(|key, _| !key.starts_with(prefix));
                     }
                     if k == "animation" {
-                        s.animation = Animations::parse(v, &self.frames)?
+                        s.animation = Animations::parse(v, &frames)?
                     } else if !k.starts_with("animation-")
                         && !k.starts_with("transition-")
                         && !matches!(k, "translate" | "rotate" | "scale")
@@ -339,7 +361,7 @@ impl Sheet {
                 || k.starts_with("transition-")
                 || matches!(k.as_str(), "translate" | "rotate" | "scale")
         }) {
-            s.finish_motion(&self.frames)?;
+            s.finish_motion(&frames)?;
         }
         if let Some(v) = s.computed.get("offset-rotate") {
             s.path.set_rotate(v)?;

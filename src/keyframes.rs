@@ -13,6 +13,13 @@ impl Keyframes {
         Self::from_parts(&crate::css::tokens(body)?)
     }
     pub fn from_parts(body: &[crate::css::Part]) -> Result<Self, String> {
+        Self::from_context(body, crate::values::Context::default(), &Default::default())
+    }
+    pub fn from_context(
+        body: &[crate::css::Part],
+        ctx: crate::values::Context,
+        vars: &crate::values::Vars,
+    ) -> Result<Self, String> {
         let mut frames = vec![];
         let mut parts = trim(body);
         while !parts.is_empty() {
@@ -24,7 +31,7 @@ impl Keyframes {
             let mut patch = Patch::default();
             for prop in declarations(&parts[i].children)? {
                 if !prop.important {
-                    patch.set(&prop.name, &serialize(&prop.value))?
+                    patch.set(&prop.name, &ctx.value(&prop.value, vars, &prop.name)?)?
                 }
             }
             parts = trim(&parts[i + 1..]);
@@ -112,6 +119,36 @@ impl Animations {
         if self.0.is_empty() {
             return Err(format!("{key} needs a preceding animation declaration"));
         }
+        if matches!(
+            key,
+            "animation-range" | "animation-range-start" | "animation-range-end"
+        ) {
+            let ranges = value.split(',').collect::<Vec<_>>();
+            for (i, a) in self.0.iter_mut().enumerate() {
+                let fields = ranges[i % ranges.len()]
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                let percent = |v: &str, default: f32| -> Result<f32, String> {
+                    if v == "normal" {
+                        return Ok(default);
+                    }
+                    Ok(scalar(
+                        v.strip_suffix('%')
+                            .ok_or("expected a percentage for animation range")?,
+                    )? / 100.)
+                };
+                match (key, fields.as_slice()) {
+                    ("animation-range", [start, end]) => {
+                        a.range = [percent(start, 0.)?, percent(end, 1.)?]
+                    }
+                    ("animation-range", [start]) => a.range = [percent(start, 0.)?, 1.],
+                    ("animation-range-start", [start]) => a.range[0] = percent(start, 0.)?,
+                    ("animation-range-end", [end]) => a.range[1] = percent(end, 1.)?,
+                    _ => return Err(format!("invalid {key}")),
+                }
+            }
+            return Ok(());
+        }
         let fields = list(value)?;
         if fields.iter().any(|item| item.len() != 1) {
             return Err(format!("invalid {key}: {value}"));
@@ -130,7 +167,13 @@ impl Animations {
         for a in &self.0 {
             if a.scroll {
                 let loops = f64::from(a.iterations.unwrap_or(1));
-                let elapsed = f64::from(progress.clamp(0., 1.)) * loops * a.timing.seconds;
+                let [start, end] = a.range;
+                let t = if start == end {
+                    if progress < start { 0. } else { 1. }
+                } else {
+                    ((progress - start) / (end - start)).clamp(0., 1.)
+                };
+                let elapsed = f64::from(t) * loops * a.timing.seconds;
                 a.apply(elapsed, v, &mut false);
             } else {
                 a.apply(now, v, running)
@@ -148,6 +191,7 @@ struct Animation {
     backwards: bool,
     paused: bool,
     scroll: bool,
+    range: [f32; 2],
     frames: Keyframes,
 }
 impl Animation {
@@ -161,6 +205,7 @@ impl Animation {
             backwards: false,
             paused: false,
             scroll: false,
+            range: [0., 1.],
             frames,
         };
         let mut duration = false;

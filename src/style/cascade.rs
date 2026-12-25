@@ -129,8 +129,30 @@ impl Sheet {
                     let [key] = trim(&head[1..]) else {
                         return Err("expected animation name".into());
                     };
-                    self.frames
-                        .insert(key.raw.clone(), Keyframes::from_parts(body)?);
+                    let source = serialize(body);
+                    if [
+                        "var(",
+                        "em",
+                        "vw",
+                        "vh",
+                        "vi",
+                        "vb",
+                        "vmin",
+                        "vmax",
+                        "cq",
+                        "light-dark(",
+                        "currentcolor",
+                    ]
+                    .iter()
+                    .any(|k| source.to_lowercase().contains(k))
+                    {
+                        self.frames.remove(&key.raw);
+                        self.deferred.insert(key.raw.clone(), body.to_vec());
+                    } else {
+                        self.deferred.remove(&key.raw);
+                        self.frames
+                            .insert(key.raw.clone(), Keyframes::from_parts(body)?);
+                    }
                 }
                 "@layer" => {
                     if layer != UNLAYERED {

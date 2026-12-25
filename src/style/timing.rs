@@ -36,8 +36,13 @@ impl Style {
                 self.animation = Animations::parse(&tracks, frames)?;
             }
         }
+        if let Some(range) = value("animation-range") {
+            self.animation.set("animation-range", range)?
+        }
         for (k, v) in &self.computed {
-            if k.starts_with("animation-") && k != "animation-name" {
+            if k.starts_with("animation-")
+                && !matches!(k.as_str(), "animation-name" | "animation-range")
+            {
                 self.animation.set(k, v)?
             }
         }
@@ -111,6 +116,24 @@ impl Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keyframe_environment_and_scroll_ranges() {
+        let sheet=Sheet::parse("
+        @keyframes move {from{transform:translateX(0);background:currentColor}
+                         to{transform:translateX(calc(var(--x) + 1em));background:blue}}
+        Box{--x:10px;color:red;font-size:20px;animation:move 1s linear;animation-timeline:scroll();animation-range:20% 80%}").unwrap();
+        let s = sheet.resolve(&[0], None, Context::default()).unwrap();
+        for (p, x) in [(0., 0.), (0.5, 15.), (0.8, 30.)] {
+            let mut v = s.base;
+            let mut running = false;
+            s.animation.apply_scrolled(1., p, &mut v, &mut running);
+            assert!((v.transform.x - x).abs() < 0.001);
+            assert!(!running);
+            if p == 0. {
+                assert_eq!(v.bg, Color::rgb(255, 0, 0));
+            }
+        }
+    }
     #[test]
     fn motion_longhands_apply_lists_and_delays() {
         let sheet=Sheet::parse("Box {translate: 10px 20px; rotate:1turn;scale:0.8;transition-duration:1s, 500ms;transition-property:transform,opacity;transition-timing-function:linear;transition-delay:-250ms}").unwrap();
