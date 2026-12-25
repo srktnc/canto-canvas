@@ -66,6 +66,7 @@ impl Element {
         if !self.children.is_empty()
             || !self.text.is_empty()
             || self.visual.opacity != 1.
+            || self.style.vector.is_some()
             || self.style.hidden
             || self.style.layout.display == taffy::Display::None
             || matches!(self.tag.as_str(), "Canvas" | "Image" | "Slider")
@@ -831,6 +832,7 @@ impl Ui {
             && !matches!(el.tag.as_str(), "Canvas" | "Image" | "Slider")
             && s.layout.overflow.x == taffy::Overflow::Visible
             && s.layout.overflow.y == taffy::Overflow::Visible
+            && s.vector.is_none()
             && s.decoration.empty(r)
             && (el.local_matrix == Transform2D::identity()
                 || self.groups[index] && self.draw_cached(index, c))
@@ -871,6 +873,9 @@ impl Ui {
             s.decoration.end(c);
             c.vg.restore();
             return;
+        }
+        if let Some(shape) = &s.vector {
+            shape.paint(c, r, &el.tag, self.world(index).average_scale())
         }
         if el.tag == "Image" {
             s.decoration.image(c, r, &el.src);

@@ -140,6 +140,17 @@ const STANDARD: &[(&str, &str)] = &[
        overscroll-behavior-block:contain; overscroll-behavior-inline:auto;
     "),
     (
+       "vector primitives",
+       r#"
+       cx: 50%; cy: 20px; r: 16px; rx: 20%; ry: 10%; x: 2px; y: 1px;
+       d: path("M0 0 L12 4 L24 0 Z");
+       fill: olive; fill-rule: evenodd; fill-opacity: 80%;
+       stroke: red; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: bevel;
+       stroke-miterlimit: 4; stroke-opacity: 0.5; stroke-dasharray: 3px 4px; stroke-dashoffset: 3px;
+       vector-effect: non-scaling-stroke; paint-order: stroke fill; shape-rendering: geometricPrecision;
+       "#,
+    ),
+    (
         "typography",
         r#"
         font: bold 16px/1.2 Inter;
@@ -222,7 +233,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (250, 1));
+    assert_eq!((standard.len(), extensions.len()), (272, 1));
 }
 
 #[test]

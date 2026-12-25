@@ -2,6 +2,7 @@ mod cascade;
 mod colors;
 mod functions;
 mod timing;
+mod vector;
 mod wide;
 pub(crate) use colors::color;
 mod scroll;
@@ -17,6 +18,7 @@ use std::collections::HashMap;
 
 pub(crate) struct Style {
     pub layout: taffy::Style,
+    pub vector: Option<Box<vector::Vector>>,
     pub base: Visual,
     pub animation: Animations,
     pub hover: Patch,
@@ -48,6 +50,7 @@ impl Default for Style {
     fn default() -> Self {
         Self {
             layout: crate::layout::defaults(),
+            vector: None,
             base: Visual::default(),
             animation: Animations::default(),
             hover: Patch::default(),
@@ -231,6 +234,7 @@ impl Sheet {
             s.hidden = p.hidden;
             s.layout.direction = p.layout.direction;
             s.text = p.text.inherit();
+            s.vector = p.vector.as_deref().map(vector::Vector::inherit);
             s.computed.extend(
                 p.computed
                     .iter()
@@ -504,7 +508,12 @@ impl Style {
             ("text-align", "center") => self.align = Align::Center,
             ("text-align", "right") => self.align = Align::Right,
             ("text-align", "left") => self.align = Align::Left,
-            _ if self.text.set(key, v)? || self.decoration.set(key, v)? => (),
+            _ if self.text.set(key, v)?
+                || self.decoration.set(key, v)?
+                || self.set_vector(key, v)? =>
+            {
+                ()
+            }
             _ => return Err(format!("unsupported CSS: {key}: {v}")),
         }
         Ok(())
