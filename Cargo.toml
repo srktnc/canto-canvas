@@ -13,6 +13,7 @@ categories = ["gui", "graphics"]
 exclude = ["/comparisons", "/.github", "/.vscode", "/editors"]
 
 [features]
+audio = ["dep:rodio","dep:rfd"]
 code = ["dep:tree-sitter", "dep:tree-sitter-rust", "dep:pulldown-cmark"]
 profiling = ["wgpu/counters"]
 desktop = ["dep:mouse_position", "dep:window-vibrancy", "dep:global-hotkey", "dep:rfd", "dep:notify-rust", "dep:tray-icon", "dep:accesskit", "dep:accesskit_winit"]
@@ -22,6 +23,7 @@ tray-icon = { version="0.27", optional=true }
 mouse_position = { version="0.1.4", optional=true }
 
 [dependencies]
+rodio = { version = "0.23", default-features = false, features = ["playback","mp3","wav","flac","vorbis","mp4"], optional = true }
 window-vibrancy = { version="0.8.1", optional=true }
 global-hotkey = { version="0.11", optional=true }
 tree-sitter = { version="0.27.3", optional=true }
