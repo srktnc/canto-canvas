@@ -44,3 +44,25 @@ Button {
 Button:hover { transform: translateY(-2px); }
 Button:active { transform: scale(0.95); opacity: 0.8; }
 #play:hover { transform: scale(1.08); }
+
+/* Press R to replay these three animations without resetting the art. */
+#inspector { animation: slide-in 760ms ease-out; }
+.transport { animation: rise 680ms ease-out; }
+#logo { animation: flourish 900ms ease-in-out; }
+
+@keyframes slide-in {
+    from { transform: translateX(100px); opacity: 0; }
+    75% { transform: translateX(-4px); opacity: 1; }
+    to { transform: none; }
+}
+
+@keyframes rise {
+    from { transform: translateY(48px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+
+@keyframes flourish {
+    from { transform: rotate(-28deg) scale(0.6); }
+    55% { transform: rotate(12deg) scale(1.18); }
+    to { transform: none; }
+}

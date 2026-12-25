@@ -7,7 +7,7 @@ use canto_canvas::{
     ui::{Action, Pointer, Ui},
     window::{self, Gpu, Scene},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     keyboard::{Key, NamedKey},
@@ -100,6 +100,7 @@ struct Studio {
     ui: Ui,
     state: State,
     last: Option<Instant>,
+    snapshot_at: Option<Duration>,
     cursor: (f32, f32),
 }
 fn layout() -> Ui {
@@ -112,6 +113,7 @@ impl Studio {
             ui: layout(),
             state: State::default(),
             last: None,
+            snapshot_at: None,
             cursor: (-1., -1.),
         }
     }
@@ -142,8 +144,14 @@ impl Scene for Studio {
         let s = &self.state;
         self.canvas.frame(gpu, target, scale, |c, r| {
             self.ui.layout(r.w, r.h);
-            self.ui
-                .draw(c, |c, el| controls::draw(c, el, &s.art, !s.paused, !s.once));
+            let draw = |c: &mut Canvas, el: &canto_canvas::ui::Element| {
+                controls::draw(c, el, &s.art, !s.paused, !s.once)
+            };
+            if let Some(t) = self.snapshot_at {
+                self.ui.draw_at(c, t, draw)
+            } else {
+                self.ui.draw(c, draw)
+            }
         });
     }
     fn animating(&self) -> bool {
@@ -177,12 +185,16 @@ impl Scene for Studio {
                 window.request_redraw();
             }
             WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed
-                    && !event.repeat
-                    && event.logical_key == Key::Named(NamedKey::Space) =>
+                if event.state == ElementState::Pressed && !event.repeat =>
             {
-                self.state.change(Action::Click("play".into()));
-                self.last = None;
+                match event.logical_key.as_ref() {
+                    Key::Named(NamedKey::Space) => {
+                        self.state.change(Action::Click("play".into()));
+                        self.last = None;
+                    }
+                    Key::Character("r" | "R") => self.ui.restart_animations(),
+                    _ => return,
+                }
                 window.request_redraw();
             }
             _ => (),
@@ -198,9 +210,20 @@ fn main() {
             Some("bloom") => Form::Bloom,
             _ => Form::Wave,
         };
+        let time = args.next().map(|arg| {
+            Duration::from_millis(
+                arg.to_string_lossy()
+                    .parse()
+                    .expect("expected milliseconds"),
+            )
+        });
         snapshot(path, 1160, 740, 1., |gpu| {
             let mut app = Studio::new(gpu);
             app.state.art.form = form;
+            app.snapshot_at = Some(time.unwrap_or(Duration::from_secs(2)));
+            if let Some(time) = time {
+                app.state.tick(time.as_secs_f32());
+            }
             app
         })
         .unwrap()

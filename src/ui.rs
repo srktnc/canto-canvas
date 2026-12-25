@@ -47,6 +47,7 @@ pub struct Ui {
     pressed: Option<usize>,
     running: bool,
     epoch: Option<Instant>,
+    animation_start: Option<f64>,
 }
 impl Ui {
     pub fn parse(xml: &str, css: &str) -> Result<Self, String> {
@@ -59,6 +60,7 @@ impl Ui {
             pressed: None,
             running: false,
             epoch: None,
+            animation_start: Some(0.),
         };
         ui.build(doc.root_element(), None, &Sheet::parse(css)?)?;
         Ok(ui)
@@ -193,7 +195,13 @@ impl Ui {
     pub fn animating(&self) -> bool {
         self.running
     }
+    /// Replay keyframes on the next draw, preserving state transitions.
+    pub fn restart_animations(&mut self) {
+        self.animation_start = None;
+        self.running = true;
+    }
     fn update(&mut self, now: f64) {
+        let elapsed = (now - *self.animation_start.get_or_insert(now)).max(0.);
         self.running = false;
         for (i, el) in self.elements.iter_mut().enumerate() {
             let s = &el.style;
@@ -210,7 +218,7 @@ impl Ui {
             let motion = el.motion.get_or_insert_with(|| Motion::new(target));
             el.visual = motion.update(target, &s.transitions, now, &mut self.running);
             if let Some(animation) = &s.animation {
-                animation.apply(now, &mut el.visual, &mut self.running);
+                animation.apply(elapsed, &mut el.visual, &mut self.running);
             }
         }
         self.update_transforms();
@@ -396,6 +404,10 @@ mod tests {
         ui.update(1.);
         assert_eq!(ui.elements[0].visual.opacity, 0.9);
         assert!(!ui.animating());
+        ui.restart_animations();
+        ui.update(41.);
+        assert_eq!(ui.elements[0].visual.opacity, 0.);
+        assert!(ui.animating());
     }
     #[test]
     fn keyframe_iteration_and_validation() {
