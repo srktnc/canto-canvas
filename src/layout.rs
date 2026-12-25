@@ -431,6 +431,17 @@ pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
         "align-self" => l.align_self = self_alignment(v)?,
         "justify-self" => l.justify_self = self_alignment(v)?,
         "place-self" => (l.align_self, l.justify_self) = pair(v, self_alignment)?,
+        "grid" | "grid-template" => {
+            let (rows, cols) = v.split_once('/').ok_or("expected grid rows / columns")?;
+            set(l, "grid-template-rows", rows)?;
+            set(l, "grid-template-columns", cols)?;
+            l.grid_template_areas = None;
+            if key == "grid" {
+                l.grid_auto_columns.clear();
+                l.grid_auto_rows.clear();
+                l.grid_auto_flow = Default::default();
+            }
+        }
         "grid-template-columns" => {
             let t = template(v)?;
             l.grid_template_columns = t.tracks;

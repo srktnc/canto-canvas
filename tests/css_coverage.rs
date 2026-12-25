@@ -123,6 +123,15 @@ const STANDARD: &[(&str, &str)] = &[
     ",
     ),
     (
+        "decorations and grid shorthands",
+        "
+        background-position-x: 20%; background-position-y: center; background-repeat: repeat-x;
+        outline: 2px solid orange; outline-style: dotted; outline-width: 3px;
+        outline-color: blue; outline-offset: 4px;
+        grid: auto auto / 1fr 1fr; grid-template: 40px 20px / 60px 1fr;
+    ",
+    ),
+    (
         "typography",
         r#"
         font-family: "Inter", sans-serif; font-size: 16px; font-weight: 540;
@@ -188,7 +197,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (212, 1));
+    assert_eq!((standard.len(), extensions.len()), (222, 1));
 }
 
 #[test]

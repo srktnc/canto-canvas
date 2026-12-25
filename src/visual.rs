@@ -168,6 +168,7 @@ enum Fit {
     Cover,
     None,
     ScaleDown,
+    Size([Length; 2]),
 }
 impl Fit {
     fn parse(v: &str) -> Result<Self, String> {
@@ -180,7 +181,15 @@ impl Fit {
             _ => Err(format!("invalid image fit {v}")),
         }
     }
-    fn draw(self, c: &mut Canvas, r: Rect, name: &str, path: &Path, pos: [Length; 2]) {
+    fn draw(
+        self,
+        c: &mut Canvas,
+        r: Rect,
+        name: &str,
+        path: &Path,
+        pos: [Length; 2],
+        repeat: [bool; 2],
+    ) {
         let Some(id) = c.image(name) else { return };
         let Ok(size) = c.vg.image_size(id) else {
             return;
@@ -191,21 +200,45 @@ impl Fit {
         }
         let (sx, sy) = (r.w / w, r.h / h);
         let factor = match self {
-            Self::Fill | Self::None => 1.,
+            Self::Fill | Self::None | Self::Size(_) => 1.,
             Self::Contain => sx.min(sy),
             Self::Cover => sx.max(sy),
             Self::ScaleDown => sx.min(sy).min(1.),
         };
-        let (w, h) = if matches!(self, Self::Fill) {
+        let (w, h) = if let Self::Size([x, y]) = self {
+            (x.resolve(r.w), y.resolve(r.h))
+        } else if matches!(self, Self::Fill) {
             (r.w, r.h)
         } else {
             (w * factor, h * factor)
         };
         let (x, y) = (r.x + pos[0].resolve(r.w - w), r.y + pos[1].resolve(r.h - h));
-        c.vg.save();
-        c.vg.intersect_scissor(x, y, w, h);
-        c.vg.fill_path(path, &Paint::image(id, x, y, w, h, 0., 1.));
-        c.vg.restore();
+        if w <= 0. || h <= 0. {
+            return;
+        }
+        let tile = |repeat: bool, origin: f32, start: f32, size: f32, length: f32| {
+            if !repeat {
+                return (origin, 1);
+            }
+            let origin = start - (start - origin).rem_euclid(size);
+            let count = ((start + length - origin) / size).ceil().max(1.) as usize;
+            (origin, count)
+        };
+        let (x, cols) = tile(repeat[0], x, r.x, w, r.w);
+        let (y, rows) = tile(repeat[1], y, r.y, h, r.h);
+        // Bound pathological subpixel repeats on large surfaces.
+        if cols.saturating_mul(rows) > 16_384 {
+            return;
+        }
+        for row in 0..rows {
+            for col in 0..cols {
+                let (x, y) = (x + col as f32 * w, y + row as f32 * h);
+                c.vg.save();
+                c.vg.intersect_scissor(x, y, w, h);
+                c.vg.fill_path(path, &Paint::image(id, x, y, w, h, 0., 1.));
+                c.vg.restore();
+            }
+        }
     }
 }
 
@@ -214,6 +247,9 @@ pub(crate) struct Decoration {
     backgrounds: Vec<Background>,
     effects: effects::Effects,
     border: Border,
+    outline: Option<Box<Border>>,
+    outline_offset: f32,
+    bg_repeat: [bool; 2],
     box_shadows: Vec<Shadow>,
     text_shadows: Vec<Shadow>,
     object_fit: Fit,
@@ -223,7 +259,11 @@ pub(crate) struct Decoration {
 }
 impl Decoration {
     pub fn solid_box(&self, rect: Rect, fill: Color) -> Option<crate::paint::SolidBox> {
-        if !self.backgrounds.is_empty() || !self.box_shadows.is_empty() || self.isolates() {
+        if !self.backgrounds.is_empty()
+            || !self.box_shadows.is_empty()
+            || self.isolates()
+            || self.outline.is_some()
+        {
             return None;
         }
         let (radius, width, stroke) = self.border.uniform(rect)?;
@@ -255,7 +295,39 @@ impl Decoration {
             }
             "object-position" => self.object_pos = Some(position(v)?),
             "background-position" => self.bg_pos = Some(position(v)?),
-            "background-size" => self.bg_fit = Fit::parse(v)?,
+            "background-size" => {
+                self.bg_fit = if let Ok(fit) = Fit::parse(v) {
+                    fit
+                } else {
+                    let fields = parts(v)?;
+                    let [x, y] = fields.as_slice() else {
+                        return Err("expected two background lengths".into());
+                    };
+                    let lens = [Length::parse(x)?, Length::parse(y)?];
+                    for l in lens {
+                        non_negative(l.resolve(1.))?;
+                    }
+                    Fit::Size(lens)
+                }
+            }
+            "background-repeat" => {
+                self.bg_repeat = match v {
+                    "repeat" | "repeat repeat" => [true, true],
+                    "repeat-x" | "repeat no-repeat" => [true, false],
+                    "repeat-y" | "no-repeat repeat" => [false, true],
+                    "no-repeat" | "no-repeat no-repeat" => [false, false],
+                    _ => return Err(format!("unsupported background repeat {v}")),
+                }
+            }
+            "background-position-x" | "background-position-y" => {
+                let i = usize::from(key.ends_with('y'));
+                self.bg_pos.get_or_insert([Length::Fraction(0.); 2])[i] = position(v)?[i];
+            }
+            "outline-offset" => self.outline_offset = px(v)?,
+            "outline" | "outline-color" | "outline-style" | "outline-width" => {
+                let outline = self.outline.get_or_insert_with(Default::default);
+                outline.set(&key.replacen("outline", "border", 1), v)?;
+            }
             "object-fit" => self.object_fit = Fit::parse(v)?,
             "box-shadow" | "text-shadow" => {
                 let shadows = if v == "none" {
@@ -295,6 +367,7 @@ impl Decoration {
             name,
             &p,
             self.object_pos.unwrap_or([Length::Fraction(0.5); 2]),
+            [false; 2],
         );
         c.vg.restore();
     }
@@ -340,6 +413,7 @@ impl Decoration {
                         name,
                         &path,
                         self.bg_pos.unwrap_or([Length::Fraction(0.); 2]),
+                        self.bg_repeat,
                     ),
                 }
             }
@@ -348,6 +422,12 @@ impl Decoration {
             shadow.paint(c, r, radii)
         }
         self.border.draw(c, r);
+        if let Some(outline) = &self.outline {
+            let outside = r.inset(-self.outline_offset - outline.widths()[0]);
+            if outside.w > 0. && outside.h > 0. {
+                outline.draw(c, outside)
+            }
+        }
     }
 }
 
