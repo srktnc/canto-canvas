@@ -1,4 +1,5 @@
 //! Canto Studio: a small visual editor built on the same renderer as its exports.
+mod design;
 mod panels;
 mod project;
 use canto_canvas::{
@@ -9,6 +10,7 @@ use canto_canvas::{
     ui::Ui,
     window::{self, Gpu, Scene},
 };
+use design::{Arrange, Checkpoint};
 use project::*;
 use std::{
     fs,
@@ -26,6 +28,10 @@ enum Tool {
     Select(usize),
     Eye(usize),
     Move,
+    Pan,
+    Zoom(i8),
+    Arrange(Arrange),
+    Gap,
     Resize,
     Add(bool),
     Color(usize),
@@ -56,8 +62,15 @@ struct Studio {
     view: Ui,
     assets: Vec<Vec<u8>>,
     selected: usize,
-    undo: Vec<(Project, usize)>,
-    redo: Vec<(Project, usize)>,
+    selection: std::collections::BTreeSet<usize>,
+    undo: Vec<Checkpoint>,
+    redo: Vec<Checkpoint>,
+    gap: f32,
+    viewport: Rect,
+    pan: (f32, f32),
+    magnification: f32,
+    dragged: bool,
+    originals: Vec<(usize, Rect)>,
     pointer: (f32, f32),
     drag: Option<Drag>,
     targets: Vec<(Rect, Tool)>,
@@ -83,6 +96,13 @@ impl Studio {
             view: project.view().unwrap(),
             project,
             selected: 0,
+            selection: [0].into(),
+            gap: 12.,
+            viewport: Rect::default(),
+            pan: (0., 0.),
+            magnification: 1.,
+            dragged: false,
+            originals: vec![],
             assets: vec![],
             undo: vec![],
             redo: vec![],
@@ -97,41 +117,15 @@ impl Studio {
             preview: false,
             compact: false,
             editor: Editor::new("", false),
-            message: "Drag a layer to move it. Scrub a value to edit.".into(),
+            message: "Shift-click to group   ·   Scroll to zoom   ·   Alt-drag to pan".into(),
             mods: ModifiersState::empty(),
             scroll: 0,
         }
-    }
-    fn select(&mut self, i: usize) {
-        self.selected = i;
-        self.editor = Editor::new(
-            self.project.layers[i].text.as_deref().unwrap_or_default(),
-            false,
-        );
-    }
-    fn checkpoint(&mut self) {
-        if self.undo.len() == 64 {
-            self.undo.remove(0);
-        }
-        self.undo.push((self.project.clone(), self.selected));
-        self.redo.clear();
     }
     fn rebuild(&mut self) {
         match self.project.view() {
             Ok(v) => self.view = v,
             Err(e) => self.message = e,
-        }
-    }
-    fn restore(&mut self, undo: bool) {
-        let (from, to) = if undo {
-            (&mut self.undo, &mut self.redo)
-        } else {
-            (&mut self.redo, &mut self.undo)
-        };
-        if let Some((doc, idx)) = from.pop() {
-            to.push((std::mem::replace(&mut self.project, doc), self.selected));
-            self.select(idx);
-            self.rebuild()
         }
     }
     fn start(&mut self) {
@@ -168,6 +162,12 @@ impl Studio {
             self.undo.clear();
             self.redo.clear();
             self.scroll = 0;
+            self.fit();
+            self.time = 0;
+            self.playing = None;
+            self.preview = false;
+            self.compact = false;
+            self.drag = None;
         } else {
             let id = self.assets.len();
             if id >= 128 || self.project.layers.len() >= 128 {
@@ -207,26 +207,51 @@ impl Studio {
                 (self.pointer.0 - self.board.x) / self.zoom,
                 (self.pointer.1 - self.board.y) / self.zoom,
             );
-            let pick = if !self.project.layers[self.selected].hidden && inside(bounds, p) {
-                Some(self.selected)
-            } else {
-                self.project
-                    .layers
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .find(|(_, l)| !l.hidden && inside(l.bounds(self.time), p))
-                    .map(|(i, _)| i)
+            let hit = |i: usize| {
+                !self.project.layers[i].hidden
+                    && inside(self.project.layers[i].bounds(self.time), p)
             };
-            let Some(i) = pick else { return };
-            self.select(i);
+            let current = self.selection.iter().copied().rev().find(|&i| hit(i));
+            let top = (0..self.project.layers.len()).rev().find(|&i| hit(i));
+            if self.mods.shift_key() {
+                if let Some(i) = top {
+                    self.toggle(i)
+                }
+                return;
+            }
+            if current.is_none() {
+                let Some(i) = top else { return };
+                self.select(i);
+            }
+            let i = self.selected;
             bounds = self.project.layers[i].bounds(self.time);
         }
         let i = self.selected;
         let count = self.project.layers.len();
         match tool {
             Tool::Select(n) => {
-                self.select(n);
+                if self.mods.shift_key() {
+                    self.toggle(n)
+                } else {
+                    self.select(n)
+                }
+                return;
+            }
+            Tool::Zoom(direction) => {
+                match direction {
+                    0 => self.fit(),
+                    1 => self.zoom_at(self.viewport.center(), 1.2),
+                    _ => self.zoom_at(self.viewport.center(), 1. / 1.2),
+                }
+                return;
+            }
+            Tool::Pan => {
+                self.drag = Some(Drag {
+                    tool,
+                    origin: self.pointer,
+                    initial: Rect::new(self.pan.0, self.pan.1, 0., 0.),
+                    value: 0.,
+                });
                 return;
             }
             Tool::Play => {
@@ -235,10 +260,12 @@ impl Studio {
             }
             Tool::Preview => {
                 self.preview = !self.preview;
+                self.fit();
                 return;
             }
             Tool::Size => {
                 self.compact = !self.compact;
+                self.fit();
                 return;
             }
             Tool::Open | Tool::Import => {
@@ -266,14 +293,40 @@ impl Studio {
                 self.restore(matches!(tool, Tool::Undo));
                 return;
             }
-            Tool::Seek => (),
-            _ => self.checkpoint(),
+            _ => (),
         }
         self.playing = None;
+        match tool {
+            Tool::Arrange(mode) => {
+                self.arrange(mode);
+                return;
+            }
+            Tool::Duplicate => {
+                self.duplicate();
+                return;
+            }
+            Tool::Delete => {
+                self.remove_selection();
+                return;
+            }
+            Tool::Reorder(up) => {
+                self.reorder(up);
+                return;
+            }
+            Tool::Field(_) | Tool::Seek | Tool::Move | Tool::Resize | Tool::Gap => {
+                self.dragged = false;
+                self.originals = self
+                    .selection
+                    .iter()
+                    .map(|&j| (j, self.project.layers[j].bounds(self.time)))
+                    .collect();
+            }
+            _ => self.checkpoint(),
+        }
         let l = &mut self.project.layers[i];
         match tool {
             Tool::Eye(n) => self.project.layers[n].hidden = !self.project.layers[n].hidden,
-            Tool::Add(_) | Tool::Duplicate if count >= 128 => {
+            Tool::Add(_) if count >= 128 => {
                 self.message = "128 layer limit".into();
                 return;
             }
@@ -286,41 +339,21 @@ impl Studio {
                 self.select(count);
                 self.scroll = 0;
             }
-            Tool::Duplicate => {
-                let mut next = l.clone();
-                next.name.push_str(" copy");
-                next.x += 12.;
-                next.y += 12.;
-                for point in next.keys.values_mut() {
-                    point.0 += 12.;
-                    point.1 += 12.
+            Tool::Color(n) => {
+                for &j in &self.selection {
+                    if self.project.layers[j].asset.is_none() {
+                        self.project.layers[j].color = COLORS[n].into()
+                    }
                 }
-                self.project.layers.push(next);
-                self.select(count);
-                self.scroll = 0;
             }
-            Tool::Delete if count > 1 => {
-                self.project.layers.remove(i);
-                self.select(i.min(count - 2));
-                self.scroll = self.scroll.min(count - 2)
-            }
-            Tool::Reorder(up) => {
-                let next = if up {
-                    (i + 1).min(count - 1)
-                } else {
-                    i.saturating_sub(1)
-                };
-                self.project.layers.swap(i, next);
-                self.select(next);
-            }
-            Tool::Color(n) => l.color = COLORS[n].into(),
             Tool::Keyframe => {
                 if l.keys.remove(&self.time).is_none() {
                     l.keys.insert(self.time, (bounds.x, bounds.y));
                 }
             }
-            Tool::Field(_) | Tool::Seek | Tool::Move | Tool::Resize => {
+            Tool::Field(_) | Tool::Seek | Tool::Move | Tool::Resize | Tool::Gap => {
                 let value = match tool {
+                    Tool::Gap => self.gap,
                     Tool::Field(4) => {
                         if l.text.is_some() {
                             l.size
@@ -354,9 +387,36 @@ impl Studio {
         let dy = self.pointer.1 - d.origin.1;
         let (x, y) = (dx / self.zoom, dy / self.zoom);
         let r = d.initial;
+        if !self.dragged && !matches!(d.tool, Tool::Pan | Tool::Gap | Tool::Seek) {
+            if dx.abs() < 0.5 && dy.abs() < 0.5 {
+                return;
+            }
+            self.checkpoint();
+            self.dragged = true;
+        }
         let l = &mut self.project.layers[self.selected];
         match d.tool {
-            Tool::Move => l.position(self.time, (r.x + x).round(), (r.y + y).round()),
+            Tool::Move => {
+                if self.originals.is_empty() {
+                    l.position(self.time, (r.x + x).round(), (r.y + y).round())
+                } else {
+                    for &(idx, b) in &self.originals {
+                        self.project.layers[idx].position(
+                            self.time,
+                            b.x + x.round(),
+                            b.y + y.round(),
+                        )
+                    }
+                }
+            }
+            Tool::Pan => {
+                self.pan = (r.x + dx, r.y + dy);
+                return;
+            }
+            Tool::Gap => {
+                self.gap = (d.value + dx).round().clamp(0., 200.);
+                return;
+            }
             Tool::Resize => {
                 l.w = (r.w + x).round().max(8.);
                 l.h = (r.h + y).round().max(8.);
@@ -409,7 +469,7 @@ impl Scene for App {
     }
     fn event(&mut self, w: &Window, e: WindowEvent) {
         let s = &mut self.studio;
-        if s.project.layers[s.selected].text.is_some() && !s.preview {
+        if s.project.layers[s.selected].text.is_some() && !s.preview && s.selection.len() == 1 {
             let version = s.editor.document.revision();
             if s.editor.event(&self.canvas, w, &e) {
                 if version != s.editor.document.revision() {
@@ -426,7 +486,11 @@ impl Scene for App {
                 let p = position.to_logical::<f32>(w.scale_factor());
                 s.pointer = (p.x, p.y);
                 s.drag_to();
-                let hot = s.targets.iter().rev().find(|(r, _)| inside(*r, s.pointer));
+                let hot = s.targets.iter().rev().find(|(r, tool)| {
+                    inside(*r, s.pointer)
+                        && (!matches!(tool, Tool::Move | Tool::Resize)
+                            || inside(s.viewport, s.pointer))
+                });
                 w.set_cursor(match hot.map(|x| x.1) {
                     Some(Tool::Field(_)) => winit::window::CursorIcon::EwResize,
                     Some(Tool::Move) => winit::window::CursorIcon::Grab,
@@ -436,17 +500,41 @@ impl Scene for App {
                 });
             }
             WindowEvent::MouseInput {
+                button: MouseButton::Middle,
+                state,
+                ..
+            } => {
+                if state.is_pressed() && inside(s.viewport, s.pointer) {
+                    s.click(&mut self.canvas, Tool::Pan)
+                } else if s.drag.is_some_and(|d| matches!(d.tool, Tool::Pan)) {
+                    s.drag = None
+                }
+            }
+            WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
                 ..
             } => {
                 if state == ElementState::Released {
                     s.drag = None
-                } else if let Some(&(_, tool)) =
-                    s.targets.iter().rev().find(|(r, _)| inside(*r, s.pointer))
-                {
+                } else if s.mods.alt_key() && inside(s.viewport, s.pointer) {
+                    s.click(&mut self.canvas, Tool::Pan)
+                } else if let Some(&(_, tool)) = s.targets.iter().rev().find(|(r, t)| {
+                    inside(*r, s.pointer)
+                        && (!matches!(t, Tool::Move | Tool::Resize)
+                            || inside(s.viewport, s.pointer))
+                }) {
                     s.click(&mut self.canvas, tool)
                 }
+            }
+            WindowEvent::MouseWheel { delta, .. } if inside(s.viewport, s.pointer) => {
+                let steps = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => {
+                        p.to_logical::<f32>(w.scale_factor()).y / 90.
+                    }
+                };
+                s.zoom_at(s.pointer, 1.15f32.powf(steps.clamp(-6., 6.)))
             }
             WindowEvent::MouseWheel { delta, .. } if s.pointer.0 < 210. => {
                 let up = match delta {
@@ -467,16 +555,31 @@ impl Scene for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+                let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Character("0") => s.fit(),
+                    Key::Character("+" | "=") => s.zoom_at(s.viewport.center(), 1.2),
+                    Key::Character("-") => s.zoom_at(s.viewport.center(), 1. / 1.2),
+                    Key::Named(NamedKey::ArrowLeft) if !s.preview => s.nudge(-step, 0.),
+                    Key::Named(NamedKey::ArrowRight) if !s.preview => s.nudge(step, 0.),
+                    Key::Named(NamedKey::ArrowUp) if !s.preview => s.nudge(0., -step),
+                    Key::Named(NamedKey::ArrowDown) if !s.preview => s.nudge(0., step),
                     Key::Named(NamedKey::Space) => s.start(),
-                    Key::Named(NamedKey::Escape) => s.preview = false,
+                    Key::Named(NamedKey::Escape) => {
+                        s.preview = false;
+                        s.fit();
+                        s.select(s.selected)
+                    }
                     Key::Named(NamedKey::Delete | NamedKey::Backspace) => {
                         s.click(&mut self.canvas, Tool::Delete)
                     }
                     Key::Character("z" | "Z") if s.mods.super_key() || s.mods.control_key() => {
                         s.restore(!s.mods.shift_key())
                     }
-                    Key::Character("p" | "P") => s.preview = !s.preview,
+                    Key::Character("p" | "P") => {
+                        s.preview = !s.preview;
+                        s.fit()
+                    }
                     _ => return,
                 }
             }

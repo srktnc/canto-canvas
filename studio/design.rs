@@ -1,0 +1,283 @@
+//! Document operations in artboard coordinates, independent of DPI and view zoom.
+use super::*;
+use std::collections::BTreeSet;
+
+#[derive(Clone)]
+pub struct Checkpoint {
+    project: Project,
+    primary: usize,
+    selected: BTreeSet<usize>,
+    time: u16,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Arrange {
+    Left,
+    CenterX,
+    Right,
+    Top,
+    CenterY,
+    Bottom,
+    Row,
+    Column,
+}
+
+impl Studio {
+    pub fn select(&mut self, index: usize) {
+        self.selection.clear();
+        self.selection.insert(index);
+        self.make_primary(index);
+    }
+    fn make_primary(&mut self, index: usize) {
+        self.selected = index;
+        self.editor = Editor::new(
+            self.project.layers[index]
+                .text
+                .as_deref()
+                .unwrap_or_default(),
+            false,
+        );
+    }
+    pub fn toggle(&mut self, index: usize) {
+        if self.selection.contains(&index) {
+            if self.selection.len() > 1 {
+                self.selection.remove(&index);
+                if self.selected == index {
+                    self.make_primary(*self.selection.last().unwrap());
+                }
+            }
+        } else {
+            self.selection.insert(index);
+            self.make_primary(index)
+        }
+    }
+    fn snapshot(&self) -> Checkpoint {
+        Checkpoint {
+            project: self.project.clone(),
+            selected: self.selection.clone(),
+            primary: self.selected,
+            time: self.time,
+        }
+    }
+    pub fn checkpoint(&mut self) {
+        if self.undo.len() == 64 {
+            self.undo.remove(0);
+        }
+        self.undo.push(self.snapshot());
+        self.redo.clear();
+    }
+    pub fn restore(&mut self, undo: bool) {
+        let saved = if undo {
+            self.undo.pop()
+        } else {
+            self.redo.pop()
+        };
+        if let Some(saved) = saved {
+            let current = self.snapshot();
+            if undo {
+                self.redo.push(current)
+            } else {
+                self.undo.push(current)
+            }
+            self.drag = None;
+            self.playing = None;
+            self.time = saved.time;
+            self.project = saved.project;
+            self.selection = saved.selected;
+            self.make_primary(saved.primary);
+            self.scroll = self.scroll.min(self.project.layers.len().saturating_sub(1));
+            self.rebuild();
+        }
+    }
+
+    pub fn duplicate(&mut self) {
+        if self.project.layers.len() + self.selection.len() > 128 {
+            self.message = "128 layer limit".into();
+            return;
+        }
+        self.checkpoint();
+        let start = self.project.layers.len();
+        let mut primary = start;
+        for &index in &self.selection {
+            if index == self.selected {
+                primary = self.project.layers.len()
+            }
+            let mut next = self.project.layers[index].clone();
+            next.name.push_str(" copy");
+            next.x += 12.;
+            next.y += 12.;
+            for p in next.keys.values_mut() {
+                p.0 += 12.;
+                p.1 += 12.;
+            }
+            self.project.layers.push(next);
+        }
+        self.selection = (start..self.project.layers.len()).collect();
+        self.make_primary(primary);
+        self.scroll = 0;
+        self.rebuild()
+    }
+    pub fn remove_selection(&mut self) {
+        if self.selection.len() == self.project.layers.len() {
+            self.message = "Keep at least one layer in the document".into();
+            return;
+        }
+        self.checkpoint();
+        let lowest = *self.selection.first().unwrap();
+        for &i in self.selection.iter().rev() {
+            self.project.layers.remove(i);
+        }
+        let last = self.project.layers.len() - 1;
+        self.select(lowest.min(last));
+        self.scroll = self.scroll.min(last);
+        self.rebuild();
+    }
+    pub fn reorder(&mut self, forward: bool) {
+        let mut ids = self.selection.iter().copied().collect::<Vec<_>>();
+        if forward {
+            ids.reverse()
+        }
+        self.checkpoint();
+        for i in ids {
+            let next = if forward {
+                (i + 1).min(self.project.layers.len() - 1)
+            } else {
+                i.saturating_sub(1)
+            };
+            if self.selection.contains(&next) {
+                continue;
+            }
+            self.project.layers.swap(i, next);
+            self.selection.remove(&i);
+            self.selection.insert(next);
+            if i == self.selected {
+                self.selected = next
+            }
+        }
+        self.rebuild();
+    }
+    pub fn group_bounds(&self) -> Rect {
+        let mut area = self.project.layers[self.selected].bounds(self.time);
+        for &i in &self.selection {
+            let r = self.project.layers[i].bounds(self.time);
+            let x = r.x.min(area.x);
+            let y = r.y.min(area.y);
+            area = Rect::new(
+                x,
+                y,
+                (area.x + area.w).max(r.x + r.w) - x,
+                (area.y + area.h).max(r.y + r.h) - y,
+            );
+        }
+        area
+    }
+    pub fn arrange(&mut self, mode: Arrange) {
+        self.checkpoint();
+        let group = self.group_bounds();
+        let canvas = if self.selection.len() == 1 {
+            Rect::new(0., 0., WIDTH, HEIGHT)
+        } else {
+            group
+        };
+        let mut entries = self
+            .selection
+            .iter()
+            .map(|&i| (i, self.project.layers[i].bounds(self.time)))
+            .collect::<Vec<_>>();
+        match mode {
+            Arrange::Row => entries.sort_by(|a, b| a.1.x.total_cmp(&b.1.x)),
+            Arrange::Column => entries.sort_by(|a, b| a.1.y.total_cmp(&b.1.y)),
+            _ => (),
+        }
+        let (mut x, mut y) = (group.x, group.y);
+        for (id, r) in entries {
+            let (left, top) = match mode {
+                Arrange::Left => (canvas.x, r.y),
+                Arrange::CenterX => (canvas.center().0 - r.w / 2., r.y),
+                Arrange::Right => (canvas.x + canvas.w - r.w, r.y),
+                Arrange::Top => (r.x, canvas.y),
+                Arrange::CenterY => (r.x, canvas.center().1 - r.h / 2.),
+                Arrange::Bottom => (r.x, canvas.y + canvas.h - r.h),
+                Arrange::Row | Arrange::Column => (x, y),
+            };
+            self.project.layers[id].position(self.time, left, top);
+            if matches!(mode, Arrange::Row) {
+                x += r.w + self.gap
+            } else {
+                y += r.h + self.gap
+            }
+        }
+        self.rebuild()
+    }
+    pub fn nudge(&mut self, x: f32, y: f32) {
+        self.playing = None;
+        self.checkpoint();
+        for &i in &self.selection {
+            let layer = &mut self.project.layers[i];
+            let r = layer.bounds(self.time);
+            layer.position(self.time, r.x + x, r.y + y);
+        }
+        self.rebuild()
+    }
+
+    pub fn fit(&mut self) {
+        self.pan = (0., 0.);
+        self.magnification = 1.;
+    }
+    pub fn zoom_at(&mut self, anchor: (f32, f32), factor: f32) {
+        let new = (self.magnification * factor).clamp(0.25, 5.);
+        let ratio = new / self.magnification;
+        let (x, y) = self.viewport.center();
+        self.pan = (
+            anchor.0 - x - (anchor.0 - x - self.pan.0) * ratio,
+            anchor.1 - y - (anchor.1 - y - self.pan.1) * ratio,
+        );
+        self.magnification = new;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn group_edits_restore_indices_and_stacking_order() {
+        let mut s = Studio::new();
+        s.select(4);
+        s.toggle(5);
+        s.toggle(6);
+        let before = s.group_bounds();
+        s.nudge(12., -10.);
+        assert_eq!(s.group_bounds().x, before.x + 12.);
+        s.arrange(Arrange::Column);
+        assert_eq!(
+            s.project.layers[5].y,
+            s.project.layers[4].y + s.project.layers[4].h + s.gap
+        );
+        s.duplicate();
+        assert_eq!(s.selection.len(), 3);
+        assert_eq!(s.project.layers.len(), 10);
+        s.reorder(false);
+        assert_eq!(s.selected, 8);
+        s.remove_selection();
+        assert_eq!(s.project.layers.len(), 7);
+        s.restore(true);
+        assert_eq!(s.project.layers.len(), 10);
+        assert_eq!(s.selection.len(), 3);
+        s.restore(false);
+        assert_eq!(s.project.layers.len(), 7);
+    }
+    #[test]
+    fn zoom_keeps_pointer_anchor() {
+        let mut s = Studio::new();
+        s.viewport = Rect::new(20., 30., 800., 640.);
+        let anchor = (360., 130.);
+        let center = s.viewport.center();
+        s.pan = (24., -15.);
+        let point = (anchor.0 - center.0 - s.pan.0, anchor.1 - center.1 - s.pan.1);
+        s.zoom_at(anchor, 2.);
+        assert_eq!(anchor.0, center.0 + s.pan.0 + point.0 * 2.);
+        assert_eq!(anchor.1, center.1 + s.pan.1 + point.1 * 2.);
+        s.fit();
+        assert_eq!(s.pan, (0., 0.));
+    }
+}

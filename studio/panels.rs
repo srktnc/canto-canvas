@@ -76,6 +76,9 @@ impl Studio {
         } else {
             Rect::new(LEFT, 62., right - LEFT, bottom - 62.)
         };
+        self.viewport = area;
+        c.vg.save();
+        c.vg.intersect_scissor(area.x, area.y, area.w, area.h);
         let mut grid = Path::new();
         for x in (area.x as i32..(area.x + area.w) as i32).step_by(22) {
             for y in (72..(area.y + area.h) as i32).step_by(22) {
@@ -91,11 +94,12 @@ impl Studio {
         };
         let scale = ((area.w - 88.) / vw)
             .min((area.h - 130.) / vh)
-            .min(if self.preview { 1.7 } else { 1.12 });
+            .min(if self.preview { 1.7 } else { 1.12 })
+            * self.magnification;
         self.zoom = scale;
         let b = Rect::new(
-            cx - vw * scale / 2.,
-            cy - vh * scale / 2.,
+            cx - vw * scale / 2. + self.pan.0,
+            cy - vh * scale / 2. + self.pan.1,
             vw * scale,
             vh * scale,
         );
@@ -118,16 +122,30 @@ impl Studio {
         c.vg.restore();
         if !self.preview && !self.compact {
             self.targets.push((b, Tool::Move));
-            let item = &self.project.layers[self.selected];
-            let l = item.bounds(self.time);
-            if !item.hidden {
+            for &idx in &self.selection {
+                let item = &self.project.layers[idx];
+                if item.hidden {
+                    continue;
+                }
+                let l = item.bounds(self.time);
                 let selection = Rect::new(
                     b.x + l.x * scale,
                     b.y + l.y * scale,
                     l.w * scale,
                     l.h * scale,
                 );
-                outline(c, selection, "e8dcff");
+                outline(
+                    c,
+                    selection,
+                    if idx == self.selected {
+                        "f5edff"
+                    } else {
+                        "b292fd"
+                    },
+                );
+                if idx != self.selected {
+                    continue;
+                }
                 for x in [selection.x, selection.x + selection.w] {
                     for y in [selection.y, selection.y + selection.h] {
                         fill(c, Rect::new(x - 4., y - 4., 8., 8.), 1., "8060df");
@@ -144,6 +162,29 @@ impl Studio {
                     Tool::Resize,
                 ))
             }
+        }
+        c.vg.restore();
+        if !self.preview {
+            let zbar = Rect::new(cx - 69., bottom - 47., 138., 38.);
+            fill(c, zbar, 10., "191922");
+            self.button(
+                c,
+                Rect::new(zbar.x + 4., zbar.y + 4., 30., 30.),
+                "−",
+                Tool::Zoom(-1),
+            );
+            self.button(
+                c,
+                Rect::new(zbar.x + 38., zbar.y + 4., 62., 30.),
+                &format!("{:.0}%", scale * 100.),
+                Tool::Zoom(0),
+            );
+            self.button(
+                c,
+                Rect::new(zbar.x + 104., zbar.y + 4., 30., 30.),
+                "+",
+                Tool::Zoom(1),
+            );
         }
         fill(c, Rect::new(0., 0., w, 62.), 0., PANEL);
         fill(c, Rect::new(0., 61., w, 1.), 0., LINE);
@@ -238,14 +279,14 @@ impl Studio {
             let y = 172. + row as f32 * 36.;
             let line = Rect::new(8., y - 2., LEFT - 17., 34.);
             self.targets.push((line, Tool::Select(i)));
-            if i == self.selected {
+            if self.selection.contains(&i) {
                 fill(c, line, 7., "362d51")
             } else if inside(line, self.pointer) {
                 fill(c, line, 7., "24242e")
             }
             let color = if l.hidden {
                 "757585"
-            } else if i == self.selected {
+            } else if self.selection.contains(&i) {
                 ACCENT
             } else {
                 TEXT
@@ -310,10 +351,64 @@ impl Studio {
         label(c, x, 94., 15., "Design", TEXT);
         let layer = self.project.layers[self.selected].clone();
         let l = layer.bounds(self.time);
-        label(c, x, 137., 11., "SELECTED LAYER", MUTED);
-        label(c, x, 167., 19., &layer.name, TEXT);
-        fill(c, Rect::new(x, 194., 204., 1.), 0., LINE);
-        label(c, x, 222., 13., "Geometry", TEXT);
+        let multi = self.selection.len() > 1;
+        label(
+            c,
+            x,
+            134.,
+            18.,
+            &if multi {
+                format!("{} layers selected", self.selection.len())
+            } else {
+                layer.name.chars().take(19).collect()
+            },
+            TEXT,
+        );
+        for (j, action) in [
+            Arrange::Left,
+            Arrange::CenterX,
+            Arrange::Right,
+            Arrange::Top,
+            Arrange::CenterY,
+            Arrange::Bottom,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = Rect::new(x + j as f32 * 34.5, 158., 30., 29.);
+            self.targets.push((r, Tool::Arrange(action)));
+            fill(
+                c,
+                r,
+                6.,
+                if inside(r, self.pointer) {
+                    "45395a"
+                } else {
+                    "272732"
+                },
+            );
+            let horizontal = j < 3;
+            let draw = |c: &mut Canvas, a: f32, b: f32, w: f32, h: f32, ink: &str| {
+                let area = if horizontal {
+                    Rect::new(r.x + a, r.y + b, w, h)
+                } else {
+                    Rect::new(r.x + b, r.y + a, h, w)
+                };
+                fill(c, area, 0.6, ink)
+            };
+            let k = (j % 3) as f32;
+            draw(c, 7. + k * 7., 6., 1.5, 17., ACCENT);
+            draw(c, 8. - k * 0.5, 9., 14., 4., TEXT);
+            draw(c, 8. + k * 2., 16., 9., 4., TEXT);
+        }
+        label(
+            c,
+            x,
+            212.,
+            12.,
+            if multi { "Primary layer" } else { "Geometry" },
+            MUTED,
+        );
         let dynamic = if layer.text.is_some() {
             ("Size", layer.size)
         } else {
@@ -332,7 +427,7 @@ impl Studio {
         {
             let a = Rect::new(
                 x + (i % 2) as f32 * 106.,
-                244. + (i / 2) as f32 * 43.,
+                229. + (i / 2) as f32 * 41.,
                 98.,
                 34.,
             );
@@ -353,7 +448,7 @@ impl Studio {
         label(
             c,
             x,
-            400.,
+            370.,
             13.,
             if layer.asset.is_some() {
                 "Image"
@@ -364,7 +459,7 @@ impl Studio {
         );
         if layer.asset.is_none() {
             for (i, color) in COLORS.iter().enumerate() {
-                let a = Rect::new(x + i as f32 * 35., 422., 28., 28.);
+                let a = Rect::new(x + i as f32 * 35., 389., 28., 28.);
                 fill(c, a, 7., color);
                 if &layer.color == color || inside(a, self.pointer) {
                     outline(c, a.inset(-2.), ACCENT)
@@ -372,15 +467,35 @@ impl Studio {
                 self.targets.push((a, Tool::Color(i)));
             }
         }
-        if layer.text.is_some() {
-            let a = Rect::new(x, 468., 204., 38.);
+        if multi {
+            label(c, x, 445., 12., "Stack selected layers", MUTED);
+            self.button(
+                c,
+                Rect::new(x, 460., 56., 31.),
+                "Row",
+                Tool::Arrange(Arrange::Row),
+            );
+            self.button(
+                c,
+                Rect::new(x + 61., 460., 67., 31.),
+                "Column",
+                Tool::Arrange(Arrange::Column),
+            );
+            self.button(
+                c,
+                Rect::new(x + 133., 460., 71., 31.),
+                &format!("Gap {:.0}", self.gap),
+                Tool::Gap,
+            );
+        } else if layer.text.is_some() {
+            let a = Rect::new(x, 436., 204., 44.);
             fill(c, a, 6., "24242e");
             self.editor.draw(c, a)
         } else {
             label(
                 c,
                 x,
-                485.,
+                445.,
                 12.,
                 if layer.asset.is_some() {
                     "Cover"
@@ -394,13 +509,13 @@ impl Studio {
         }
         self.button(
             c,
-            Rect::new(x, 532., 99., 34.),
+            Rect::new(x, 515., 99., 34.),
             "Duplicate",
             Tool::Duplicate,
         );
         self.button(
             c,
-            Rect::new(x + 106., 532., 98., 34.),
+            Rect::new(x + 106., 515., 98., 34.),
             "Delete",
             Tool::Delete,
         );
