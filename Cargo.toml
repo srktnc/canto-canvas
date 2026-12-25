@@ -83,3 +83,8 @@ required-features = ["code"]
 name = "launcher"
 path = "examples/launcher/main.rs"
 required-features = ["desktop"]
+
+[[example]]
+name = "player"
+path = "examples/player/main.rs"
+required-features = ["audio"]

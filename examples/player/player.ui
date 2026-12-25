@@ -1,0 +1,23 @@
+<Window>
+  <Box class="deck">
+    <Image src="cover" id="cover"/>
+    <Box class="controls">
+      <Text class="brand">C A N T O    /    W A V E   D E C K</Text>
+      <Box class="gap"/>
+      <Text id="track">Your local library</Text>
+      <Text id="info">Choose a track or drop an audio file</Text>
+      <Box class="gap"/>
+      <Slider id="seek"/>
+      <Row><Text id="elapsed">00:00</Text><Box class="gap"/><Text id="duration">--:--</Text></Row>
+      <Box class="gap"/>
+      <Row class="transport">
+        <Button id="open">Open files</Button>
+        <Button id="prev"><Canvas id="previous"/></Button>
+        <Button id="play"><Canvas id="toggle"/></Button>
+        <Button id="next"><Canvas id="forward"/></Button>
+      </Row>
+      <Box class="gap"/>
+      <Row class="volume"><Text>Volume</Text><Slider id="volume"/><Text id="level"/></Row>
+    </Box>
+  </Box>
+</Window>

@@ -28,3 +28,5 @@ pub mod widgets;
 pub mod design;
 #[cfg(feature = "desktop")]
 pub mod panel;
+#[cfg(feature = "audio")]
+pub mod player;

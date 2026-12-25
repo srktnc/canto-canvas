@@ -1,3 +1,24 @@
+mod atlas;
+pub use atlas::Atlas;
+fn decode(data: &[u8]) -> Result<resvg::tiny_skia::Pixmap, String> {
+    use resvg::{tiny_skia, usvg};
+    let pixels = if data.starts_with(b"\x89PNG") {
+        tiny_skia::Pixmap::decode_png(data).map_err(|e| e.to_string())?
+    } else {
+        let tree = usvg::Tree::from_data(data, &Default::default(), &Default::default())
+            .map_err(|e| e.to_string())?;
+        let size = tree.size().to_int_size();
+        if u64::from(size.width()) * u64::from(size.height()) > 16_777_216 {
+            return Err("SVG exceeds texture budget".into());
+        }
+        let mut map =
+            tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("invalid SVG size")?;
+        resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
+        map
+    };
+
+    Ok(pixels)
+}
 mod boxes;
 use crate::window::Gpu;
 pub(crate) use boxes::SolidBox;
@@ -114,21 +135,12 @@ impl Canvas {
     }
     /// Register a PNG or an SVG by name. Stylesheets do not open files.
     pub fn load_image(&mut self, name: &str, data: &[u8]) -> Result<(), String> {
-        use resvg::{tiny_skia, usvg};
-        let pixels = if data.starts_with(b"\x89PNG") {
-            tiny_skia::Pixmap::decode_png(data).map_err(|e| e.to_string())?
-        } else {
-            let tree = usvg::Tree::from_data(data, &Default::default(), &Default::default())
-                .map_err(|e| e.to_string())?;
-            let size = tree.size().to_int_size();
-            if u64::from(size.width()) * u64::from(size.height()) > 16_777_216 {
-                return Err("SVG exceeds texture budget".into());
-            }
-            let mut map =
-                tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("invalid SVG size")?;
-            resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
-            map
-        };
+        let pixels = decode(data)?;
+        let handle = self.upload(&pixels)?;
+        self.register_image(name, handle);
+        Ok(())
+    }
+    fn upload(&mut self, pixels: &resvg::tiny_skia::Pixmap) -> Result<femtovg::ImageId, String> {
         let raw: &[rgb::RGBA8] = rgb::FromSlice::as_rgba(pixels.data());
         let handle = self
             .vg
@@ -137,8 +149,7 @@ impl Canvas {
                 femtovg::ImageFlags::PREMULTIPLIED,
             )
             .map_err(|e| e.to_string())?;
-        self.register_image(name, handle);
-        Ok(())
+        Ok(handle)
     }
     pub fn frame(
         &mut self,

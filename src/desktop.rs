@@ -18,3 +18,4 @@ pub fn tray(
         .with_menu(Box::new(menu::Menu::with_items(items)?))
         .build()?)
 }
+pub use global_hotkey;
