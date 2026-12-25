@@ -1,0 +1,516 @@
+use super::Document;
+use crate::{paint::*, typography::LineMap};
+use arboard::Clipboard;
+use std::ops::Range;
+use unicode_segmentation::UnicodeSegmentation;
+use winit::{
+    dpi::{LogicalPosition, LogicalSize},
+    event::{Ime, MouseButton, MouseScrollDelta, WindowEvent},
+    keyboard::{Key, ModifiersState, NamedKey},
+    window::Window,
+};
+
+const LEADING: f32 = 24.;
+const PADDING: f32 = 12.;
+
+/// Foreground run in UTF-8 byte offsets relative to one line.
+pub struct Span {
+    pub range: Range<usize>,
+    pub ink: Color,
+    pub underline: bool,
+}
+
+/// Style a single visible line. Implementations can use the row number to
+/// retrieve pre-tokenized spans, without touching the rest of the document.
+pub type Highlighter = fn(usize, &str) -> Vec<Span>;
+
+/// Lightweight Rust token colors for tool previews. No cross-line lexer state.
+pub fn rust_syntax(_row: usize, line: &str) -> Vec<Span> {
+    let mut spans = vec![];
+    let mut parts = line.split_word_bound_indices().peekable();
+    while let Some((start, token)) = parts.next() {
+        let mut end = start + token.len();
+        let ink = match token {
+            "/" if line[start..].starts_with("//") => {
+                spans.push(Span {
+                    range: start..line.len(),
+                    ink: Color::hex("8187a5"),
+                    underline: false,
+                });
+                break;
+            }
+            "\"" => {
+                for (i, part) in parts.by_ref() {
+                    end = i + part.len();
+                    if part == "\"" && !line[..i].ends_with('\\') {
+                        break;
+                    }
+                }
+                "9bdfb8"
+            }
+            "fn" | "let" | "impl" | "struct" | "match" | "return" | "for" | "if" | "else"
+            | "pub" | "enum" | "use" | "in" | "mod" | "as" | "mut" | "self" | "true" | "false" => {
+                "c4a4ff"
+            }
+            _ if token.starts_with(char::is_numeric) => "ffbd8c",
+            _ if token.starts_with(char::is_uppercase) => "8bdafa",
+            _ if token.starts_with(char::is_alphabetic)
+                && parts.peek().is_some_and(|(_, v)| *v == "(" || *v == "!") =>
+            {
+                "f0cf87"
+            }
+            _ => continue,
+        };
+        spans.push(Span {
+            range: start..end,
+            ink: Color::hex(ink),
+            underline: false,
+        });
+    }
+    spans
+}
+
+#[derive(Default)]
+struct Preedit {
+    text: String,
+    cursor: Option<usize>,
+}
+
+/// A controlled, native input surface. Call `event` on window events, then
+/// `draw` in your Canvas frame. Text and selection live in `document`.
+pub struct Editor {
+    pub document: Document,
+    pub highlight: Option<Highlighter>,
+    pub line_numbers: bool,
+    pub placeholder: String,
+    pub font: Option<femtovg::FontId>,
+    pub clipboard_error: Option<String>,
+    clip: Option<Clipboard>,
+    bounds: Rect,
+    pointer: (f32, f32),
+    scroll: (f32, f32),
+    mods: ModifiersState,
+    focus: bool,
+    dragging: bool,
+    reveal: bool,
+    preedit: Preedit,
+    caret_rect: Rect,
+}
+impl Editor {
+    pub fn new(text: &str, multiline: bool) -> Self {
+        Self {
+            document: Document::new(text, multiline),
+            highlight: None,
+            line_numbers: false,
+            placeholder: String::new(),
+            font: None,
+            clipboard_error: None,
+            clip: None,
+            bounds: Rect::default(),
+            pointer: (-1., -1.),
+            scroll: (0., 0.),
+            mods: ModifiersState::empty(),
+            focus: false,
+            dragging: false,
+            reveal: true,
+            preedit: Preedit::default(),
+            caret_rect: Rect::default(),
+        }
+    }
+    pub fn focused(&self) -> bool {
+        self.focus
+    }
+    pub fn focus(&mut self, window: &Window, enabled: bool) {
+        self.focus = enabled;
+        self.dragging = false;
+        self.preedit = Preedit::default();
+        self.reveal = true;
+        window.set_ime_allowed(enabled);
+    }
+    fn content(&self) -> Rect {
+        let mut r = self.bounds;
+        let gutter = if self.line_numbers { 58. } else { PADDING };
+        r.x += gutter;
+        r.w = (r.w - gutter - PADDING).max(1.);
+        if self.document.multiline {
+            r.y += PADDING;
+            r.h = (r.h - 2. * PADDING).max(1.);
+        } else {
+            r.y += (r.h - LEADING) * 0.5;
+            r.h = LEADING
+        }
+        r
+    }
+    fn contains(&self) -> bool {
+        let r = self.bounds;
+        self.pointer.0 >= r.x
+            && self.pointer.0 < r.x + r.w
+            && self.pointer.1 >= r.y
+            && self.pointer.1 < r.y + r.h
+    }
+    fn paint(&self, c: &Canvas) -> Paint {
+        let mut p = c.font(Color::hex("eeeffa"), 15., 460., false);
+        if let Some(face) = self.font {
+            p.set_font(&[face, c.sans])
+        }
+        p
+    }
+    fn caret_map(&self, c: &Canvas, text: &str, p: &Paint) -> LineMap {
+        c.vg.measure_text(0., 0., text, p)
+            .map(|m| LineMap::new(text, &m))
+            .unwrap_or_default()
+    }
+    fn place(&mut self, c: &Canvas, extend: bool) {
+        let r = self.content();
+        let row = (((self.pointer.1 - r.y + self.scroll.1) / LEADING).floor() as usize)
+            .min(self.document.line_count() - 1);
+        let line = self.document.line(row);
+        let map = self.caret_map(c, line, &self.paint(c));
+        let pos =
+            self.document.line_range(row).start + map.hit(self.pointer.0 - r.x + self.scroll.0);
+        self.document.move_to(pos, extend);
+        self.reveal = true;
+    }
+    fn clipboard(&mut self, op: char) -> Result<(), arboard::Error> {
+        if self.clip.is_none() {
+            self.clip = Some(Clipboard::new()?)
+        }
+        let clip = self.clip.as_mut().unwrap();
+        match op {
+            'v' => self.document.insert(&clip.get_text()?),
+            'x' | 'c' if !self.document.selection().is_empty() => {
+                clip.set_text(self.document.selected_text().to_owned())?;
+                if op == 'x' {
+                    self.document.insert("")
+                }
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+    fn key(&mut self, key: Key<&str>, text: Option<&str>) -> bool {
+        let command = if cfg!(target_os = "macos") {
+            self.mods.super_key()
+        } else {
+            self.mods.control_key()
+        };
+        let shift = self.mods.shift_key();
+        if command && let Key::Character(s) = key {
+            match s.to_ascii_lowercase().as_str() {
+                "a" => self.document.select_all(),
+                "z" if shift => self.document.redo(),
+                "z" => self.document.undo(),
+                "y" => self.document.redo(),
+                "x" | "c" | "v" => {
+                    self.clipboard_error = self
+                        .clipboard(s.chars().next().unwrap().to_ascii_lowercase())
+                        .err()
+                        .map(|e| e.to_string())
+                }
+                _ => return false,
+            }
+            return true;
+        }
+        let d = &mut self.document;
+        match key {
+            Key::Named(NamedKey::Backspace) => d.delete(false),
+            Key::Named(NamedKey::Delete) => d.delete(true),
+            Key::Named(NamedKey::ArrowLeft) if command => {
+                d.move_to(d.line_range(d.row()).start, shift)
+            }
+            Key::Named(NamedKey::ArrowRight) if command => {
+                d.move_to(d.line_range(d.row()).end, shift)
+            }
+            Key::Named(NamedKey::ArrowLeft) => d.move_horizontal(false, shift),
+            Key::Named(NamedKey::ArrowRight) => d.move_horizontal(true, shift),
+            Key::Named(NamedKey::ArrowUp) => d.move_vertical(-1, shift),
+            Key::Named(NamedKey::ArrowDown) => d.move_vertical(1, shift),
+            Key::Named(NamedKey::PageUp) => {
+                d.move_vertical(-((self.bounds.h / LEADING) as isize).max(1), shift)
+            }
+            Key::Named(NamedKey::PageDown) => {
+                d.move_vertical(((self.bounds.h / LEADING) as isize).max(1), shift)
+            }
+            Key::Named(NamedKey::Home) => d.move_to(
+                if command {
+                    0
+                } else {
+                    d.line_range(d.row()).start
+                },
+                shift,
+            ),
+            Key::Named(NamedKey::End) => d.move_to(
+                if command {
+                    d.text().len()
+                } else {
+                    d.line_range(d.row()).end
+                },
+                shift,
+            ),
+            Key::Named(NamedKey::Enter) if d.multiline => d.insert("\n"),
+            Key::Named(NamedKey::Tab) if d.multiline => d.insert("    "),
+            _ => {
+                if command {
+                    return false;
+                }
+                let Some(s) = text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
+                else {
+                    return false;
+                };
+                d.insert(s);
+            }
+        }
+        true
+    }
+    /// Return true if this event was consumed. Forward IME events exactly once.
+    pub fn event(&mut self, c: &Canvas, w: &Window, e: &WindowEvent) -> bool {
+        match e {
+            WindowEvent::ModifiersChanged(mods) => {
+                self.mods = mods.state();
+                return false;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let p = position.to_logical::<f32>(w.scale_factor());
+                self.pointer = (p.x, p.y);
+                if !self.dragging {
+                    return false;
+                }
+                self.place(c, true)
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                if state.is_pressed() {
+                    if !self.contains() {
+                        if self.focus {
+                            self.focus(w, false);
+                            w.request_redraw()
+                        }
+                        return false;
+                    }
+                    self.focus(w, true);
+                    self.dragging = true;
+                    self.place(c, self.mods.shift_key());
+                } else if self.dragging {
+                    self.dragging = false
+                } else {
+                    return false;
+                }
+            }
+            WindowEvent::Focused(false) => {
+                self.dragging = false;
+                self.mods = ModifiersState::empty();
+                self.preedit = Preedit::default();
+                return false;
+            }
+            WindowEvent::MouseWheel { delta, .. } if self.contains() && self.document.multiline => {
+                let delta = match delta {
+                    MouseScrollDelta::PixelDelta(d) => d.to_logical::<f32>(w.scale_factor()).y,
+                    MouseScrollDelta::LineDelta(_, d) => d * LEADING * 2.,
+                };
+                self.scroll.1 -= delta;
+            }
+            WindowEvent::Ime(ime) if self.focus => {
+                match ime {
+                    Ime::Preedit(text, cursor) => {
+                        self.preedit.text = text.clone();
+                        self.preedit.cursor = cursor.map(|(a, _)| a)
+                    }
+                    Ime::Commit(text) => {
+                        self.preedit = Preedit::default();
+                        self.document.insert(text)
+                    }
+                    Ime::Disabled => self.preedit = Preedit::default(),
+                    Ime::Enabled => (),
+                }
+                self.reveal = true;
+            }
+            WindowEvent::KeyboardInput { event, .. } if self.focus && event.state.is_pressed() => {
+                if event.logical_key == Key::Named(NamedKey::Escape) {
+                    self.focus(w, false);
+                } else if self.preedit.text.is_empty()
+                    && !self.key(event.logical_key.as_ref(), event.text.as_deref())
+                {
+                    return false;
+                }
+                self.reveal = true;
+            }
+            _ => return false,
+        }
+        w.request_redraw();
+        true
+    }
+    /// Keep the native candidate popup near the visual insertion point.
+    pub fn synchronize_ime(&self, w: &Window) {
+        if self.focus {
+            let r = self.caret_rect;
+            w.set_ime_cursor_area(LogicalPosition::new(r.x, r.y), LogicalSize::new(r.w, r.h))
+        }
+    }
+    pub fn draw(&mut self, c: &mut Canvas, bounds: Rect) {
+        self.bounds = bounds;
+        let r = self.content();
+        let document = &self.document;
+        let paint = self.paint(c);
+        let selection = document.selection();
+        let row = document.row();
+        let caret_y = row as f32 * LEADING;
+        let active = document.line(row);
+        let caret_x = self
+            .caret_map(c, active, &paint)
+            .caret(document.caret() - document.line_range(row).start);
+        if self.reveal {
+            self.scroll.0 = self.scroll.0.min(caret_x).max(caret_x + 2. - r.w).max(0.);
+            self.scroll.1 = self
+                .scroll
+                .1
+                .min(caret_y)
+                .max(caret_y + LEADING - r.h)
+                .max(0.);
+            self.reveal = false;
+        }
+        self.scroll.1 = self
+            .scroll
+            .1
+            .clamp(0., (document.line_count() as f32 * LEADING - r.h).max(0.));
+        self.caret_rect = Rect::new(
+            r.x + caret_x - self.scroll.0,
+            r.y + caret_y - self.scroll.1 + 3.,
+            1.5,
+            LEADING - 6.,
+        );
+        c.rect(
+            bounds,
+            10.,
+            &Paint::color(Color::hex(if self.focus { "ac91ff" } else { "39394b" })),
+        );
+        c.rect(bounds.inset(1.), 9., &Paint::color(Color::hex("111119")));
+        let start = (self.scroll.1 / LEADING).floor() as usize;
+        let end = (start + (r.h / LEADING).ceil() as usize + 1).min(document.line_count());
+        if self.line_numbers {
+            let p = c.font(Color::hex("8787a1"), 12., 440., false);
+            for i in start..end {
+                let y = r.y + LEADING * i as f32 - self.scroll.1;
+                if y + LEADING <= r.y + r.h && y >= r.y {
+                    c.text(
+                        Rect::new(self.bounds.x, y, 44., LEADING),
+                        &(i + 1).to_string(),
+                        p.clone(),
+                        Align::Right,
+                    );
+                }
+            }
+        }
+        c.vg.save();
+        c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
+        if document.text().is_empty()
+            && !self.placeholder.is_empty()
+            && self.preedit.text.is_empty()
+        {
+            c.text(
+                r,
+                &self.placeholder,
+                c.font(Color::hex("8d90aa"), 15., 450., false),
+                Align::Left,
+            );
+        }
+        for i in start..end {
+            let text = document.line(i);
+            let range = document.line_range(i);
+            let y = r.y + LEADING * i as f32 - self.scroll.1;
+            let line = Rect::new(r.x - self.scroll.0, y, r.w + self.scroll.0, LEADING);
+            if i == row && self.focus && self.line_numbers {
+                c.rect(line, 0., &Paint::color(Color::hex("ffffff0b")));
+            }
+            let mark = self
+                .highlight
+                .map(|style| style(i, text))
+                .unwrap_or_default();
+            let map = if !mark.is_empty() || !selection.is_empty() {
+                self.caret_map(c, text, &paint)
+            } else {
+                LineMap::default()
+            };
+            if !selection.is_empty() && range.end >= selection.start && range.start < selection.end
+            {
+                let start = selection.start.saturating_sub(range.start);
+                let stop = (selection.end - range.start).min(text.len());
+                for (x, width) in map.highlight(start..stop) {
+                    c.rect(
+                        Rect::new(line.x + x, y, width, LEADING),
+                        2.,
+                        &Paint::color(Color::hex("494578")),
+                    );
+                }
+            }
+            c.text(line, text, paint.clone(), Align::Left);
+            for span in mark {
+                let mut p = paint.clone();
+                p.set_color(span.ink);
+                for (offset, width) in map.highlight(span.range) {
+                    let x = line.x + offset;
+                    c.vg.save();
+                    c.vg.intersect_scissor(x, y, width, LEADING);
+                    c.text(line, text, p.clone(), Align::Left);
+                    if span.underline {
+                        c.rect(
+                            Rect::new(x, y + LEADING - 3., width, 1.),
+                            0.,
+                            &Paint::color(span.ink),
+                        );
+                    }
+                    c.vg.restore();
+                }
+            }
+        }
+        if self.focus {
+            let mut caret = self.caret_rect;
+            if !self.preedit.text.is_empty() {
+                let s = &self.preedit.text;
+                let width =
+                    c.vg.measure_text(0., 0., s, &paint)
+                        .map_or(0., |m| m.width());
+                let mut pre = Rect::new(caret.x, caret.y - 3., width + 4., LEADING);
+                pre.x = pre.x.min(r.x + r.w - pre.w).max(r.x);
+                c.rect(pre, 1., &Paint::color(Color::hex("2d2541")));
+                c.text(pre, s, paint.clone(), Align::Left);
+                c.rect(
+                    Rect::new(pre.x, pre.y + LEADING - 2., pre.w, 1.),
+                    0.,
+                    &Paint::color(Color::hex("bea9ff")),
+                );
+                if let Some(byte) = self.preedit.cursor {
+                    caret.x = pre.x + self.caret_map(c, s, &paint).caret(byte);
+                }
+            }
+            if self.preedit.text.is_empty() || self.preedit.cursor.is_some() {
+                c.rect(caret, 0., &Paint::color(Color::hex("d6caff")));
+            }
+        }
+        c.vg.restore();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn keyboard_typing_navigation_and_highlighting() {
+        let mut editor = Editor::new("", true);
+        editor.key(Key::Character("x"), Some("αβ"));
+        editor.key(Key::Named(NamedKey::ArrowLeft), None);
+        editor.key(Key::Named(NamedKey::Enter), None);
+        assert_eq!(editor.document.text(), "α\nβ");
+        let s = "let x = 42; // note";
+        let colors = rust_syntax(0, s);
+        assert_eq!(
+            colors
+                .iter()
+                .map(|c| &s[c.range.clone()])
+                .collect::<Vec<_>>(),
+            ["let", "42", "// note"]
+        );
+    }
+}

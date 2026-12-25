@@ -266,3 +266,6 @@ mod tests {
         assert_eq!(d.text(), "a b c d")
     }
 }
+
+mod view;
+pub use view::{Editor, Highlighter, Span, rust_syntax};
