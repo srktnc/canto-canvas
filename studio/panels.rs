@@ -109,7 +109,13 @@ impl Studio {
             vh * scale,
         );
         self.board = b;
-        label(c, b.x, b.y - 18., 11., "Postcard", MUTED);
+        let caption = self
+            .filename
+            .rsplit_once('.')
+            .map_or(self.filename.as_str(), |(stem, _)| stem);
+        if b.w > 205. {
+            label(c, b.x, b.y - 18., 11., caption, MUTED);
+        }
         label(
             c,
             b.x + b.w - 70.,

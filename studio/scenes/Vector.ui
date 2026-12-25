@@ -1,0 +1,30 @@
+<Window>
+    <Box id="planet" data-name="Helios"/>
+    <Box id="rim" data-name="Helios shadow"/>
+    <Box id="starField" data-name="Starlight"/>
+    <Box id="moon" data-name="Moon"/>
+    <Box id="distance" data-name="Outer ridge"/>
+    <Box id="ridge" data-name="Volcanic ridge"/>
+    <Box id="rock" data-name="Cliffs"/>
+    <Box id="river" data-name="Canyon"/>
+    <Box id="halo" data-name="Engine haze"/>
+    <Box id="flare" data-name="Exhaust"/>
+    <Box id="hull" data-name="Interceptor"/>
+    <Box id="canopy" data-name="Cockpit"/>
+    <Box id="stripe" data-name="Wing detail"/>
+    <Box id="trace" data-name="Route"/>
+    <Box id="progress" data-name="Completion"/>
+    <Box id="pin" data-name="Waypoint"/>
+    <Box id="lower" data-name="HUD shadow"/>
+    <Box id="bug" data-name="Flight insignia"/>
+    <Text id="mission" data-name="Mission">VECTOR</Text>
+    <Text id="route" data-name="Track">04   /   CINDER PASS</Text>
+    <Text id="lap" data-name="Lap">LAP    02   /   03</Text>
+    <Text id="speed" data-name="Speed">348</Text>
+    <Text id="unit" data-name="Unit">KM/H</Text>
+    <Text id="boost" data-name="Charge">BOOST</Text>
+    <Box id="gauge" data-name="Boost track"/>
+    <Box id="charge" data-name="Boost meter"/>
+    <Text id="place" data-name="Position">02</Text>
+    <Text id="field" data-name="Racers">/  08</Text>
+</Window>

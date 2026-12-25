@@ -190,7 +190,7 @@ impl Studio {
             self.select(0);
             self.undo.clear();
             self.redo.clear();
-            self.scroll = 0;
+            self.scroll = self.project.layers.len().saturating_sub(8);
             self.fit();
             self.time = 0;
             self.playing = None;
@@ -749,6 +749,32 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hud_layout_opens_and_preserves_the_animated_ship() {
+        let mut p = Project::from_sources(
+            include_str!("scenes/Vector.ui"),
+            include_str!("scenes/Vector.css"),
+        )
+        .unwrap();
+        let ship = p
+            .layers
+            .iter_mut()
+            .find(|l| l.id.as_deref() == Some("hull"))
+            .unwrap();
+        assert_eq!(ship.bounds(150).y, 190.);
+        ship.position(150, 265., 180.);
+        let (xml, css) = p.source();
+        let reopened = Project::from_sources(&xml, &css).unwrap();
+        assert_eq!(reopened.layers.len(), 28);
+        let ship = reopened
+            .layers
+            .iter()
+            .find(|l| l.id.as_deref() == Some("hull"))
+            .unwrap();
+        assert_eq!(ship.bounds(150).y, 180.);
+        assert_eq!(ship.bounds(150).x, 265.);
+        canto_canvas::compiler::compile(&xml, &css).unwrap();
+    }
     #[test]
     fn drag_keyframe_undo_and_export() {
         let mut editor = Studio::new();

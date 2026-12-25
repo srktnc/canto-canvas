@@ -1,0 +1,104 @@
+Window {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(165deg, #0c1736, #452956 35%, #dd6465 55%, #ffc568 69%, #532855);
+}
+#planet {
+    position: absolute; left: 324px; top: 72px; width: 242px; height: 242px;
+    border-radius: 121px; background: linear-gradient(180deg, #fff2a5, #ff8763 49%, #fb4a68);
+}
+#rim {
+    position: absolute; left: 300px; top: 98px; width: 230px; height: 230px;
+    border-radius: 115px; background: linear-gradient(145deg, #9b4469, #ff8767); opacity: 0.4;
+}
+#starField {
+    position: absolute; left: 182px; top: 102px; width: 8px; height: 8px;
+    background: #ffdfc1; clip-path: polygon(50% 0,63% 38%,100% 50%,63% 62%,50% 100%,37% 62%,0 50%,37% 38%);
+}
+#moon {
+    position: absolute; left: 134px; top: 140px; width: 27px; height: 27px; border-radius: 14px;
+    background: linear-gradient(180deg,#ffb18c,#ef686d);
+}
+#distance {
+    position: absolute; left: 0; top: 123px; width: 100%; height: 250px;
+    background: linear-gradient(180deg, #a9436b, #4b204b);
+    clip-path: polygon(0 33%,18% 45%,36% 31%,46% 56%,60% 47%,81% 38%,95% 17%,100% 21%,100% 100%,0 100%);
+}
+#ridge {
+    position: absolute; left: 0; top: 122px; width: 100%; height: 300px;
+    background: linear-gradient(165deg,#51265a,#251737);
+    clip-path: polygon(0 13%,13% 25%,24% 61%,40% 53%,61% 65%,78% 49%,84% 30%,100% 13%,100% 100%,0 100%);
+}
+#rock {
+    position: absolute; left: 0; top: 230px; width: 100%; height: 200px; background: #141128;
+    clip-path: polygon(0 15%,10% 22%,27% 60%,55% 65%,80% 44%,100% 10%,100% 100%,0 100%);
+}
+#river {
+    position: absolute; left: 0; top: 255px; width: 100%; height: 165px;
+    background: linear-gradient(165deg,#ffba6c,#dc315c);
+    clip-path: polygon(72% 0,51% 22%,76% 39%,47% 68%,72% 100%,46% 100%,38% 68%,72% 39%,49% 22%);
+}
+#halo {
+    position: absolute; left: 0; top: 213px; width: 265px; height: 75px;
+    background: radial-gradient(ellipse at 55% 50%,#63fced88,#33bdff00 55%);
+    animation: haze 3s linear infinite;
+}
+@keyframes haze {
+    0% {transform:translate(0px,0px);}
+    50% {transform:translate(0px,-14px);}
+    100% {transform:translate(0px,0px);}
+}
+#flare {
+    position: absolute; left: 0; top: 240px; width: 281px; height: 22px;
+    background: linear-gradient(90deg,#21c1e900,#6cfdff,#f8fff3);
+    clip-path: polygon(0 73%,100% 0,100% 100%); animation: jet 3s linear infinite;
+}
+@keyframes jet {
+    from {transform:translate(0px,0px);}
+    50% {transform:translate(0px,-14px);}
+    to {transform:translate(0px,0px);}
+}
+#hull {
+    position: absolute; left: 216px; top: 204px; width: 206px; height: 71px;
+    background: linear-gradient(165deg,#fff2c1,#efebff 48%,#7d88b2 50%,#3d446f);
+    clip-path: polygon(0 5%,45% 40%,57% 30%,100% 55%,52% 75%,23% 100%,30% 70%);
+    animation: flight 3s linear infinite;
+}
+@keyframes flight {
+    from {transform:translate(0px,0px);}
+    50% {transform:translate(0px,-14px);}
+    to {transform:translate(0px,0px);}
+}
+#canopy {
+    position: absolute; left: 306px; top: 227px; width: 70px; height: 13px; background:#182546;
+    clip-path: polygon(0 55%,36% 0,100% 80%,40% 100%); animation: cockpit 3s linear infinite;
+}
+@keyframes cockpit {
+    from {transform:translate(0px,0px);}
+    50% {transform:translate(0px,-14px);}
+    to {transform:translate(0px,0px);}
+}
+#stripe {
+    position:absolute; left:237px; top:218px; width:86px; height:30px; background:#f25448;
+    clip-path:polygon(0 0,100% 76%,68% 100%); animation: wing 3s linear infinite;
+}
+@keyframes wing {
+    from {transform:translate(0px,0px);}
+    50% {transform:translate(0px,-14px);}
+    to {transform:translate(0px,0px);}
+}
+#trace { position:absolute; left:31%; top:44px; width:38%; height:3px; background:#ffffff33; }
+#progress { position:absolute; left:31%; top:44px; width:24%; height:3px; background:#76ffed; }
+#pin { position:absolute; left:54%; top:41px; width:9px; height:9px; border-radius:5px; background:#ffffff; }
+#lower { position:absolute; left:0; top:310px; width:100%; height:110px; background:linear-gradient(180deg,#11132500,#0b0d20); }
+#bug { position:absolute; left:23px; top:31px; width:21px; height:18px; background:#78fae6; clip-path:polygon(0 0,33% 0,50% 45%,68% 0,100% 0,50% 100%); }
+#mission { position:absolute; left:52px; top:26px; width:128px; height:28px; color:#fff5e1; font-weight:850; font-size:22px;}
+#route { position:absolute; left:24px; top:54px; width:170px; height:20px; color:#fcbea6; font-size:11px; font-weight:580;}
+#lap { position:absolute; left:78%; top:30px; width:120px; height:28px; color:#fff5e1; font-size:14px; font-weight:720;}
+#speed { position:absolute; left:24px; top:337px; width:126px; height:64px; color:#fff5e1; font-size:52px; font-weight:850;}
+#unit { position:absolute; left:140px; top:375px; width:50px; height:16px; color:#fff5e1; font-size:12px; font-weight:650;}
+#boost { position:absolute; left:38%; top:350px; width:84px; height:20px; color:#77ffea; font-size:12px; font-weight:690;}
+#gauge { position:absolute; left:38%; top:376px; width:24%; height:8px; background:#354459; }
+#charge { position:absolute; left:38%; top:376px; width:18%; height:8px; background:#7ef5e7; }
+#place { position:absolute; left:79%; top:337px; width:86px; height:64px; color:#fff5e1; font-size:52px; font-weight:850;}
+#field { position:absolute; left:91%; top:369px; width:55px; height:21px; color:#fff5e1; font-size:16px; font-weight:660;}
