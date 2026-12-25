@@ -1,0 +1,9 @@
+Window { background: #11101b; align-items: center; justify-content: center; }
+.sheet { padding: 24px; gap: 12px; align-items: center; border-radius: 22px; background: #201e2e; }
+#mark { width: 220px; height: 120px; }
+.title { font-family: serif; font-size: 36px; }
+#count { height: 70px; font-size: 52px; color: #d7c4ff; }
+Row { flex-direction: row; gap: 12px; }
+Button { width: 104px; height: 52px; background: #5b407e; border-radius: 12px; text-align: center; font-size: 26px; }
+Button:active { background: #9861b1; }
+@media (max-height: 400px) { #mark {display:none;} }

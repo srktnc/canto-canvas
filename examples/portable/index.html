@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canto Orbit</title>
+<style>body{background:#11101b;color:#fdfdfd;font:16px system-ui;margin:0}main{display:grid;place-items:center;min-height:100dvh}canvas{width:100%;height:100dvh;touch-action:none}</style>
+<main><canvas id="canto" width="900" height="620" tabindex="0" aria-label="Canto Orbit. Use left and right arrows to change the counter."></canvas></main>
+<script type="module">import init from './portable.js';init().catch(e=>document.querySelector('main').textContent='Could not start WebGPU: '+e.message);</script>
+</html>

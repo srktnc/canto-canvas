@@ -27,7 +27,13 @@ pub mod widgets;
 
 pub mod application;
 pub mod design;
+pub mod input;
 #[cfg(feature = "desktop")]
 pub mod panel;
 #[cfg(feature = "audio")]
 pub mod player;
+#[cfg(all(
+    feature = "terminal",
+    not(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
+))]
+pub mod terminal;

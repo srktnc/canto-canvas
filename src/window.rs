@@ -138,6 +138,12 @@ struct App<S, F> {
 }
 
 impl<S: Scene, F: Fn(&Gpu, usize) -> S> ApplicationHandler<UserEvent> for App<S, F> {
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        // NativeActivity can destroy its ANativeWindow on suspension.
+        self.windows.clear();
+        self.attrs = vec![Window::default_attributes()];
+    }
     fn resumed(&mut self, events: &ActiveEventLoop) {
         for (index, attrs) in self.attrs.drain(..).enumerate() {
             let visible = attrs.visible;
@@ -265,5 +271,23 @@ pub fn run_windows<S: Scene>(
         windows: Default::default(),
         #[cfg(feature = "desktop")]
         proxy,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+pub mod browser;
+#[cfg(target_os = "android")]
+pub fn run_android<S: Scene>(
+    app: winit::platform::android::activity::AndroidApp,
+    init: impl Fn(&Gpu) -> S,
+) -> Result<(), winit::error::EventLoopError> {
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+    let event_loop = EventLoop::<UserEvent>::with_user_event()
+        .with_android_app(app)
+        .build()?;
+    event_loop.run_app(&mut App {
+        attrs: vec![Window::default_attributes()],
+        init: move |gpu: &Gpu, _| init(gpu),
+        windows: Default::default(),
     })
 }

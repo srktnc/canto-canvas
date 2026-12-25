@@ -1,0 +1,11 @@
+<Window>
+    <Box class="sheet">
+        <Canvas id="mark"/>
+        <Text class="title">Canto Orbit</Text>
+        <Text id="count">0</Text>
+        <Row>
+            <Button id="minus">−</Button>
+            <Button id="plus">+</Button>
+        </Row>
+    </Box>
+</Window>
