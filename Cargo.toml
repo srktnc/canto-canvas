@@ -18,6 +18,7 @@ tray-icon = { version="0.27", optional=true }
 
 [dependencies]
 serde_json = "1"
+serde = { version="1", features=["derive"] }
 arboard = { version="3.7", default-features=false }
 unicode-bidi = "0.3"
 rfd = { version="0.18", optional=true }
@@ -49,4 +50,9 @@ path = "demo/main.rs"
 [[example]]
 name = "desktop"
 path = "examples/desktop.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "canto-studio"
+path = "studio/main.rs"
 required-features = ["desktop"]
