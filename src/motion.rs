@@ -2,25 +2,8 @@
 use crate::paint::Rect;
 use femtovg::Transform2D;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Transform {
-    pub x: f32,
-    pub y: f32,
-    pub angle: f32,
-    pub scale: f32,
-}
-
-impl Default for Transform {
-    fn default() -> Self {
-        Self {
-            x: 0.,
-            y: 0.,
-            angle: 0.,
-            scale: 1.,
-        }
-    }
-}
-
+mod transform;
+pub(crate) use transform::{Origin, Transform};
 pub(crate) fn scalar(s: &str) -> Result<f32, String> {
     s.trim()
         .parse::<f32>()
@@ -40,53 +23,6 @@ fn dimension(s: &str, unit: &str) -> Result<f32, String> {
     )
 }
 
-impl Transform {
-    pub fn parse(mut s: &str) -> Result<Self, String> {
-        let mut out = Self::default();
-        if s == "none" {
-            return Ok(out);
-        }
-        if s.is_empty() {
-            return Err("empty transform".into());
-        }
-        while !s.is_empty() {
-            let (name, args) = s.split_once('(').ok_or("expected transform function")?;
-            let (args, rest) = args.split_once(')').ok_or("unterminated transform")?;
-            s = rest.trim_start();
-            let (dx, dy) = match name {
-                "translateX" => (dimension(args, "px")?, 0.),
-                "translateY" => (0., dimension(args, "px")?),
-                "translate" => {
-                    let (x, y) = args.split_once(',').unwrap_or((args, "0"));
-                    (dimension(x, "px")?, dimension(y, "px")?)
-                }
-                "scale" => {
-                    out.scale *= scalar(args)?;
-                    continue;
-                }
-                "rotate" => {
-                    out.angle += dimension(args, "deg")?.to_radians();
-                    continue;
-                }
-                _ => return Err(format!("unsupported transform {name}")),
-            };
-            // Later translations use the axes established by earlier functions.
-            let (sin, cos) = out.angle.sin_cos();
-            out.x += (cos * dx - sin * dy) * out.scale;
-            out.y += (sin * dx + cos * dy) * out.scale;
-        }
-        Ok(out)
-    }
-    pub fn matrix(self, r: Rect) -> Transform2D {
-        let (x, y) = r.center();
-        let mut m = Transform2D::translation(-x, -y);
-        m.scale(self.scale, self.scale);
-        m.rotate(self.angle);
-        m.translate(x + self.x, y + self.y);
-        m
-    }
-}
-
 use femtovg::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,6 +30,13 @@ pub(crate) struct Visual {
     pub bg: Color,
     pub opacity: f32,
     pub transform: Transform,
+    pub origin: Origin,
+    layout: Transform2D,
+}
+impl Visual {
+    pub fn matrix(self, r: Rect) -> Transform2D {
+        self.transform.around(r, self.origin) * self.layout
+    }
 }
 impl Default for Visual {
     fn default() -> Self {
@@ -101,6 +44,8 @@ impl Default for Visual {
             bg: Color::rgba(0, 0, 0, 0),
             opacity: 1.,
             transform: Transform::default(),
+            origin: Origin::default(),
+            layout: Transform2D::identity(),
         }
     }
 }
@@ -168,14 +113,9 @@ impl Mix for f32 {
         self + (b - self) * t
     }
 }
-impl Mix for Transform {
+impl Mix for [f32; 4] {
     fn mix(self, b: Self, t: f32) -> Self {
-        Self {
-            x: self.x.mix(b.x, t),
-            y: self.y.mix(b.y, t),
-            angle: self.angle.mix(b.angle, t),
-            scale: self.scale.mix(b.scale, t),
-        }
+        std::array::from_fn(|i| self[i].mix(b[i], t))
     }
 }
 impl Mix for Color {
@@ -250,6 +190,8 @@ impl Motion {
         running: &mut bool,
     ) -> Visual {
         Visual {
+            origin: v.origin,
+            layout: Transform2D::identity(),
             bg: self.bg.update(v.bg, now, spec.bg, running),
             opacity: self
                 .opacity
@@ -259,6 +201,25 @@ impl Motion {
                 .transform
                 .update(v.transform, now, spec.transform, running),
         }
+    }
+}
+
+/// Animate a reflow in paint space. Never feed intermediate geometry to Taffy.
+#[derive(Default)]
+pub(crate) struct LayoutMotion(Option<Tween<[f32; 4]>>);
+impl LayoutMotion {
+    pub fn apply(&mut self, r: Rect, timing: Timing, now: f64, v: &mut Visual, running: &mut bool) {
+        if timing.seconds == 0. || r.w <= 0. || r.h <= 0. {
+            self.0 = None;
+            return;
+        }
+        let target = [r.x, r.y, r.w, r.h];
+        let tween = self.0.get_or_insert_with(|| Tween::new(target));
+        let [x, y, w, h] = tween.update(target, now, timing, running);
+        let mut m = Transform2D::translation(-r.x, -r.y);
+        m.scale(w / r.w, h / r.h);
+        m.translate(x, y);
+        v.layout = m;
     }
 }
 
@@ -282,6 +243,20 @@ mod tests {
         running = false;
         assert_eq!(m.update(target, &spec, 0.6, &mut running).opacity, 0.);
         assert!(!running);
+    }
+    #[test]
+    fn layout_motion_interpolates_position_and_size() {
+        let mut v = Visual::default();
+        let mut m = LayoutMotion::default();
+        let a = Rect::new(0., 0., 100., 40.);
+        let b = Rect::new(60., 20., 200., 40.);
+        let t = Timing::transition("1s linear").unwrap();
+        let mut running = false;
+        m.apply(a, t, 0., &mut v, &mut running);
+        m.apply(b, t, 1., &mut v, &mut running);
+        m.apply(b, t, 1.5, &mut v, &mut running);
+        assert_eq!(v.matrix(b).transform_point(260., 60.), (180., 50.));
+        assert!(running);
     }
     #[test]
     fn step_modes_and_springs() {

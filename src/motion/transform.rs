@@ -1,0 +1,230 @@
+use super::{Mix, dimension, scalar};
+use crate::paint::Rect;
+use femtovg::Transform2D;
+use std::f32::consts::TAU;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Axis {
+    Fraction(f32),
+    Px(f32),
+}
+impl Axis {
+    fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().strip_suffix('%') {
+            Some(v) => Ok(Self::Fraction(scalar(v)? * 0.01)),
+            None => Ok(Self::Px(dimension(s, "px")?)),
+        }
+    }
+    fn resolve(self, size: f32) -> f32 {
+        match self {
+            Self::Fraction(v) => v * size,
+            Self::Px(v) => v,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Origin(Axis, Axis);
+impl Default for Origin {
+    fn default() -> Self {
+        Self(Axis::Fraction(0.5), Axis::Fraction(0.5))
+    }
+}
+impl Origin {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let words = s.split_whitespace().collect::<Vec<_>>();
+        let (x, y) = match words.as_slice() {
+            [v] if matches!(*v, "top" | "bottom") => ("center", *v),
+            [v] => (*v, "center"),
+            [a, b] if matches!(*a, "top" | "bottom") || matches!(*b, "left" | "right") => (*b, *a),
+            [a, b] => (*a, *b),
+            _ => return Err(format!("invalid transform-origin {s}")),
+        };
+        let x = match x {
+            "left" => Axis::Fraction(0.),
+            "right" => Axis::Fraction(1.),
+            "center" => Axis::Fraction(0.5),
+            v => Axis::parse(v)?,
+        };
+        let y = match y {
+            "top" => Axis::Fraction(0.),
+            "bottom" => Axis::Fraction(1.),
+            "center" => Axis::Fraction(0.5),
+            v => Axis::parse(v)?,
+        };
+        Ok(Self(x, y))
+    }
+}
+fn angle(s: &str) -> Result<f32, String> {
+    let s = s.trim();
+    for (suffix, factor) in [("turn", TAU), ("grad", TAU / 400.), ("rad", 1.)] {
+        if let Some(v) = s.strip_suffix(suffix) {
+            return Ok(scalar(v)? * factor);
+        }
+    }
+    Ok(dimension(s, "deg")?.to_radians())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Transform {
+    pub x: f32,
+    pub y: f32,
+    pub angle: f32,
+    pub scale: f32,
+    // Off-axis terms handle skew, matrix() and nonuniform scales. Keep
+    // rotations separate to interpolate a full turn rather than two identities.
+    linear: [f32; 4],
+    relative: [f32; 4],
+}
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            x: 0.,
+            y: 0.,
+            angle: 0.,
+            scale: 1.,
+            linear: [1., 0., 0., 1.],
+            relative: [0.; 4],
+        }
+    }
+}
+impl Transform {
+    pub fn parse(mut s: &str) -> Result<Self, String> {
+        let mut out = Self::default();
+        if s == "none" {
+            return Ok(out);
+        }
+        if s.is_empty() {
+            return Err("empty transform".into());
+        }
+        let mut m = Transform2D::identity();
+        while !s.is_empty() {
+            let (name, args) = s.split_once('(').ok_or("expected transform function")?;
+            let (args, rest) = args.split_once(')').ok_or("unterminated transform")?;
+            s = rest.trim_start();
+            let [a, b, c, d, _, _] = m.0;
+            let pair = |default| args.split_once(',').unwrap_or((args, default));
+            match name {
+                "translateX" | "translateY" | "translate" => {
+                    let (x, y) = match name {
+                        "translateX" => (args, "0"),
+                        "translateY" => ("0", args),
+                        _ => pair("0"),
+                    };
+                    match Axis::parse(x)? {
+                        Axis::Fraction(v) => {
+                            out.relative[0] += a * v * out.scale;
+                            out.relative[1] += b * v * out.scale
+                        }
+                        Axis::Px(v) => {
+                            out.x += a * v * out.scale;
+                            out.y += b * v * out.scale
+                        }
+                    }
+                    match Axis::parse(y)? {
+                        Axis::Fraction(v) => {
+                            out.relative[2] += c * v * out.scale;
+                            out.relative[3] += d * v * out.scale
+                        }
+                        Axis::Px(v) => {
+                            out.x += c * v * out.scale;
+                            out.y += d * v * out.scale
+                        }
+                    }
+                }
+                "rotate" | "rotateZ" => {
+                    let rad = angle(args)?;
+                    out.angle += rad;
+                    m.premultiply(&Transform2D::rotation(rad));
+                }
+                "scale" if !args.contains(',') => out.scale *= scalar(args)?,
+                "scale" | "scaleX" | "scaleY" => {
+                    let (x, y) = match name {
+                        "scaleX" => (args, "1"),
+                        "scaleY" => ("1", args),
+                        _ => pair("1"),
+                    };
+                    m.premultiply(&Transform2D::scaling(scalar(x)?, scalar(y)?));
+                }
+                "skew" | "skewX" | "skewY" => {
+                    let (x, y) = match name {
+                        "skewX" => (args, "0"),
+                        "skewY" => ("0", args),
+                        _ => pair("0"),
+                    };
+                    m.premultiply(&Transform2D::new(
+                        1.,
+                        angle(y)?.tan(),
+                        angle(x)?.tan(),
+                        1.,
+                        0.,
+                        0.,
+                    ));
+                }
+                "matrix" => {
+                    let [i, j, k, l, x, y]: [f32; 6] = args
+                        .split(',')
+                        .map(scalar)
+                        .collect::<Result<Vec<_>, _>>()?
+                        .try_into()
+                        .map_err(|_| "expected six matrix coefficients")?;
+                    out.x += (a * x + c * y) * out.scale;
+                    out.y += (b * x + d * y) * out.scale;
+                    m.premultiply(&Transform2D::new(i, j, k, l, 0., 0.));
+                }
+                _ => return Err(format!("unsupported transform {name}")),
+            }
+        }
+        m.rotate(-out.angle);
+        out.linear.copy_from_slice(&m.0[..4]);
+        Ok(out)
+    }
+    pub fn matrix(self, r: Rect) -> Transform2D {
+        self.around(r, Origin::default())
+    }
+    pub fn around(self, r: Rect, origin: Origin) -> Transform2D {
+        let x = r.x + origin.0.resolve(r.w);
+        let y = r.y + origin.1.resolve(r.h);
+        let [a, b, c, d] = self.linear;
+        let [u, v, w, z] = self.relative;
+        let mut m = Transform2D::translation(-x, -y) * Transform2D::new(a, b, c, d, 0., 0.);
+        m.scale(self.scale, self.scale);
+        m.rotate(self.angle);
+        m.translate(
+            x + self.x + u * r.w + w * r.h,
+            y + self.y + v * r.w + z * r.h,
+        );
+        m
+    }
+}
+impl Mix for Transform {
+    fn mix(self, b: Self, t: f32) -> Self {
+        Self {
+            x: self.x.mix(b.x, t),
+            y: self.y.mix(b.y, t),
+            angle: self.angle.mix(b.angle, t),
+            scale: self.scale.mix(b.scale, t),
+            linear: self.linear.mix(b.linear, t),
+            relative: self.relative.mix(b.relative, t),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn check(p: (f32, f32), x: f32, y: f32) {
+        assert!((p.0 - x).abs() < 0.001 && (p.1 - y).abs() < 0.001, "{p:?}")
+    }
+    #[test]
+    fn compose_around_custom_origin() {
+        let r = Rect::new(20., 30., 100., 60.);
+        let t = Transform::parse("translateX(50%) rotate(.25turn) scale(2,3)").unwrap();
+        let m = t.around(r, Origin::parse("top left").unwrap());
+        check(m.transform_point(21., 32.), 64., 32.);
+        let skew = Transform::parse("skewX(45deg) matrix(1,0,0,1,0,2)").unwrap();
+        check(skew.matrix(r).transform_point(70., 60.), 72., 62.);
+        let t = Transform::parse("scaleX(2) translateY(25%) rotateZ(1turn)").unwrap();
+        check(t.matrix(r).transform_point(70., 60.), 70., 75.);
+    }
+}
