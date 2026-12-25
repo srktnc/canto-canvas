@@ -32,8 +32,10 @@ fn check(bin: &str, reference: &[u8], scene: &str) {
     let (expected_size, expected) = rgba(reference);
     assert_eq!(size, expected_size);
     let failed = actual
-        .chunks_exact(4)
-        .zip(expected.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(expected.as_chunks::<4>().0.iter())
         .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 12))
         .count();
     assert!(

@@ -205,6 +205,18 @@ fn property_smoke_catalog() {
     let standard = check(STANDARD);
     let extensions = check(EXTENSIONS);
     assert!(standard.is_disjoint(&extensions));
+    let completions = include_str!("../src/bin/canto/properties.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        completions,
+        standard
+            .union(&extensions)
+            .cloned()
+            .chain(["content".into()])
+            .collect()
+    );
     println!(
         "Standard CSS names = {}, Canto extensions = {}",
         standard.len(),
