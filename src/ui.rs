@@ -6,6 +6,19 @@ use crate::{
 };
 use femtovg::{LayerEffects, Transform2D};
 use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicU64, Ordering},
+};
+fn revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SceneStats {
+    pub sampled: usize,
+    pub transforms: usize,
+}
 use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree, length};
 
 #[derive(PartialEq, Debug)]
@@ -27,6 +40,8 @@ pub struct Element {
     pub checked: bool,
     pub value: f32,
     parent: Option<usize>,
+    dirty: bool,
+    subtree_end: usize,
     children: Vec<usize>,
     content: Rect,
     scroll: (f32, f32),
@@ -62,6 +77,10 @@ impl Element {
 }
 pub struct Ui {
     tree: TaffyTree<usize>,
+    index: HashMap<String, usize>,
+    active: Vec<usize>,
+    revision: u64,
+    stats: SceneStats,
     fonts: crate::typography::Fonts,
     selection: Option<(usize, usize, usize)>,
     selecting: bool,
@@ -79,12 +98,22 @@ pub struct Ui {
 impl Ui {
     pub fn parse(xml: &str, css: &str) -> Result<Self, String> {
         let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
-        let mut ui = Self {
+        let mut ui = Self::empty(Sheet::parse(css)?);
+        ui.build(doc.root_element(), None)?;
+        ui.refresh_dynamic();
+        Ok(ui)
+    }
+    fn empty(sheet: Sheet) -> Self {
+        Self {
+            index: HashMap::new(),
+            active: vec![],
+            revision: revision(),
+            stats: SceneStats::default(),
             tree: TaffyTree::new(),
             fonts: Default::default(),
             selection: None,
             selecting: false,
-            sheet: Sheet::parse(css)?,
+            sheet,
             dark: true,
             focus: None,
             elements: vec![],
@@ -94,9 +123,23 @@ impl Ui {
             running: false,
             epoch: None,
             animation_start: Some(0.),
-        };
-        ui.build(doc.root_element(), None)?;
-        Ok(ui)
+        }
+    }
+    fn refresh_dynamic(&mut self) {
+        self.active.clear();
+        self.active.extend(
+            self.elements
+                .iter()
+                .enumerate()
+                .filter_map(|(i, e)| e.style.is_dynamic().then_some(i)),
+        );
+        self.revision = revision();
+    }
+    pub fn scene_stats(&self) -> SceneStats {
+        self.stats
+    }
+    pub fn get(&self, id: &str) -> Option<&Element> {
+        self.index.get(id).map(|&i| &self.elements[i])
     }
     fn build(
         &mut self,
@@ -108,7 +151,7 @@ impl Ui {
         if matches!(tag, "Button" | "Slider") && id.is_empty() {
             return Err(format!("{tag} needs an id"));
         }
-        if !id.is_empty() && self.elements.iter().any(|e| e.id == id) {
+        if !id.is_empty() && self.index.insert(id.into(), self.elements.len()).is_some() {
             return Err(format!("duplicate id {id}"));
         }
         let rules = self.sheet.matching(el);
@@ -134,6 +177,8 @@ impl Ui {
             checked: false,
             value: 0.,
             parent,
+            dirty: true,
+            subtree_end: index + 1,
             children: vec![],
             content: Rect::default(),
             scroll: (0., 0.),
@@ -157,6 +202,7 @@ impl Ui {
             self.tree.add_child(node, child).unwrap();
         }
 
+        self.elements[index].subtree_end = self.elements.len();
         Ok(node)
     }
     pub fn register_font(&mut self, family: &str, bytes: &[u8]) -> Result<(), String> {
@@ -248,6 +294,7 @@ impl Ui {
                     .sort_by_key(|j| (rest[*j - i - 1].style.z, *j));
             }
         }
+        self.refresh_dynamic();
         self.size = Some((w, h));
         self.update_transforms();
         Ok(())
@@ -318,7 +365,11 @@ impl Ui {
         }
     }
     fn update_transforms(&mut self) {
-        for i in 0..self.elements.len() {
+        self.refresh_range(0..self.elements.len())
+    }
+    fn refresh_range(&mut self, range: std::ops::Range<usize>) {
+        self.stats.transforms += range.len();
+        for i in range {
             let (before, current) = self.elements.split_at_mut(i);
             let el = &mut current[0];
             let mut m = el.visual.matrix(el.bounds);
@@ -360,6 +411,7 @@ impl Ui {
                     p.progress
                 };
             }
+            el.dirty = false;
             el.local_matrix = m;
             el.world = m * world;
         }
@@ -404,7 +456,10 @@ impl Ui {
         )
     }
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Element> {
-        self.elements.iter_mut().find(|el| el.id == id)
+        let i = *self.index.get(id)?;
+        self.revision = revision();
+        self.elements[i].dirty = true;
+        Some(&mut self.elements[i])
     }
     pub fn hovering(&self) -> bool {
         self.hover.is_some()
@@ -500,7 +555,13 @@ impl Ui {
     fn update(&mut self, now: f64) {
         let elapsed = (now - *self.animation_start.get_or_insert(now)).max(0.);
         self.running = false;
-        for (i, el) in self.elements.iter_mut().enumerate() {
+        self.stats = SceneStats {
+            sampled: self.active.len(),
+            transforms: 0,
+        };
+        for &i in &self.active {
+            let el = &mut self.elements[i];
+            let old = el.visual;
             let s = &el.style;
             let mut target = s.base;
             if self.hover == Some(i) {
@@ -532,8 +593,16 @@ impl Ui {
                 &mut el.visual,
                 &mut self.running,
             );
+            el.dirty |= old != el.visual;
         }
-        self.update_transforms();
+        // Nodes are stored in preorder. A dirty ancestor already covers its
+        // descendants. No work is required for clean sibling subtrees.
+        for j in 0..self.active.len() {
+            let i = self.active[j];
+            if self.elements[i].dirty {
+                self.refresh_range(i..self.elements[i].subtree_end);
+            }
+        }
     }
     pub fn draw(&mut self, c: &mut Canvas, custom: impl FnMut(&mut Canvas, &Element)) {
         let now = Instant::now();
