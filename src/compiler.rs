@@ -73,9 +73,14 @@ fn scoped(css: &str, scope: usize) -> Result<String, String> {
             if s.starts_with('@') || s.is_empty() {
                 return Err("use plain selectors inside <Style>".into());
             }
+            let suffix = ["::before", "::after"]
+                .into_iter()
+                .find(|pseudo| s.ends_with(pseudo))
+                .unwrap_or("");
+            let selector = &s[..s.len() - suffix.len()];
             writeln!(
                 out,
-                "{s}[data-canto=\"{scope}\"]{{{}}}",
+                "{selector}[data-canto=\"{scope}\"]{suffix}{{{}}}",
                 serialize(&left[i].children)
             )
             .unwrap();
@@ -249,6 +254,9 @@ impl Code<'_> {
         fmt.push_str(rest);
         Ok(format!("format!({fmt:?}{args})"))
     }
+    fn synthetic_node(&mut self, depth: usize, tag: &str, rules: &[usize], text: &str) {
+        writeln!(self.body,"nodes.push(::canto_canvas::compiler::CompiledNode {{ depth: {depth}, tag: {tag:?}, id: \"\", src: \"\", disabled: false, text: {text}, rules: vec!{rules:?} }});").unwrap();
+    }
     fn emit(&mut self, n: Node<'_, '_>, depth: usize) -> Result<(), String> {
         let tag = n.tag_name().name();
         let id = n.attribute("id").unwrap_or_default();
@@ -313,10 +321,23 @@ impl Code<'_> {
         let rules = self.sheet.matching(n);
         let disabled = n.has_attribute("disabled");
         let src = n.attribute("src").unwrap_or_default();
-        let text = self.text(n.text().unwrap_or_default().trim())?;
+        let before = self.sheet.generated(n, true)?;
+        let after = self.sheet.generated(n, false)?;
+        let content = n.text().unwrap_or_default().trim();
+        let split = !content.is_empty() && (before.is_some() || after.is_some());
+        let text = self.text(if split { "" } else { content })?;
         writeln!(self.body,"nodes.push(::canto_canvas::compiler::CompiledNode {{ depth: {depth}, tag: {tag:?}, id: {id:?}, src: {src:?}, disabled: {disabled}, text: {text}, rules: vec!{rules:?} }});").unwrap();
+        if let Some((indices, text)) = before {
+            self.synthetic_node(depth + 1, "::before", &indices, &format!("{text:?}.into()"));
+        }
+        if split {
+            self.synthetic_node(depth + 1, "::text", &[], &self.text(content)?);
+        }
         for child in n.children().filter(Node::is_element) {
             self.emit(child, depth + 1)?;
+        }
+        if let Some((indices, text)) = after {
+            self.synthetic_node(depth + 1, "::after", &indices, &format!("{text:?}.into()"));
         }
         if each.is_some() {
             self.locals.pop();
@@ -329,23 +350,25 @@ impl Code<'_> {
     }
 }
 
+// Dynamic siblings invalidate static selector indices. Examine selector
+// tokens only, so arithmetic in calc() and quoted strings are unaffected.
+fn structural(parts: &[crate::css::Part]) -> bool {
+    parts.iter().any(|p| match p.raw.as_str() {
+        "+" | "~" | "has(" | "empty" | "nth-child(" | "nth-last-child(" | "nth-of-type("
+        | "nth-last-of-type(" | "first-child" | "last-child" | "only-child" | "first-of-type"
+        | "last-of-type" | "only-of-type" => true,
+        "{" | "is(" | "not(" | "where(" => structural(&p.children),
+        _ => false,
+    })
+}
+
 impl Template {
     fn generate(self, xml: String) -> Result<Generated, String> {
         let doc = Document::parse(&xml).map_err(|e| e.to_string())?;
         if doc
             .descendants()
             .any(|n| n.has_attribute("if") || n.has_attribute("each"))
-            && [
-                ":nth-child",
-                ":first-child",
-                ":last-child",
-                ":only-child",
-                ":empty",
-                " + ",
-                " ~ ",
-            ]
-            .iter()
-            .any(|s| self.css.contains(s))
+            && structural(&tokens(&self.css)?)
         {
             return Err("structural CSS would change when if/each modifies the template".into());
         }
@@ -432,6 +455,15 @@ mod tests {
         assert!(view.rust.contains("Event::Start"));
         assert!(view.rust.contains("rules: vec![0]"));
         assert!(!view.rust.contains("Ui::parse"));
+        assert!(compile(source, "Text+Text{width:100px}").is_err());
+        assert!(compile(source, "Text{width:calc(1px + 2px)}").is_ok());
+        let generated = compile(
+            "<Text title='x'>Hello</Text>",
+            "Text::before{content:attr(title)}",
+        )
+        .unwrap();
+        assert!(generated.rust.contains("::before"));
+        assert!(generated.rust.contains("::text"));
         for bad in [
             "<Text>{missing}</Text>",
             "<Box on-click='Go'/>",
