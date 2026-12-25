@@ -185,7 +185,7 @@ impl Boxes {
         target: &Texture,
         scissor: [u32; 4],
         offset: [f32; 2],
-        reuse: bool,
+        (reuse, clear): (bool, bool),
     ) -> (usize, wgpu::CommandBuffer) {
         let n = if reuse {
             self.pipeline.as_ref().unwrap().uploaded.len()
@@ -230,7 +230,11 @@ impl Boxes {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load: if clear {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],

@@ -742,6 +742,71 @@ impl Ui {
         let hh = (b.abs() * r.w + d.abs() * r.h) * 0.5;
         x + hw <= 0. || y + hh <= 0. || x - hw >= w || y - hh >= h
     }
+    fn draw_cached(&self, index: usize, c: &mut Canvas) -> bool {
+        let el = &self.elements[index];
+        let children = &el.children;
+        if !self.groups[index] {
+            return false;
+        }
+        if let [1., 0., 0., 1., x, y] = el.world.0
+            && c.retained_group((self.revision, index), children.len(), [x, y], |canvas| {
+                children.iter().all(|&i| {
+                    let item = &self.elements[i];
+                    item.batch_box()
+                        .is_some_and(|shape| canvas.push_box(shape, item.local_matrix))
+                })
+            })
+        {
+            return true;
+        }
+        false
+    }
+    fn draw_children(
+        &self,
+        index: usize,
+        c: &mut Canvas,
+        custom: &mut impl FnMut(&mut Canvas, &Element),
+        batch: bool,
+    ) {
+        let el = &self.elements[index];
+        let s = &el.style;
+        let clip = s.layout.overflow;
+        // Only adjacent leaves may be combined. Render everything before
+        // and after the run in order, without flattening a captured layer.
+        let batch = batch
+            && el.visual.opacity == 1.
+            && !s.decoration.isolates()
+            && clip.x == taffy::Overflow::Visible
+            && clip.y == taffy::Overflow::Visible;
+        let mut children = el.children.as_slice();
+        if batch && self.draw_cached(index, c) {
+            return;
+        }
+        while let Some((&first, rest)) = children.split_first() {
+            if batch && children.len() >= 16 {
+                let count = children
+                    .iter()
+                    .take_while(|&&i| {
+                        let child = &self.elements[i];
+                        child
+                            .batch_box()
+                            .is_some_and(|shape| c.push_box(shape, self.world(i)))
+                    })
+                    .count();
+                if count != 0 {
+                    if !c.submit_boxes() {
+                        for &i in &children[..count] {
+                            self.draw_node(i, c, custom, false);
+                        }
+                    }
+                    children = &children[count..];
+                    continue;
+                }
+            }
+            self.draw_node(first, c, custom, batch);
+            children = rest;
+        }
+    }
     fn draw_node(
         &self,
         index: usize,
@@ -757,6 +822,22 @@ impl Ui {
             || el.visual.opacity <= 0.
             || el.visual.transform.scale == 0.
         {
+            return;
+        }
+        if batch
+            && el.visual.bg.a == 0.
+            && el.text.is_empty()
+            && el.visual.opacity == 1.
+            && !matches!(el.tag.as_str(), "Canvas" | "Image" | "Slider")
+            && s.layout.overflow.x == taffy::Overflow::Visible
+            && s.layout.overflow.y == taffy::Overflow::Visible
+            && s.decoration.empty(r)
+            && (el.local_matrix == Transform2D::identity()
+                || self.groups[index] && self.draw_cached(index, c))
+        {
+            if el.local_matrix == Transform2D::identity() {
+                self.draw_children(index, c, custom, batch);
+            }
             return;
         }
         c.vg.save();
@@ -825,51 +906,7 @@ impl Ui {
             custom(c, el);
             c.vg.restore();
         }
-        // Only adjacent leaves may be combined. Render everything before
-        // and after the run in order, without flattening a captured layer.
-        let batch = batch
-            && el.visual.opacity == 1.
-            && !s.decoration.isolates()
-            && clip.x == taffy::Overflow::Visible
-            && clip.y == taffy::Overflow::Visible;
-        let mut children = el.children.as_slice();
-        if batch
-            && self.groups[index]
-            && let [1., 0., 0., 1., x, y] = el.world.0
-            && c.retained_group((self.revision, index), children.len(), [x, y], |canvas| {
-                children.iter().all(|&i| {
-                    let item = &self.elements[i];
-                    item.batch_box()
-                        .is_some_and(|shape| canvas.push_box(shape, item.local_matrix))
-                })
-            })
-        {
-            children = &[];
-        }
-        while let Some((&first, rest)) = children.split_first() {
-            if batch && children.len() >= 16 {
-                let count = children
-                    .iter()
-                    .take_while(|&&i| {
-                        let child = &self.elements[i];
-                        child
-                            .batch_box()
-                            .is_some_and(|shape| c.push_box(shape, self.world(i)))
-                    })
-                    .count();
-                if count != 0 {
-                    if !c.submit_boxes() {
-                        for &i in &children[..count] {
-                            self.draw_node(i, c, custom, false);
-                        }
-                    }
-                    children = &children[count..];
-                    continue;
-                }
-            }
-            self.draw_node(first, c, custom, batch);
-            children = rest;
-        }
+        self.draw_children(index, c, custom, batch);
         if el.visual.opacity < 1. {
             c.vg.end_layer();
         }

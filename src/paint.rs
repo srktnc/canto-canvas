@@ -29,6 +29,7 @@ impl Rect {
 pub struct Vectors {
     raw: femtovg::Canvas<WGPURenderer>,
     touched: bool,
+    clear: Option<(u32, u32)>,
 }
 impl std::ops::Deref for Vectors {
     type Target = femtovg::Canvas<WGPURenderer>;
@@ -38,6 +39,9 @@ impl std::ops::Deref for Vectors {
 }
 impl std::ops::DerefMut for Vectors {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        if let Some((w, h)) = self.clear.take() {
+            self.raw.clear_rect(0, 0, w, h, Color::black());
+        }
         self.touched = true;
         &mut self.raw
     }
@@ -60,6 +64,7 @@ pub struct BatchStats {
 pub struct Canvas {
     pub vg: Vectors,
     frame: Option<Frame>,
+    size: Option<(u32, u32, u32)>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     boxes: boxes::Boxes,
@@ -85,8 +90,10 @@ impl Canvas {
             vg: Vectors {
                 raw: vg,
                 touched: false,
+                clear: None,
             },
             frame: None,
+            size: None,
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             boxes: Default::default(),
@@ -179,8 +186,15 @@ impl Canvas {
     ) {
         let (w, h) = (target.width(), target.height());
         let [x, y, width, height] = scissor;
-        self.vg.set_size(w, h, scale);
-        self.vg.clear_rect(x, y, width, height, Color::black());
+        let size = (w, h, scale.to_bits());
+        if self.size != Some(size) {
+            self.vg.set_size(w, h, scale);
+            self.size = Some(size);
+        }
+        let full = scissor == [0, 0, w, h];
+        if !full {
+            self.vg.clear_rect(x, y, width, height, Color::black());
+        }
         self.vg.save();
         if scissor != [0, 0, w, h] {
             self.vg
@@ -188,6 +202,9 @@ impl Canvas {
         }
         self.vg.scale(scale, scale);
         self.stats = BatchStats::default();
+        // Give the first real render pass ownership of the clear. This skips
+        // an empty vector pass in scenes drawn entirely by instancing.
+        self.vg.clear = full.then_some((w, h));
         self.vg.touched = false;
         self.frame = Some(Frame {
             target: target.clone(),
@@ -270,6 +287,7 @@ impl Canvas {
         }
         self.stats.instances += count;
         self.stats.draws += 1;
+        let clear = self.vg.clear.take().is_some();
         let vectors = self.vg.flush_to_output(target);
         let (uploaded, boxes) = self.boxes.draw(
             &self.device,
@@ -277,7 +295,7 @@ impl Canvas {
             target,
             self.frame.as_ref().unwrap().scissor,
             offset,
-            reused,
+            (reused, clear),
         );
         self.stats.uploaded_instances += uploaded;
         // Preserve paint order with one submission per run. Empty vector tails

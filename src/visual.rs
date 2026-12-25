@@ -279,6 +279,16 @@ impl Decoration {
             (r.h - t - b).max(0.),
         )
     }
+    pub fn empty(&self, r: Rect) -> bool {
+        self.backgrounds.is_empty()
+            && self.box_shadows.is_empty()
+            && !self.isolates()
+            && self.outline.is_none()
+            && self
+                .border
+                .uniform(r)
+                .is_some_and(|(_, width, _)| width == 0.)
+    }
     pub fn solid_box(&self, rect: Rect, fill: Color) -> Option<crate::paint::SolidBox> {
         if !self.backgrounds.is_empty()
             || !self.box_shadows.is_empty()
