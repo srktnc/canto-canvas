@@ -1,6 +1,7 @@
 mod cascade;
 mod colors;
 mod functions;
+mod timing;
 mod wide;
 pub(crate) use colors::color;
 mod scroll;
@@ -292,16 +293,32 @@ impl Sheet {
                 State::Checked => s.checked.set(k, v)?,
                 State::Focus => s.focus.set(k, v)?,
                 State::Base => {
+                    if k == "animation" || k == "transition" {
+                        let prefix = if k == "animation" {
+                            "animation-"
+                        } else {
+                            "transition-"
+                        };
+                        s.computed.retain(|key, _| !key.starts_with(prefix));
+                    }
                     if k == "animation" {
                         s.animation = Animations::parse(v, &self.frames)?
-                    } else if k.starts_with("animation-") {
-                        s.animation.set(k, v)?
-                    } else {
+                    } else if !k.starts_with("animation-")
+                        && !k.starts_with("transition-")
+                        && !matches!(k, "translate" | "rotate" | "scale")
+                    {
                         s.set(k, v)?
                     }
                     s.computed.insert(k.into(), v.into());
                 }
             }
+        }
+        if s.computed.keys().any(|k| {
+            k.starts_with("animation-")
+                || k.starts_with("transition-")
+                || matches!(k.as_str(), "translate" | "rotate" | "scale")
+        }) {
+            s.finish_motion(&self.frames)?;
         }
         let [top, right, bottom, left] = s.decoration.border_widths().map(taffy::prelude::length);
         s.layout.border = taffy::Rect {
@@ -338,13 +355,19 @@ impl Style {
     /// A static node can skip motion sampling until its style is recomputed.
     pub fn is_dynamic(&self) -> bool {
         self.layout_transition.seconds > 0.
-            || ["animation", "offset-path", "transition"]
-                .iter()
-                .any(|name| {
-                    self.computed
-                        .get(*name)
-                        .is_some_and(|value| value != "none")
-                })
+            || [
+                "animation",
+                "animation-name",
+                "offset-path",
+                "transition",
+                "transition-duration",
+            ]
+            .iter()
+            .any(|name| {
+                self.computed
+                    .get(*name)
+                    .is_some_and(|value| value != "none")
+            })
             || [self.hover, self.active, self.checked, self.focus]
                 .iter()
                 .any(|patch| {

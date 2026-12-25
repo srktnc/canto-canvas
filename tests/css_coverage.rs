@@ -147,8 +147,11 @@ const STANDARD: &[(&str, &str)] = &[
         r#"
         transform: translateY(-3px) rotate(5deg); transform-origin: center center;
         opacity: 0.85; transition: opacity 200ms ease-out;
+        transition-delay: 100ms; transition-duration: 0.5s;
+        transition-property: opacity; transition-timing-function: ease-in-out;
+        translate: 2px 5px; rotate: 15deg; scale: 0.8 1.2;
         offset-path: path("M 0 0 L 50 20"); offset-distance: 35%;
-        animation: pulse 2s linear; animation-duration: 900ms; animation-delay: 100ms;
+        animation: pulse 2s linear; animation-name: pulse; animation-duration: 900ms; animation-delay: 100ms;
         animation-iteration-count: 3; animation-direction: alternate;
         animation-timing-function: ease-in-out; animation-fill-mode: forwards;
         animation-play-state: running; animation-timeline: scroll();
@@ -197,7 +200,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (222, 1));
+    assert_eq!((standard.len(), extensions.len()), (230, 1));
 }
 
 #[test]

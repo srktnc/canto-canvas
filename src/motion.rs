@@ -96,23 +96,27 @@ impl Transitions {
         for item in list(s)? {
             let property = item[0];
             let timing = Timing::fields(&item[1..])?;
-            match property {
-                "all" => {
-                    spec = Self {
-                        bg: timing,
-                        opacity: timing,
-                        transform: timing,
-                        distance: timing,
-                    }
-                }
-                "background" | "background-color" => spec.bg = timing,
-                "opacity" => spec.opacity = timing,
-                "transform" => spec.transform = timing,
-                "offset-distance" => spec.distance = timing,
-                _ => return Err(format!("unsupported transition {property}")),
-            }
+            spec.set(property, timing)?;
         }
         Ok(spec)
+    }
+    pub fn set(&mut self, property: &str, timing: Timing) -> Result<(), String> {
+        match property {
+            "all" => {
+                *self = Self {
+                    bg: timing,
+                    opacity: timing,
+                    transform: timing,
+                    distance: timing,
+                }
+            }
+            "background" | "background-color" => self.bg = timing,
+            "opacity" => self.opacity = timing,
+            "transform" => self.transform = timing,
+            "offset-distance" => self.distance = timing,
+            _ => return Err(format!("unsupported transition {property}")),
+        }
+        Ok(())
     }
 }
 
