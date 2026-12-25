@@ -1,0 +1,16 @@
+{
+  "name": "Canto UI",
+  "scopeName": "text.canto",
+  "patterns": [
+    {
+      "name": "meta.style.canto",
+      "begin": "(<Style>)",
+      "end": "(</Style>)",
+      "beginCaptures": {"1":{"name":"entity.name.tag.canto"}},
+      "endCaptures": {"1":{"name":"entity.name.tag.canto"}},
+      "patterns": [{"include":"source.css"}]
+    },
+    {"name":"variable.other.readwrite.canto", "match":"\\{[a-z][a-zA-Z0-9_]*\\}"},
+    {"include":"text.xml"}
+  ]
+}

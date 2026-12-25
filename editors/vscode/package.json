@@ -1,0 +1,21 @@
+{
+  "name": "canto-canvas",
+  "displayName": "Canto Canvas",
+  "description": "Canto view syntax, binding diagnostics and CSS completion",
+  "publisher": "canto-local",
+  "version": "0.1.0",
+  "engines": {"vscode": "^1.91.0"},
+  "categories": ["Programming Languages"],
+  "activationEvents": ["onLanguage:canto-ui","workspaceContains:app.ui"],
+  "capabilities": {"untrustedWorkspaces":{"supported":false}},
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [{"id":"canto-ui","aliases":["Canto UI"],"extensions":[".ui"]}],
+    "grammars": [{"language":"canto-ui","scopeName":"text.canto","path":"./canto.tmLanguage.json"}],
+    "configuration": {
+      "title":"Canto Canvas",
+      "properties":{"canto.executable":{"type":"string","default":"canto","scope":"machine","description":"Path to the Canto CLI binary."}}
+    }
+  },
+  "dependencies": {"vscode-languageclient":"9.0.1"}
+}

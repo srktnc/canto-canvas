@@ -1,4 +1,6 @@
 //! Command line entry point for projects created with canto new.
+#[path = "canto/lsp.rs"]
+mod lsp;
 use canto_canvas::compiler;
 use std::{
     env, fs,
@@ -18,7 +20,7 @@ const HELP: &str = "Canto Canvas
   canto test                  run project tests
   canto preview [OUTPUT.png]  render an offscreen preview
   canto inspect               run with the inspector open
-";
+  canto lsp                   language server on stdin/stdout";
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -224,6 +226,7 @@ fn cli() -> Result<()> {
             args.get(1).copied().unwrap_or("preview.png"),
         ])?,
         ["dev"] => dev()?,
+        ["lsp"] => lsp::run(io::stdin().lock(), io::stdout().lock())?,
         _ => return Err(HELP.into()),
     }
     Ok(())
