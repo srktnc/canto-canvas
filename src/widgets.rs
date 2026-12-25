@@ -1,0 +1,681 @@
+//! Immediate controls for custom Canvas regions in a retained `.ui` view.
+//!
+//! Supply a stable, distinct numeric ID per control and keep the values in
+//! your model. Feed events to [Widgets::event], then rebuild controls in
+//! [Widgets::draw]. The previous frame's hit map is used to route input.
+use crate::{paint::*, ui::Pointer};
+use winit::{
+    event::{MouseButton, WindowEvent},
+    keyboard::{Key, NamedKey},
+    window::Window,
+};
+
+/// Colors may be shared by several panels.
+#[derive(Clone, Copy)]
+pub struct Theme {
+    pub ink: Color,
+    pub muted: Color,
+    pub panel: Color,
+    pub surface: Color,
+    pub hover: Color,
+    pub accent: Color,
+    pub dark: Color,
+}
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            ink: Color::hex("f1effc"),
+            muted: Color::hex("a8abc0"),
+            panel: Color::hex("1a1b25"),
+            surface: Color::hex("292a39"),
+            hover: Color::hex("3d3c56"),
+            accent: Color::hex("bcabff"),
+            dark: Color::hex("1a1430"),
+        }
+    }
+}
+
+type Target = (u64, usize);
+struct Hit {
+    key: Target,
+    bounds: Rect,
+}
+
+fn contains(r: Rect, (x, y): (f32, f32)) -> bool {
+    x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
+}
+
+/// Holds input state only. Mutations happen on activation or an active drag.
+#[derive(Default)]
+pub struct Widgets {
+    pub theme: Theme,
+    pointer: (f32, f32),
+    hits: Vec<Hit>,
+    down: Option<Target>,
+    click: Option<Target>,
+    focus: Option<Target>,
+    popup: Option<u64>,
+    shift: bool,
+    step: i32,
+    drag: Option<Target>,
+    tooltip: Option<String>,
+    menu: Option<Menu>,
+}
+struct Menu {
+    id: u64,
+    anchor: Rect,
+    items: Vec<String>,
+    current: usize,
+}
+
+impl Widgets {
+    fn at(&self) -> Option<Target> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|h| contains(h.bounds, self.pointer))
+            .map(|h| h.key)
+    }
+    pub fn pointer(&mut self, x: f32, y: f32, phase: Pointer) -> bool {
+        self.pointer = (x, y);
+        let under = self.at();
+        match phase {
+            Pointer::Down => {
+                if let Some(id) = self.popup
+                    && under.is_none_or(|k| k.0 != id)
+                {
+                    self.popup = None;
+                    self.down = None;
+                    self.focus = None;
+                    return true;
+                }
+                self.down = under;
+                self.focus = under;
+                self.drag = under;
+            }
+            Pointer::Up => {
+                if self.down == under {
+                    self.click = under
+                }
+                self.drag = self.down;
+                self.down = None;
+            }
+            Pointer::Move => self.drag = self.down,
+        }
+        under.is_some() || self.drag.is_some()
+    }
+    pub fn focused(&self) -> Option<u64> {
+        self.focus.map(|v| v.0)
+    }
+    pub fn is_open(&self) -> bool {
+        self.popup.is_some()
+    }
+    pub fn clear_focus(&mut self) {
+        self.down = None;
+        self.focus = None;
+        self.click = None;
+        self.drag = None;
+        self.popup = None;
+        self.step = 0;
+    }
+    pub fn cursor(&self) -> (f32, f32) {
+        self.pointer
+    }
+    fn next_focus(&mut self) {
+        let n = self.hits.len();
+        if n == 0 {
+            return;
+        }
+        let index = self.hits.iter().position(|h| Some(h.key) == self.focus);
+        let next = if self.shift {
+            index.map_or(n - 1, |i| (i + n - 1) % n)
+        } else {
+            index.map_or(0, |i| (i + 1) % n)
+        };
+        self.focus = Some(self.hits[next].key);
+    }
+    pub fn event(&mut self, w: &Window, event: &WindowEvent) -> bool {
+        let used = match event {
+            WindowEvent::ModifiersChanged(m) => {
+                self.shift = m.state().shift_key();
+                return false;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let pos = position.to_logical::<f32>(w.scale_factor());
+                self.pointer(pos.x, pos.y, Pointer::Move)
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => self.pointer(
+                self.pointer.0,
+                self.pointer.1,
+                if state.is_pressed() {
+                    Pointer::Down
+                } else {
+                    Pointer::Up
+                },
+            ),
+            WindowEvent::Focused(false) => {
+                self.clear_focus();
+                false
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.pointer = (-1., -1.);
+                self.down = None;
+                self.drag = None;
+                false
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+                match event.logical_key {
+                    Key::Named(NamedKey::Tab) => self.next_focus(),
+                    Key::Named(NamedKey::Escape) => self.clear_focus(),
+                    Key::Named(NamedKey::Enter | NamedKey::Space)
+                        if self.focus.is_some() && !event.repeat =>
+                    {
+                        self.click = self.focus
+                    }
+                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp)
+                        if self.focus.is_some() =>
+                    {
+                        self.step += 1
+                    }
+                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown)
+                        if self.focus.is_some() =>
+                    {
+                        self.step -= 1
+                    }
+                    _ => return false,
+                }
+                true
+            }
+            _ => return false,
+        };
+        w.request_redraw();
+        used
+    }
+
+    /// Call once per frame for this group, including its optional overlay.
+    pub fn draw<T>(
+        &mut self,
+        c: &mut Canvas,
+        area: Rect,
+        draw: impl FnOnce(&mut Panel<'_>) -> T,
+    ) -> T {
+        self.hits.clear();
+        self.menu = None;
+        self.tooltip = None;
+        let mut panel = Panel {
+            theme: self.theme,
+            canvas: c,
+            state: self,
+            area,
+        };
+        let output = draw(&mut panel);
+        panel.overlays();
+        self.drag = None;
+        self.click = None;
+        self.step = 0;
+        output
+    }
+}
+
+pub struct Panel<'a> {
+    pub theme: Theme,
+    pub canvas: &'a mut Canvas,
+    pub area: Rect,
+    state: &'a mut Widgets,
+}
+impl Panel<'_> {
+    fn hit(&mut self, key: Target, r: Rect) -> bool {
+        self.state.hits.push(Hit { key, bounds: r });
+        self.state.click == Some(key)
+    }
+    fn hot(&self, key: Target, r: Rect) -> bool {
+        self.state.popup.is_none_or(|id| id == key.0)
+            && (contains(r, self.state.pointer) || self.state.focus == Some(key))
+    }
+    fn step(&self, id: u64) -> i32 {
+        if self.state.focused() == Some(id) {
+            self.state.step
+        } else {
+            0
+        }
+    }
+    pub fn fill(&mut self, r: Rect, radius: f32, ink: Color) {
+        self.canvas.rect(r, radius, &Paint::color(ink));
+    }
+    pub fn text(&mut self, r: Rect, value: &str, ink: Color, size: f32, align: Align) {
+        self.canvas.vg.save();
+        self.canvas.vg.intersect_scissor(r.x, r.y, r.w, r.h);
+        self.canvas
+            .text(r, value, self.canvas.font(ink, size, 510., false), align);
+        self.canvas.vg.restore();
+    }
+    pub fn label(&mut self, r: Rect, value: &str) {
+        self.text(r, value, self.theme.ink, 14., Align::Left)
+    }
+    pub fn card(&mut self, r: Rect) {
+        self.fill(r, 16., self.theme.panel)
+    }
+    pub fn divider(&mut self, r: Rect) {
+        self.fill(r, 0., self.theme.surface)
+    }
+    pub fn badge(&mut self, r: Rect, label: &str, ink: Color) {
+        self.fill(r, r.h * 0.5, Color { a: 0.13, ..ink });
+        self.text(r, label, ink, 12., Align::Center)
+    }
+    pub fn tooltip(&mut self, r: Rect, text: &str) {
+        if contains(r, self.state.pointer) {
+            self.state.tooltip = Some(text.into())
+        }
+    }
+    fn button_part(&mut self, key: Target, r: Rect, label: &str, selected: bool) -> bool {
+        let hover = self.hot(key, r);
+        let click = self.hit(key, r);
+        let bg = if selected {
+            self.theme.accent
+        } else if hover {
+            self.theme.hover
+        } else {
+            self.theme.surface
+        };
+        self.fill(
+            if self.state.down == Some(key) {
+                r.inset(1.)
+            } else {
+                r
+            },
+            8.,
+            bg,
+        );
+        self.text(
+            r,
+            label,
+            if selected {
+                self.theme.dark
+            } else {
+                self.theme.ink
+            },
+            14.,
+            Align::Center,
+        );
+        click
+    }
+    pub fn button(&mut self, id: u64, r: Rect, label: &str) -> bool {
+        self.button_part((id, 0), r, label, false)
+    }
+    pub fn primary(&mut self, id: u64, r: Rect, label: &str) -> bool {
+        self.button_part((id, 0), r, label, true)
+    }
+    pub fn icon_button(&mut self, id: u64, r: Rect, glyph: &str, tooltip: &str) -> bool {
+        self.tooltip(r, tooltip);
+        self.button(id, r, glyph)
+    }
+    pub fn checkbox(&mut self, id: u64, r: Rect, label: &str, value: &mut bool) -> bool {
+        let changed = self.hit((id, 0), r);
+        if changed {
+            *value = !*value
+        }
+        let (x, y) = (r.x + 9., r.center().1);
+        self.fill(
+            Rect::new(x - 9., y - 9., 18., 18.),
+            5.,
+            if *value {
+                self.theme.accent
+            } else if self.hot((id, 0), r) {
+                self.theme.hover
+            } else {
+                self.theme.surface
+            },
+        );
+        if *value {
+            let mut path = Path::new();
+            path.move_to(x - 5., y);
+            path.line_to(x - 1., y + 4.);
+            path.line_to(x + 5., y - 4.);
+            let mut ink = Paint::color(self.theme.dark);
+            ink.set_line_width(2.);
+            self.canvas.vg.stroke_path(&path, &ink);
+        }
+        self.label(Rect::new(r.x + 28., r.y, r.w - 28., r.h), label);
+        changed
+    }
+    pub fn radio(
+        &mut self,
+        id: u64,
+        r: Rect,
+        label: &str,
+        index: usize,
+        value: &mut usize,
+    ) -> bool {
+        let clicked = self.hit((id, 0), r);
+        if clicked {
+            *value = index
+        }
+        let (x, y) = (r.x + 9., r.center().1);
+        let active = *value == index;
+        self.canvas.dot(
+            x,
+            y,
+            9.,
+            if active || self.hot((id, 0), r) {
+                self.theme.accent
+            } else {
+                self.theme.hover
+            },
+        );
+        self.canvas.dot(x, y, 7., self.theme.panel);
+        if active {
+            self.canvas.dot(x, y, 4., self.theme.accent)
+        }
+        self.label(Rect::new(r.x + 28., r.y, r.w - 28., r.h), label);
+        clicked
+    }
+    pub fn switch(&mut self, id: u64, r: Rect, value: &mut bool) -> bool {
+        let clicked = self.hit((id, 0), r);
+        if clicked {
+            *value = !*value
+        }
+        self.fill(
+            r,
+            r.h / 2.,
+            if *value {
+                self.theme.accent
+            } else if self.hot((id, 0), r) {
+                self.theme.hover
+            } else {
+                self.theme.surface
+            },
+        );
+        self.canvas.dot(
+            r.x + if *value { r.w - r.h / 2. } else { r.h / 2. },
+            r.center().1,
+            r.h / 2. - 3.,
+            if *value {
+                self.theme.dark
+            } else {
+                self.theme.ink
+            },
+        );
+        clicked
+    }
+    pub fn progress(&mut self, r: Rect, value: f32) {
+        self.fill(r, r.h / 2., self.theme.surface);
+        if value > 0. {
+            self.fill(
+                Rect {
+                    w: r.w * value.min(1.),
+                    ..r
+                },
+                r.h / 2.,
+                self.theme.accent,
+            )
+        }
+    }
+    pub fn spinner(&mut self, r: Rect, seconds: f32) {
+        let (x, y) = r.center();
+        let size = r.w.min(r.h);
+        for i in 0..10 {
+            let a = (seconds + i as f32 * 0.1) * std::f32::consts::TAU;
+            self.canvas.dot(
+                x + a.cos() * size * 0.38,
+                y + a.sin() * size * 0.38,
+                size * 0.069,
+                Color {
+                    a: 0.1 + i as f32 * 0.1,
+                    ..self.theme.accent
+                },
+            );
+        }
+    }
+    pub fn slider(&mut self, id: u64, r: Rect, value: &mut f32) -> bool {
+        let old = *value;
+        self.hit((id, 0), r);
+        if self.state.drag == Some((id, 0)) {
+            *value = ((self.state.pointer.0 - r.x - 6.) / (r.w - 12.).max(1.)).clamp(0., 1.)
+        }
+        *value = (*value + self.step(id) as f32 * 0.01).clamp(0., 1.);
+        let y = r.center().1;
+        self.progress(Rect::new(r.x + 6., y - 2., r.w - 12., 4.), *value);
+        self.canvas.dot(
+            r.x + 6. + *value * (r.w - 12.),
+            y,
+            if self.hot((id, 0), r) { 7. } else { 6. },
+            self.theme.ink,
+        );
+        *value != old
+    }
+    pub fn number(
+        &mut self,
+        id: u64,
+        r: Rect,
+        value: &mut i32,
+        range: std::ops::RangeInclusive<i32>,
+    ) -> bool {
+        let old = *value;
+        let down = self.button_part((id, 0), Rect { w: r.h, ..r }, "−", false);
+        let up = self.button_part(
+            (id, 1),
+            Rect {
+                x: r.x + r.w - r.h,
+                w: r.h,
+                ..r
+            },
+            "+",
+            false,
+        );
+        *value = value
+            .saturating_add(self.step(id) + i32::from(up) - i32::from(down))
+            .clamp(*range.start(), *range.end());
+        self.text(
+            Rect {
+                x: r.x + r.h,
+                w: r.w - 2. * r.h,
+                ..r
+            },
+            &value.to_string(),
+            self.theme.ink,
+            15.,
+            Align::Center,
+        );
+        *value != old
+    }
+    pub fn tabs(&mut self, id: u64, r: Rect, items: &[&str], value: &mut usize) -> bool {
+        if items.is_empty() {
+            return false;
+        }
+        let old = *value;
+        if let Some((key, index)) = self.state.click
+            && key == id
+        {
+            *value = index
+        }
+        *value = value
+            .saturating_add_signed(self.step(id) as isize)
+            .min(items.len() - 1);
+        let w = (r.w + 4.) / items.len() as f32;
+        for (i, label) in items.iter().enumerate() {
+            self.button_part(
+                (id, i),
+                Rect {
+                    x: r.x + w * i as f32,
+                    w: w - 4.,
+                    ..r
+                },
+                label,
+                *value == i,
+            );
+        }
+        old != *value
+    }
+    pub fn dropdown(&mut self, id: u64, r: Rect, items: &[&str], value: &mut usize) -> bool {
+        if items.is_empty() {
+            return false;
+        }
+        let old = *value;
+        if self.hit((id, 0), r) {
+            self.state.popup = if self.state.popup == Some(id) {
+                None
+            } else {
+                Some(id)
+            };
+        }
+        if let Some((key, index)) = self.state.click
+            && key == id
+            && index > 0
+        {
+            *value = index - 1;
+            self.state.popup = None;
+            self.state.focus = Some((id, 0));
+        }
+        *value = value
+            .saturating_add_signed(self.step(id) as isize)
+            .min(items.len() - 1);
+        let open = self.state.popup == Some(id);
+        self.fill(
+            r,
+            9.,
+            if open || self.hot((id, 0), r) {
+                self.theme.hover
+            } else {
+                self.theme.surface
+            },
+        );
+        self.label(
+            Rect {
+                x: r.x + 12.,
+                w: r.w - 40.,
+                ..r
+            },
+            items[*value],
+        );
+        let (x, y) = (r.x + r.w - 18., r.center().1);
+        let mut p = Path::new();
+        p.move_to(x - 5., y - 2.);
+        p.line_to(x, y + 3.);
+        p.line_to(x + 5., y - 2.);
+        let mut ink = Paint::color(self.theme.ink);
+        ink.set_line_width(1.6);
+        self.canvas.vg.stroke_path(&p, &ink);
+        if open {
+            self.state.menu = Some(Menu {
+                id,
+                anchor: r,
+                items: items.iter().map(|s| s.to_string()).collect(),
+                current: *value,
+            });
+        }
+        old != *value
+    }
+    pub fn accordion(&mut self, id: u64, r: Rect, label: &str, open: &mut bool) -> bool {
+        let clicked = self.hit((id, 0), r);
+        if clicked {
+            *open = !*open
+        }
+        self.text(
+            r,
+            if *open { "−" } else { "+" },
+            self.theme.accent,
+            19.,
+            Align::Right,
+        );
+        self.label(Rect { w: r.w - 24., ..r }, label);
+        clicked
+    }
+    /// Position a drawer over the content. Earlier controls become inert until closed.
+    pub fn modal(&mut self, r: Rect) {
+        self.state.hits.clear();
+        self.state.menu = None;
+        self.state.popup = None;
+        self.fill(self.area, 0., Color::rgba(5, 5, 11, 185));
+        self.card(r);
+    }
+    pub fn toast(&mut self, r: Rect, message: &str) {
+        self.fill(r, 10., self.theme.accent);
+        self.text(r, message, self.theme.dark, 14., Align::Center);
+    }
+    fn overlays(&mut self) {
+        if let Some(menu) = self.state.menu.take() {
+            let h = menu.items.len() as f32 * 34. + 8.;
+            let a = menu.anchor;
+            let y = if a.y + a.h + h + 4. > self.area.y + self.area.h {
+                a.y - h - 4.
+            } else {
+                a.y + a.h + 4.
+            };
+            let rect = Rect::new(a.x, y, a.w, h);
+            self.fill(rect, 10., Color::hex("48465e"));
+            self.fill(rect.inset(1.), 9., self.theme.panel);
+            for (i, label) in menu.items.iter().enumerate() {
+                let r = Rect::new(a.x + 4., y + 4. + i as f32 * 34., a.w - 8., 34.);
+                let id = (menu.id, i + 1);
+                self.hit(id, r);
+                if self.hot(id, r) {
+                    self.fill(r, 6., self.theme.hover)
+                }
+                self.text(
+                    Rect {
+                        x: r.x + 10.,
+                        w: r.w - 20.,
+                        ..r
+                    },
+                    label,
+                    if i == menu.current {
+                        self.theme.accent
+                    } else {
+                        self.theme.ink
+                    },
+                    14.,
+                    Align::Left,
+                );
+            }
+        } else {
+            self.state.popup = None;
+            if let Some(tip) = self.state.tooltip.take() {
+                let (x, y) = self.state.pointer;
+                let w = (tip.len() as f32 * 7. + 22.).min(self.area.w);
+                let b = Rect::new(
+                    (x - w * 0.5).clamp(self.area.x, self.area.x + self.area.w - w),
+                    if y < self.area.y + 46. {
+                        y + 24.
+                    } else {
+                        y - 40.
+                    },
+                    w,
+                    30.,
+                );
+                self.fill(b, 6., self.theme.ink);
+                self.text(b, &tip, self.theme.dark, 12., Align::Center);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn routing_respects_topmost_hit_release_bounds_and_keyboard_order() {
+        let mut w = Widgets::default();
+        for id in [1, 2] {
+            w.hits.push(Hit {
+                key: (id, 0),
+                bounds: Rect::new(0., 0., 40., 40.),
+            })
+        }
+        assert!(w.pointer(10., 10., Pointer::Down));
+        assert_eq!(w.focused(), Some(2));
+        w.pointer(60., 10., Pointer::Up);
+        assert_eq!(w.click, None);
+        w.pointer(10., 10., Pointer::Down);
+        w.pointer(12., 12., Pointer::Up);
+        assert_eq!(w.click, Some((2, 0)));
+        w.next_focus();
+        assert_eq!(w.focused(), Some(1));
+        w.shift = true;
+        w.next_focus();
+        assert_eq!(w.focused(), Some(2));
+    }
+}
