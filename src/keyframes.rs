@@ -1,5 +1,5 @@
 //! A named animation has one timeline. Each property uses its own surrounding stops.
-use crate::motion::{Mix, Patch, Timing, Visual, scalar};
+use crate::motion::{Curve, Mix, Patch, Timing, Visual, list, scalar, time};
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -82,7 +82,7 @@ impl Keyframes {
                 break;
             }
         }
-        if progress == left.0 {
+        if left.0 == 1. {
             return left.1;
         }
         let t = (progress - left.0) / (right.0 - left.0);
@@ -90,76 +90,234 @@ impl Keyframes {
     }
 }
 
+use std::{borrow::Borrow, collections::HashMap, hash::Hash};
+
+#[derive(Default)]
+pub(crate) struct Animations(Vec<Animation>);
+
+impl Animations {
+    pub fn parse<K: Borrow<str> + Hash + Eq>(
+        s: &str,
+        frames: &HashMap<K, Keyframes>,
+    ) -> Result<Self, String> {
+        if s == "none" {
+            return Ok(Self::default());
+        }
+        let mut animations = Vec::new();
+        for fields in list(s)? {
+            let index = fields
+                .iter()
+                .position(|name| frames.contains_key(*name))
+                .ok_or_else(|| format!("unknown animation in {s}"))?;
+            let mut options = fields;
+            let name = options.remove(index);
+            animations.push(Animation::fields(&options, frames[name].clone())?);
+        }
+        Ok(Self(animations))
+    }
+
+    /// CSS longhand lists repeat across the named animations.
+    pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let fields = list(value)?;
+        if fields.iter().any(|item| item.len() != 1) {
+            return Err(format!("invalid {key}: {value}"));
+        }
+        for (i, animation) in self.0.iter_mut().enumerate() {
+            animation.set(key, fields[i % fields.len()][0])?;
+        }
+        Ok(())
+    }
+
+    pub fn apply(&self, now: f64, v: &mut Visual, running: &mut bool) {
+        self.apply_scrolled(now, 0., v, running)
+    }
+
+    pub fn apply_scrolled(&self, now: f64, progress: f32, v: &mut Visual, running: &mut bool) {
+        for a in &self.0 {
+            if a.scroll {
+                let loops = f64::from(a.iterations.unwrap_or(1));
+                let elapsed = f64::from(progress.clamp(0., 1.)) * loops * a.timing.seconds;
+                a.apply(elapsed, v, &mut false);
+            } else {
+                a.apply(now, v, running)
+            }
+        }
+    }
+}
+
 pub(crate) struct Animation {
     timing: Timing,
     iterations: Option<u32>,
     alternate: bool,
+    reverse: bool,
     forwards: bool,
+    backwards: bool,
+    paused: bool,
+    scroll: bool,
     frames: Keyframes,
 }
 impl Animation {
     pub fn parse(s: &str, frames: Keyframes) -> Result<Self, String> {
-        let mut fields = s.split_whitespace().skip(1);
-        let duration = fields.next().ok_or("missing animation duration")?;
-        let (mut easing, mut iterations, mut alternate, mut forwards) =
-            (None, Some(1), false, false);
-        for option in fields {
-            match option {
-                "infinite" => iterations = None,
-                "alternate" => alternate = true,
-                "forwards" => forwards = true,
-                n if n.bytes().all(|b| b.is_ascii_digit()) => {
-                    iterations = Some(
-                        n.parse::<u32>()
-                            .ok()
-                            .filter(|i| *i != 0)
-                            .ok_or("invalid iteration count")?,
-                    )
-                }
-                name if easing.is_none() => easing = Some(name),
-                _ => return Err(format!("unexpected animation option {option}")),
-            }
+        let fields = list(s)?;
+        if fields.len() != 1 {
+            return Err("expected one animation".into());
         }
-        let timing = Timing::parse(duration, easing)?;
-        if timing.seconds == 0. {
-            return Err("animation needs a positive duration".into());
-        }
-        Ok(Self {
-            timing,
-            iterations,
-            alternate,
-            forwards,
-            frames,
-        })
+        Self::fields(&fields[0][1..], frames)
     }
-
+    fn fields(fields: &[&str], frames: Keyframes) -> Result<Self, String> {
+        let mut a = Self {
+            timing: Timing::parse("0s", None)?,
+            iterations: Some(1),
+            alternate: false,
+            reverse: false,
+            forwards: false,
+            backwards: false,
+            paused: false,
+            scroll: false,
+            frames,
+        };
+        let mut duration = false;
+        let mut delay = false;
+        let mut easing = false;
+        for &field in fields {
+            let key = match field {
+                "paused" | "running" => "animation-play-state",
+                "forwards" | "backwards" | "both" | "none" => "animation-fill-mode",
+                "normal" | "reverse" | "alternate" | "alternate-reverse" => "animation-direction",
+                n if n == "infinite" || n.bytes().all(|b| b.is_ascii_digit()) => {
+                    "animation-iteration-count"
+                }
+                t if time(t).is_ok() && !duration => {
+                    duration = true;
+                    "animation-duration"
+                }
+                t if time(t).is_ok() && !delay => {
+                    delay = true;
+                    "animation-delay"
+                }
+                _ if !easing => {
+                    easing = true;
+                    "animation-timing-function"
+                }
+                _ => return Err(format!("unexpected animation option {field}")),
+            };
+            a.set(key, field)?;
+        }
+        if !duration {
+            return Err("expected animation duration".into());
+        }
+        Ok(a)
+    }
+    fn set(&mut self, key: &str, field: &str) -> Result<(), String> {
+        match (key, field) {
+            ("animation-delay", _) => self.timing.delay = time(field)?,
+            ("animation-duration", _) => {
+                self.timing.seconds = time(field)?;
+                if self.timing.seconds <= 0. {
+                    return Err("animation needs a positive duration".into());
+                }
+            }
+            ("animation-play-state", "running" | "paused") => self.paused = field == "paused",
+            ("animation-direction", "normal" | "reverse" | "alternate" | "alternate-reverse") => {
+                self.alternate = field.starts_with("alternate");
+                self.reverse = field.ends_with("reverse")
+            }
+            ("animation-fill-mode", "none" | "forwards" | "backwards" | "both") => {
+                self.forwards = matches!(field, "both" | "forwards");
+                self.backwards = matches!(field, "both" | "backwards")
+            }
+            ("animation-iteration-count", "infinite") => self.iterations = None,
+            ("animation-iteration-count", _) => {
+                self.iterations = Some(
+                    field
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|i| *i != 0)
+                        .ok_or("invalid iteration count")?,
+                )
+            }
+            ("animation-timing-function", _) => self.timing.curve = Curve::parse(field)?,
+            ("animation-timeline", "auto" | "scroll()") => self.scroll = field == "scroll()",
+            _ => return Err(format!("invalid {key}: {field}")),
+        }
+        Ok(())
+    }
     pub fn apply(&self, now: f64, v: &mut Visual, running: &mut bool) {
-        // Use integer clock ticks so e.g. 600ms lands exactly on the third
-        // boundary of a 200ms animation, including after a restart.
-        let ns = (now * 1e9).round() as u128;
+        let elapsed = if self.paused { 0. } else { now };
+        let elapsed = elapsed - self.timing.delay;
+        let ns = (elapsed * 1e9).round() as u128;
         let period = (self.timing.seconds * 1e9).round() as u128;
         let cycles = ns / period;
         let (iteration, mut progress) = match self.iterations {
+            _ if elapsed < 0. => {
+                *running |= !self.paused;
+                if !self.backwards {
+                    return;
+                }
+                (0, 0.)
+            }
             Some(count) if cycles >= u128::from(count) => {
-                if !self.forwards {
+                if !self.forwards && !self.scroll {
                     return;
                 }
                 (count - 1, 1.)
             }
             _ => {
-                *running = true;
+                *running |= !self.paused;
                 ((cycles % 2) as u32, (ns % period) as f32 / period as f32)
             }
         };
-        if self.alternate && iteration % 2 == 1 {
-            progress = 1. - progress;
+        if self.reverse ^ (self.alternate && iteration % 2 == 1) {
+            progress = 1. - progress
         }
         v.opacity = self
             .frames
-            .sample(progress, v.opacity, self.timing, |p| p.opacity);
+            .sample(progress, v.opacity, self.timing, |p| p.opacity)
+            .clamp(0., 1.);
         v.transform = self
             .frames
             .sample(progress, v.transform, self.timing, |p| p.transform);
         v.bg = self.frames.sample(progress, v.bg, self.timing, |p| p.bg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn combine_animations_and_pause_one() {
+        let frames = HashMap::from([
+            (
+                "fade",
+                Keyframes::parse("from{opacity:0}to{opacity:1}").unwrap(),
+            ),
+            (
+                "slide",
+                Keyframes::parse("from{transform:translateX(0)}to{transform:translateX(80px)}")
+                    .unwrap(),
+            ),
+        ]);
+        let mut a = Animations::parse(
+            "fade 1s linear -250ms paused, 2s steps(4,end) slide 500ms reverse both",
+            &frames,
+        )
+        .unwrap();
+        let mut v = Visual::default();
+        let mut running = false;
+        a.apply(0., &mut v, &mut running);
+        assert_eq!(v.opacity, 0.25);
+        assert_eq!(v.transform.x, 80.);
+        assert!(running);
+        a.apply(1.6, &mut v, &mut true);
+        assert_eq!(v.transform.x, 20.);
+        running = false;
+        a.apply(3., &mut v, &mut running);
+        assert_eq!(v.transform.x, 0.);
+        assert!(!running);
+        a.set("animation-timeline", "auto,scroll()").unwrap();
+        a.set("animation-delay", "-250ms,0s").unwrap();
+        a.apply_scrolled(3., 0.25, &mut v, &mut running);
+        assert_eq!(v.transform.x, 60.);
+        assert!(!running);
     }
 }
