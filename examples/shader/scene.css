@@ -1,0 +1,11 @@
+Scene {
+    background-image: url("sky");
+    background-size: cover;
+    padding: 42px 52px;
+}
+Text { color: #c8d8ee; font-size: 14px; height: 26px; width: 320px; }
+#edition { font-weight: 620; font-size: 11px; letter-spacing: 2px; }
+#title { color: #fffff7; font-family: serif; font-size: 86px; height: 112px; }
+#space { flex-grow: 1; }
+Row { flex-direction: row; justify-content: space-between; }
+#transport { text-align: right; }

@@ -1,0 +1,9 @@
+<Scene>
+    <Text id="edition">CANTO CANVAS   /   SHADER STUDY  01</Text>
+    <Text id="title">Aurora</Text>
+    <Box id="space"/>
+    <Row>
+        <Text>Move the pointer to bend the light</Text>
+        <Text id="transport">Space to pause</Text>
+    </Row>
+</Scene>
