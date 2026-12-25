@@ -2,6 +2,7 @@ use crate::{
     paint::{Canvas, Color, Paint, Rect},
     style::{Sheet, Style},
 };
+use femtovg::{LayerEffects, Transform2D};
 use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree, length};
 
 #[derive(PartialEq, Debug)]
@@ -23,8 +24,16 @@ pub struct Element {
     pub checked: bool,
     pub value: f32,
     parent: Option<usize>,
+    end: usize,
+    world: Transform2D,
     node: NodeId,
     style: Style,
+}
+impl Element {
+    fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let [a, b, c, d, _, _] = self.world.0;
+        ((a * d - b * c).abs() >= 1e-6).then(|| self.world.inverse().transform_point(x, y))
+    }
 }
 pub struct Ui {
     tree: TaffyTree<()>,
@@ -71,6 +80,8 @@ impl Ui {
             checked: false,
             value: 0.,
             parent,
+            end: index + 1,
+            world: Transform2D::identity(),
             node,
             style,
         });
@@ -78,6 +89,7 @@ impl Ui {
             let child = self.build(child, Some(index), sheet)?;
             self.tree.add_child(node, child).unwrap();
         }
+        self.elements[index].end = self.elements.len();
         Ok(node)
     }
     pub fn layout(&mut self, w: f32, h: f32) {
@@ -116,6 +128,17 @@ impl Ui {
             );
         }
         self.size = Some((w, h));
+        self.update_transforms();
+    }
+    fn update_transforms(&mut self) {
+        for i in 0..self.elements.len() {
+            let el = &self.elements[i];
+            let mut m = el.style.transform.matrix(el.bounds);
+            if let Some(parent) = el.parent {
+                m *= self.elements[parent].world;
+            }
+            self.elements[i].world = m;
+        }
     }
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Element> {
         self.elements.iter_mut().find(|el| el.id == id)
@@ -129,12 +152,14 @@ impl Ui {
     }
     pub fn pointer(&mut self, x: f32, y: f32, phase: Pointer) -> Option<Action> {
         self.hover = self.elements.iter().rposition(|el| {
+            if !matches!(el.tag.as_str(), "Button" | "Slider") {
+                return false;
+            }
+            let Some((x, y)) = el.local(x, y) else {
+                return false;
+            };
             let r = el.bounds;
-            matches!(el.tag.as_str(), "Button" | "Slider")
-                && x >= r.x
-                && x < r.x + r.w
-                && y >= r.y
-                && y < r.y + r.h
+            x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
         });
         if phase == Pointer::Down {
             self.pressed = self.hover;
@@ -145,6 +170,7 @@ impl Ui {
         }
         let el = &mut self.elements[index];
         if el.tag == "Slider" {
+            let (x, _) = el.local(x, y)?;
             el.value = ((x - el.bounds.x - 7.) / (el.bounds.w - 14.).max(1.)).clamp(0., 1.);
             return Some(Action::Slide(el.id.clone(), el.value));
         }
@@ -154,52 +180,79 @@ impl Ui {
         &self.elements
     }
     pub fn draw(&self, c: &mut Canvas, mut custom: impl FnMut(&mut Canvas, &Element)) {
-        for (index, el) in self.elements.iter().enumerate() {
-            let s = &el.style;
-            let r = el.bounds;
-            let hover = Some(index) == self.hover;
-            let bg = if el.checked {
-                s.checked
-            } else if hover {
-                s.hover
-            } else {
-                None
-            };
-            if let Some(bg) = bg.or(s.bg) {
-                c.rect(r, s.radius, &Paint::color(bg));
-            }
-            if let Some(border) = s.border {
-                let mut path = crate::paint::Path::new();
-                let b = r.inset(0.5);
-                path.rounded_rect(b.x, b.y, b.w, b.h, s.radius);
-                c.vg.stroke_path(&path, &Paint::color(border));
-            }
-            if !el.text.is_empty() {
-                c.text(
-                    r,
-                    &el.text,
-                    c.font(s.color, s.size, s.weight, s.serif),
-                    s.align,
-                );
-            }
-            if el.tag == "Slider" {
-                let (x, y) = (r.x + 7., r.center().1);
-                let width = (r.w - 14.).max(0.);
-                let fill = width * el.value.clamp(0., 1.);
-                c.rect(
-                    Rect::new(x, y - 2., width, 4.),
-                    2.,
-                    &Paint::color(Color::hex("353541")),
-                );
-                if fill > 0. {
-                    c.rect(Rect::new(x, y - 2., fill, 4.), 2., &Paint::color(s.color));
-                }
-                c.dot(x + fill, y, if hover { 7. } else { 5.5 }, Color::white());
-            }
-            if el.tag == "Canvas" {
-                custom(c, el);
-            }
+        self.draw_node(0, c, &mut custom);
+    }
+    fn draw_node(
+        &self,
+        index: usize,
+        c: &mut Canvas,
+        custom: &mut impl FnMut(&mut Canvas, &Element),
+    ) {
+        let el = &self.elements[index];
+        let s = &el.style;
+        let r = el.bounds;
+        if s.opacity <= 0. || s.transform.scale == 0. {
+            return;
         }
+        c.vg.save();
+        c.vg.set_transform(&s.transform.matrix(r));
+        if s.opacity < 1. {
+            let _ =
+                c.vg.begin_layer(&LayerEffects::new().with_opacity(s.opacity));
+        }
+        let hover = Some(index) == self.hover;
+        let bg = if el.checked {
+            s.checked
+        } else if hover {
+            s.hover
+        } else {
+            None
+        };
+        if let Some(bg) = bg.or(s.bg) {
+            c.rect(r, s.radius, &Paint::color(bg));
+        }
+        if let Some(border) = s.border {
+            let mut path = crate::paint::Path::new();
+            let b = r.inset(0.5);
+            path.rounded_rect(b.x, b.y, b.w, b.h, s.radius);
+            c.vg.stroke_path(&path, &Paint::color(border));
+        }
+        if !el.text.is_empty() {
+            c.text(
+                r,
+                &el.text,
+                c.font(s.color, s.size, s.weight, s.serif),
+                s.align,
+            );
+        }
+        if el.tag == "Slider" {
+            let (x, y) = (r.x + 7., r.center().1);
+            let width = (r.w - 14.).max(0.);
+            let fill = width * el.value.clamp(0., 1.);
+            c.rect(
+                Rect::new(x, y - 2., width, 4.),
+                2.,
+                &Paint::color(Color::hex("353541")),
+            );
+            if fill > 0. {
+                c.rect(Rect::new(x, y - 2., fill, 4.), 2., &Paint::color(s.color));
+            }
+            c.dot(x + fill, y, if hover { 7. } else { 5.5 }, Color::white());
+        }
+        if el.tag == "Canvas" {
+            c.vg.save();
+            custom(c, el);
+            c.vg.restore();
+        }
+        let mut child = index + 1;
+        while child < el.end {
+            self.draw_node(child, c, custom);
+            child = self.elements[child].end;
+        }
+        if s.opacity < 1. {
+            c.vg.end_layer();
+        }
+        c.vg.restore();
     }
 }
 
@@ -239,6 +292,22 @@ mod tests {
             ui.pointer(10., 35., Pointer::Up),
             Some(Action::Click("b".into()))
         );
+    }
+    #[test]
+    fn transforms_affect_nested_pointer_coordinates_without_reflow() {
+        let mut ui=Ui::parse("<Box><Slider id='s'/></Box>",
+            "Box{transform:translate(100px,20px)} Slider{height:20px; transform:rotate(90deg) scale(2)}").unwrap();
+        ui.layout(100., 100.);
+        assert_eq!(ui.elements[1].bounds.x, 0.);
+        assert_eq!(ui.pointer(50., 10., Pointer::Down), None);
+        let Some(Action::Slide(_, v)) = ui.pointer(150., 73., Pointer::Down) else {
+            panic!()
+        };
+        assert!((v - 0.75).abs() < 0.001);
+        let mut hidden = Ui::parse("<Button id='b'/>", "Button{transform:scale(0)}").unwrap();
+        hidden.layout(100., 100.);
+        hidden.pointer(50., 50., Pointer::Move);
+        assert!(!hidden.hovering());
     }
     #[test]
     fn reject_invalid_documents() {

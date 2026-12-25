@@ -1,9 +1,12 @@
+use crate::motion::{Transform, scalar};
 use crate::paint::{Align, Color};
 use taffy::prelude::*;
 
 pub(crate) struct Style {
     pub layout: taffy::Style,
     pub bg: Option<Color>,
+    pub opacity: f32,
+    pub transform: Transform,
     pub hover: Option<Color>,
     pub checked: Option<Color>,
     pub border: Option<Color>,
@@ -23,6 +26,8 @@ impl Default for Style {
                 ..Default::default()
             },
             bg: None,
+            opacity: 1.,
+            transform: Transform::default(),
             hover: None,
             checked: None,
             border: None,
@@ -165,6 +170,8 @@ impl Style {
                     right: length(x),
                 };
             }
+            ("opacity", _) => self.opacity = scalar(v)?.clamp(0., 1.),
+            ("transform", _) => self.transform = Transform::parse(v)?,
             ("background", _) => self.bg = Some(color(v)?),
             ("border-color", _) => self.border = Some(color(v)?),
             ("border-radius", _) => self.radius = number(v)?,
