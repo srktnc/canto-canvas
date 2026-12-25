@@ -16,6 +16,7 @@ APPS = {
     "examples/gallery": "Canto Gallery",
     "examples/motion": "Canto Kinetic Bloom",
     "examples/desktop": "Canto Desktop",
+    "examples/floating": "Canto Float",
 }
 
 

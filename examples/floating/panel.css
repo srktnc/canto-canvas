@@ -1,0 +1,17 @@
+Window { padding: 15px 19px; }
+Row { flex-direction: row; align-items: center; }
+.header { height: 38px; gap: 8px; }
+#mark { width: 34px; height: 30px; }
+Text { height: 26px; font-weight: 580; text-shadow: 0 1px 3px #000000cc; }
+#title { flex-grow: 1; font-family: serif; font-size: 23px; height: 36px; }
+Button { border-radius: 14px; height: 28px; width: 28px; cursor: pointer; }
+Button:hover { background: #ffffff38; }
+#pin { width: 64px; text-align: center; font-size: 12px; font-weight: 650; background: #242334cf; }
+#pin:checked { background: #614c9ee6; }
+#close { background: #1716258a; }
+#close:hover { background: #c54959; }
+#cross { flex-grow: 1; }
+.legend { margin-top: 17px; height: 25px; justify-content: space-between; }
+.legend Text { width: 100px; }
+#value { text-align: right; }
+Slider { height: 28px; accent-color: #c0a5ff; cursor: ew-resize; }

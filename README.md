@@ -16,6 +16,7 @@ A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU 
 | Explore controls and text editing | [Widget Gallery](docs/widgets.md) · `cargo run --release --example gallery` |
 | Scroll 100,000 records | [Color Atlas](docs/widgets.md#color-atlas) · `cargo run --release --example list` |
 | Animate curves, springs and particles | [Kinetic Bloom](docs/styles.md) · `cargo run --release --example motion` |
+| Keep a translucent panel above other applications | [Canto Float](examples/floating/main.rs) · `cargo run --release --example floating` |
 | Try native menus and windows | [Desktop services](docs/release.md#native-services) · `cargo run --features desktop --example desktop` |
 
 ![Canto Studio postcard editor](docs/studio.png)
@@ -77,6 +78,12 @@ The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The
 | `cargo run -- --snapshot target/entrance.png wave 200` | Deterministic GPU still at 200 ms. Use wave, orbit or bloom. Append inspect or light for those modes |
 
 ![Aurora on a projected GPU surface](docs/aurora-plane.png)
+
+## Floating windows
+
+Run `cargo run --release --example floating` for a standalone, borderless palette. Drag the header, adjust transparency with the slider or arrow keys, toggle always-on-top with **Sabit / Sabitle**, and press Escape to close. Only the background fades. At 100% transparency the controls stay visible and the panel still receives input.
+
+Use `Window::default_attributes().with_transparent(true)` with `Canvas::transparent_frame` and an alpha-bearing background color. The operating system composites your application over real windows. A compositor and surface with transparency support are required. Verified on macOS with Metal.
 
 ## Rendering and partial updates
 

@@ -1,0 +1,13 @@
+<Window>
+    <Row class="header">
+        <Canvas id="mark"/>
+        <Text id="title">Canto Float</Text>
+        <Button id="pin">Sabit</Button>
+        <Button id="close"><Canvas id="cross"/></Button>
+    </Row>
+    <Row class="legend">
+        <Text>Şeffaflık</Text>
+        <Text id="value">55%</Text>
+    </Row>
+    <Slider id="transparency"/>
+</Window>
