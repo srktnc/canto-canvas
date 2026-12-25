@@ -217,7 +217,35 @@ impl Sheet {
                     .map(|(k, v)| (k.clone(), v.clone())),
             );
         }
-        let props = self.applicable(rules, ctx);
+        let mut props = self.applicable(rules, ctx);
+        // CSS all preserves custom properties and the writing direction.
+        if let Some(i) = props
+            .iter()
+            .rposition(|(state, d)| *state == State::Base && d.name == "all")
+        {
+            let value = serialize(&props[i].1.value);
+            match value.trim() {
+                "initial" => {
+                    let direction = s.layout.direction;
+                    let vars = std::mem::take(&mut s.vars);
+                    s = Style::default();
+                    s.vars = vars;
+                    s.layout.direction = direction;
+                }
+                "unset" | "revert" => (),
+                _ => return Err("all supports initial, unset or revert".into()),
+            }
+            s.computed.insert("all".into(), value);
+            let mut index = 0;
+            props.retain(|(state, d)| {
+                let keep = *state != State::Base
+                    || d.name.starts_with("--")
+                    || d.name == "direction"
+                    || index > i;
+                index += 1;
+                keep
+            });
+        }
         for (state, d) in &props {
             if d.name.starts_with("--") {
                 if *state != State::Base {
@@ -332,6 +360,9 @@ impl Sheet {
                 State::Checked => s.checked.set(k, v)?,
                 State::Focus => s.focus.set(k, v)?,
                 State::Base => {
+                    if k == "offset" {
+                        s.computed.retain(|key, _| !key.starts_with("offset-"));
+                    }
                     if k == "animation-range" {
                         s.computed.remove("animation-range-start");
                         s.computed.remove("animation-range-end");
@@ -362,6 +393,30 @@ impl Sheet {
                 || matches!(k.as_str(), "translate" | "rotate" | "scale")
         }) {
             s.finish_motion(&frames)?;
+        }
+        if let Some(v) = s.computed.get("offset-position") {
+            s.path.set_position(v)?;
+        }
+        if let Some(v) = s.computed.get("contain") {
+            let values = v.split_whitespace().collect::<Vec<_>>();
+            match values.as_slice() {
+                ["none"] => (),
+                ["paint"] | ["layout"] | ["layout", "paint"] | ["paint", "layout"] => {
+                    if values.contains(&"paint") {
+                        if s.layout.overflow.x == taffy::Overflow::Visible {
+                            s.layout.overflow.x = taffy::Overflow::Clip;
+                        }
+                        if s.layout.overflow.y == taffy::Overflow::Visible {
+                            s.layout.overflow.y = taffy::Overflow::Clip;
+                        }
+                    }
+                    if s.layout.position == taffy::Position::Static {
+                        s.layout.position = taffy::Position::Relative;
+                    }
+                    s.decoration.set("isolation", "isolate")?;
+                }
+                _ => return Err(format!("invalid containment {v}")),
+            }
         }
         if let Some(v) = s.computed.get("offset-rotate") {
             s.path.set_rotate(v)?;
@@ -405,6 +460,7 @@ impl Style {
                 "animation",
                 "animation-name",
                 "offset-path",
+                "offset",
                 "transition",
                 "transition-duration",
             ]
@@ -505,7 +561,10 @@ impl Style {
             }
             ("z-index", "auto") => self.z = 0,
             ("z-index", _) => self.z = v.parse().map_err(|_| "invalid z-index")?,
-            ("offset-rotate", _) => (),
+            ("offset-position" | "offset-rotate" | "contain", _) => (),
+            ("offset", _) => {
+                (self.path, self.base.distance) = crate::motion::MotionPath::offset(v)?
+            }
             ("offset-path", _) => self.path = crate::motion::MotionPath::parse(v)?,
             ("transform-origin", _) => self.base.origin = crate::motion::Origin::parse(v)?,
             ("layout-transition", _) => {

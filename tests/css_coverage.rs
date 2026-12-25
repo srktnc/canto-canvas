@@ -164,6 +164,10 @@ const STANDARD: &[(&str, &str)] = &[
     ",
     ),
     (
+       "resets and containment",
+       "all: initial; contain: layout paint; offset: path('M0 0 L40 10') 20% auto; offset-position: 10px 4px;",
+    ),
+    (
         "typography",
         r#"
         font: bold 16px/1.2 Inter;
@@ -302,7 +306,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (295, 42, 1)
+        (299, 42, 1)
     );
 }
 
@@ -346,4 +350,24 @@ fn hit_order_and_hidden_nodes() {
     assert_eq!(ui.cursor_at(10., 15.), winit::window::CursorIcon::Crosshair);
     assert_eq!(ui.inspect_at(10., 45.), Some(0));
     assert_eq!(ui.inspect_at(10., 75.), Some(0));
+}
+
+#[test]
+fn initial_resets_width_and_paint_contains_hit_testing() {
+    let mut ui = Ui::parse(
+        "<Root><Pane><Button id='outside'/></Pane></Root>",
+        "
+        Root{--w:50px;direction:rtl}
+        Pane{width:200px;all:initial;width:var(--w);height:36px;contain:paint}
+        Button{position:absolute;right:60px;top:5px;width:20px;height:20px}
+    ",
+    )
+    .unwrap();
+    ui.try_layout(300., 120.).unwrap();
+    let r = ui.elements()[1].bounds;
+    assert_eq!(r.w, 50.);
+    assert_eq!(r.x, 250.);
+    let b = ui.get("outside").unwrap().bounds;
+    assert!(b.x < r.x);
+    assert_eq!(ui.inspect_at(b.center().0, b.center().1), Some(0));
 }

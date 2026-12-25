@@ -20,7 +20,10 @@ pub(crate) fn list(s: &str) -> Result<Vec<Vec<&str>>, String> {
                 })
                 .map_err(|_| "invalid function")?;
             }
-            Token::Ident(_) | Token::Number { .. } | Token::Dimension { .. } => {}
+            Token::Ident(_)
+            | Token::Number { .. }
+            | Token::Dimension { .. }
+            | Token::Percentage { .. } => {}
             _ => return Err(format!("invalid component in {s}")),
         }
         items.last_mut().unwrap().push(p.slice_from(start));

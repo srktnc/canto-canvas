@@ -12,7 +12,7 @@ enum Width {
 enum Repeat {
     #[default]
     Stretch,
-    Repeat,
+    Tile,
     Round,
     Space,
 }
@@ -20,7 +20,7 @@ impl Repeat {
     fn parse(v: &str) -> Result<Self, String> {
         match v {
             "stretch" => Ok(Self::Stretch),
-            "repeat" => Ok(Self::Repeat),
+            "repeat" => Ok(Self::Tile),
             "round" => Ok(Self::Round),
             "space" => Ok(Self::Space),
             _ => Err(format!("invalid edge repeat {v}")),
@@ -33,7 +33,7 @@ impl Repeat {
         let ratio = span / unit;
         match self {
             Self::Stretch => (span, 0., 1),
-            Self::Repeat => (unit, 0., ratio.ceil() as usize),
+            Self::Tile => (unit, 0., ratio.ceil() as usize),
             Self::Round => {
                 let n = ratio.round().max(1.);
                 (span / n, 0., n as usize)

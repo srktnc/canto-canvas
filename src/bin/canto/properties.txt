@@ -2,6 +2,7 @@ accent-color
 align-content
 align-items
 align-self
+all
 animation
 animation-delay
 animation-direction
@@ -105,6 +106,7 @@ clip-rule
 color
 color-scheme
 column-gap
+contain
 content
 corner
 corner-block-end
@@ -232,8 +234,10 @@ min-width
 mix-blend-mode
 object-fit
 object-position
+offset
 offset-distance
 offset-path
+offset-position
 offset-rotate
 opacity
 order

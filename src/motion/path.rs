@@ -34,6 +34,7 @@ pub(crate) struct MotionPath {
     curve: Option<Box<MeasuredCurve>>,
     fixed: bool,
     angle: f32,
+    origin: [f32; 2],
 }
 impl MotionPath {
     pub fn parse(s: &str) -> Result<Self, String> {
@@ -61,6 +62,43 @@ impl MotionPath {
             ..Default::default()
         })
     }
+    pub fn offset(v: &str) -> Result<(Self, Distance), String> {
+        if v == "none" {
+            return Ok((Self::default(), Distance::default()));
+        }
+        let fields = super::list(v)?;
+        let [group] = fields.as_slice() else {
+            return Err("one offset path required".into());
+        };
+        let [curve, rest @ ..] = group.as_slice() else {
+            return Err("missing offset path".into());
+        };
+        let mut path = Self::parse(curve)?;
+        let (d, rotate) = match rest {
+            [value, rest @ ..]
+                if value.ends_with("px") || value.ends_with('%') || *value == "0" =>
+            {
+                (distance(value)?, rest)
+            }
+            _ => (Distance::default(), rest),
+        };
+        if !rotate.is_empty() {
+            path.set_rotate(&rotate.join(" "))?
+        }
+        Ok((path, d))
+    }
+    pub fn set_position(&mut self, v: &str) -> Result<(), String> {
+        if matches!(v, "auto" | "normal") {
+            self.origin = [0.; 2];
+            return Ok(());
+        }
+        let fields = v.split_whitespace().collect::<Vec<_>>();
+        let [x, y] = fields.as_slice() else {
+            return Err("offset-position needs two pixel lengths".into());
+        };
+        self.origin = [dimension(x, "px")?, dimension(y, "px")?];
+        Ok(())
+    }
     pub fn set_rotate(&mut self, v: &str) -> Result<(), String> {
         let fields = v.split_whitespace().collect::<Vec<_>>();
         let (fixed, bias, angle) = match fields.as_slice() {
@@ -84,8 +122,8 @@ impl MotionPath {
             s = s.clamp(0., path.length())
         }
         let frame = path.frame(s);
-        v.transform.x += frame.point.x as f32;
-        v.transform.y += frame.point.y as f32;
+        v.transform.x += self.origin[0] + frame.point.x as f32;
+        v.transform.y += self.origin[1] + frame.point.y as f32;
         v.transform.angle += self.angle;
         if !self.fixed {
             v.transform.angle += frame.tangent.y.atan2(frame.tangent.x) as f32;
@@ -96,6 +134,19 @@ impl MotionPath {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shorthand_and_local_start_offset() {
+        let (mut p, d) = MotionPath::offset(r#"path("M0 0 L0 100") 30% reverse 15deg"#).unwrap();
+        p.set_position("12px -5px").unwrap();
+        let mut v = Visual {
+            distance: d,
+            ..Default::default()
+        };
+        p.apply(&mut v);
+        assert_eq!(v.transform.x, 12.);
+        assert!((v.transform.y - 25.).abs() < 0.001);
+        assert!((v.transform.angle.to_degrees() - 285.).abs() < 0.001);
+    }
     #[test]
     fn arc_length_interpolation() {
         let p = MotionPath::parse(r#"path("M0 0 L40 0 L40 60")"#).unwrap();
