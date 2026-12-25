@@ -1,3 +1,5 @@
+mod cache;
+pub use cache::{Damage, SurfaceCache, layout_previews};
 #[cfg(feature = "desktop")]
 mod access;
 mod compiled;
@@ -473,6 +475,7 @@ impl Ui {
                     .map(|&j| (&self.elements[j].style, self.elements[j].bounds)),
             );
             if next != old {
+                self.revision = revision();
                 if el.style.smooth {
                     self.scrolling = Some(ScrollTween {
                         index: i,
@@ -592,6 +595,7 @@ impl Ui {
         });
         if phase == Pointer::Down {
             self.selection = None;
+            self.revision = revision();
             self.selecting = false;
             if self.hover.is_none()
                 && let Some(i) = self.hit(0, x, y, |el| {
@@ -605,6 +609,7 @@ impl Ui {
         } else if self.selecting
             && let Some((i, start, _)) = self.selection
         {
+            self.revision = revision();
             self.selection = Some((i, start, self.text_index(i, x, y)));
             if phase == Pointer::Up {
                 self.selecting = false
@@ -654,6 +659,7 @@ impl Ui {
                 (t.from.0 + (t.to.0 - t.from.0) * progress).clamp(0., el.limit.0),
                 (t.from.1 + (t.to.1 - t.from.1) * progress).clamp(0., el.limit.1),
             );
+            self.revision = revision();
             self.running = u < 1.;
             if !self.running {
                 self.scrolling = None
