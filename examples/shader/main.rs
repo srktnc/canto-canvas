@@ -1,7 +1,7 @@
 //! Run with cargo run --example shader, or add -- target/aurora.png for a still.
 use canto_canvas::{
     paint::Canvas,
-    shader::{Shader, ShaderParams},
+    shader::{Camera, ProjectedPlane, Shader, ShaderParams},
     snapshot,
     ui::Ui,
     window::{self, Gpu, Scene},
@@ -21,6 +21,8 @@ struct Aurora {
     frame: ShaderParams,
     last: Option<Instant>,
     paused: bool,
+    project: bool,
+    plane: Option<ProjectedPlane>,
 }
 
 impl Aurora {
@@ -42,6 +44,8 @@ impl Aurora {
             frame: ShaderParams::default(),
             last: None,
             paused: false,
+            project: false,
+            plane: None,
         }
     }
 }
@@ -55,10 +59,42 @@ impl Scene for Aurora {
         }
         self.frame.scale = scale;
         self.shader.render(gpu, &self.image, self.frame).unwrap();
-        self.canvas.frame(gpu, target, scale, |c, r| {
+        let output = if self.project {
+            if self
+                .plane
+                .as_ref()
+                .is_none_or(|p| p.source().size() != target.size())
+            {
+                self.plane = Some(ProjectedPlane::new(gpu, target).unwrap());
+            }
+            self.plane.as_ref().unwrap().source()
+        } else {
+            target
+        };
+        self.canvas.frame(gpu, output, scale, |c, r| {
             self.ui.layout(r.w, r.h);
             self.ui.draw(c, |_, _| {});
         });
+        if self.project {
+            let [x, y] = self.frame.pointer;
+            let camera = Camera {
+                rotation: [0.12 + (y - 0.5) * 0.42, -0.32 + (x - 0.5) * 0.75],
+                depth: 0.,
+                focal: target.width() as f32 * 1.9,
+                scale: 0.8,
+                clear: wgpu::Color {
+                    r: 0.026,
+                    g: 0.035,
+                    b: 0.078,
+                    a: 1.,
+                },
+            };
+            self.plane
+                .as_ref()
+                .unwrap()
+                .render(gpu, target, camera)
+                .unwrap();
+        }
     }
     fn animating(&self) -> bool {
         !self.paused || self.ui.animating()
@@ -71,6 +107,13 @@ impl Scene for Aurora {
                     position.x as f32 / size.width.max(1) as f32,
                     position.y as f32 / size.height.max(1) as f32,
                 ];
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if !event.repeat
+                    && event.state == ElementState::Pressed
+                    && matches!(event.logical_key.as_ref(), Key::Character("p" | "P")) =>
+            {
+                self.project = !self.project
             }
             WindowEvent::KeyboardInput { event, .. }
                 if !event.repeat
@@ -92,9 +135,24 @@ impl Scene for Aurora {
     }
 }
 fn main() {
-    if let Some(path) = std::env::args_os().nth(1) {
-        snapshot(path, 1160, 740, 1., Aurora::new).unwrap()
+    let mut args = std::env::args_os().skip(1);
+    let mut project = false;
+    let path = args.find(|s| {
+        if s == "--plane" {
+            project = true;
+            false
+        } else {
+            true
+        }
+    });
+    let init = |gpu: &Gpu| {
+        let mut scene = Aurora::new(gpu);
+        scene.project = project;
+        scene
+    };
+    if let Some(path) = path {
+        snapshot(path, 1160, 740, 1., init).unwrap()
     } else {
-        window::run("Canto Canvas · Aurora", Aurora::new).unwrap()
+        window::run("Canto Canvas · Aurora", init).unwrap()
     }
 }

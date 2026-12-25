@@ -4,6 +4,7 @@
     <Box id="space"/>
     <Row>
         <Text>Move the pointer to bend the light</Text>
+        <Text id="projection">P to toggle perspective</Text>
         <Text id="transport">Space to pause</Text>
     </Row>
 </Scene>

@@ -9,3 +9,5 @@ Text { color: #c8d8ee; font-size: 14px; height: 26px; width: 320px; }
 #space { flex-grow: 1; }
 Row { flex-direction: row; justify-content: space-between; }
 #transport { text-align: right; }
+#projection { text-align: center; width: 188px; }
+Row Text { width: 270px; }

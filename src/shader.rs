@@ -88,18 +88,29 @@ impl Shader {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        Self::pipeline(gpu, format, &module, Some(&pipeline_layout), &[])
+    }
+
+    fn pipeline(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        module: &wgpu::ShaderModule,
+        layout: Option<&wgpu::PipelineLayout>,
+        extra: &[wgpu::BindGroupEntry<'_>],
+    ) -> Result<Self, String> {
+        let device = &gpu.device;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Canto effect"),
-            layout: Some(&pipeline_layout),
+            layout,
             vertex: wgpu::VertexState {
-                module: &module,
+                module,
                 entry_point: Some("canto_vertex"),
                 buffers: &[],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &module,
+                module,
                 entry_point: Some("canto_fragment"),
                 targets: &[Some(format.into())],
                 compilation_options: Default::default(),
@@ -119,13 +130,15 @@ impl Shader {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: uniforms.as_entire_binding(),
+        }];
+        entries.extend_from_slice(extra);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniforms.as_entire_binding(),
-            }],
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
         });
         Ok(Self {
             format,
@@ -191,17 +204,6 @@ impl Shader {
 
     /// Replace the contents of an image or swapchain texture in one GPU pass.
     pub fn render(&self, gpu: &Gpu, target: &wgpu::Texture, p: ShaderParams) -> Result<(), String> {
-        if target.format() != self.format
-            || target.dimension() != wgpu::TextureDimension::D2
-            || target.depth_or_array_layers() != 1
-            || target.sample_count() != 1
-            || target.mip_level_count() != 1
-            || !target
-                .usage()
-                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-        {
-            return Err("incompatible shader target".into());
-        }
         let fields = [
             target.width() as f32,
             target.height() as f32,
@@ -215,6 +217,27 @@ impl Shader {
         if fields.iter().any(|v| !v.is_finite()) || p.scale <= 0. {
             return Err("invalid shader parameters".into());
         }
+        self.draw(gpu, target, fields, 3, wgpu::Color::TRANSPARENT)
+    }
+    fn draw(
+        &self,
+        gpu: &Gpu,
+        target: &wgpu::Texture,
+        fields: [f32; 8],
+        vertices: u32,
+        clear: wgpu::Color,
+    ) -> Result<(), String> {
+        if target.format() != self.format
+            || target.dimension() != wgpu::TextureDimension::D2
+            || target.depth_or_array_layers() != 1
+            || target.sample_count() != 1
+            || target.mip_level_count() != 1
+            || !target
+                .usage()
+                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        {
+            return Err("incompatible shader target".into());
+        }
         let bytes = fields.map(f32::to_le_bytes);
         gpu.queue
             .write_buffer(&self.uniforms, 0, bytes.as_flattened());
@@ -227,7 +250,7 @@ impl Shader {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        load: wgpu::LoadOp::Clear(clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -235,10 +258,101 @@ impl Shader {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);
-            pass.draw(0..3, 0..1);
+            pass.draw(0..vertices, 0..1);
         }
         gpu.queue.submit([encoder.finish()]);
         Ok(())
+    }
+}
+
+/// A UI render target projected onto a single textured plane. This pass
+/// affects pixels only. Input routing remains in unprojected UI coordinates.
+pub struct ProjectedPlane {
+    pass: Shader,
+    source: wgpu::Texture,
+}
+
+/// Rotation in radians and perspective lengths in physical pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Camera {
+    pub rotation: [f32; 2],
+    pub focal: f32,
+    pub depth: f32,
+    pub scale: f32,
+    pub clear: wgpu::Color,
+}
+impl ProjectedPlane {
+    /// Recreate if the output texture changes dimensions or format.
+    pub fn new(gpu: &Gpu, target: &wgpu::Texture) -> Result<Self, String> {
+        let source = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Canto offscreen plane"),
+            size: target.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let module = gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("Canto projection"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("shader/plane.wgsl").into()),
+            });
+        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let pass = Shader::pipeline(
+            gpu,
+            target.format(),
+            &module,
+            None,
+            &[
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &source.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        )?;
+        Ok(Self { pass, source })
+    }
+    /// Draw a frame into this texture before projecting it.
+    pub fn source(&self) -> &wgpu::Texture {
+        &self.source
+    }
+    pub fn render(&self, gpu: &Gpu, target: &wgpu::Texture, camera: Camera) -> Result<(), String> {
+        let fields = [
+            target.width() as f32,
+            target.height() as f32,
+            camera.rotation[0],
+            camera.rotation[1],
+            camera.focal,
+            camera.depth,
+            camera.scale,
+            0.,
+        ];
+        if fields.iter().any(|v| !v.is_finite())
+            || camera.focal <= 0.
+            || camera.scale <= 0.
+            || target.size() != self.source.size()
+            || *target == self.source
+        {
+            return Err("invalid projection parameters or target".into());
+        }
+        self.pass.draw(gpu, target, fields, 6, camera.clear)
     }
 }
 
