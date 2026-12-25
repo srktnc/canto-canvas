@@ -1,10 +1,29 @@
 [package]
 name = "canto-canvas"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 edition = "2024"
-publish = false
+default-run = "canto-canvas"
+license = "MIT OR Apache-2.0"
+description = "Native Rust UI with declarative views, CSS layout, animation and wgpu rendering"
+readme = "README.md"
+keywords = ["ui", "gui", "css", "wgpu", "desktop"]
+categories = ["gui", "graphics"]
+exclude = ["/comparisons", "/.github", "/.vscode", "/editors"]
+
+[features]
+desktop = ["dep:rfd", "dep:notify-rust", "dep:tray-icon", "dep:accesskit", "dep:accesskit_winit"]
+
+[target.'cfg(any(target_os="macos",target_os="windows"))'.dependencies]
+tray-icon = { version="0.27", optional=true }
 
 [dependencies]
+serde_json = "1"
+arboard = { version="3.7", default-features=false }
+unicode-bidi = "0.3"
+rfd = { version="0.18", optional=true }
+notify-rust = { version="4.19", optional=true }
+accesskit = { version="0.25.2", optional=true }
+accesskit_winit = { version="0.34.3", optional=true }
 kurbo = "0.13"
 resvg = { version = "0.51", default-features = false }
 unicode-segmentation = "1"
