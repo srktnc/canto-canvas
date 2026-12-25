@@ -96,6 +96,7 @@ impl State {
     }
 }
 struct Studio {
+    live: Option<canto_canvas::live::LiveView>,
     inspector: canto_canvas::inspector::Inspector,
     dark: bool,
     canvas: Canvas,
@@ -112,6 +113,7 @@ impl Studio {
     fn new(gpu: &Gpu) -> Self {
         Self {
             inspector: Default::default(),
+            live: None,
             dark: true,
             canvas: Canvas::new(gpu),
             ui: layout(),
@@ -161,6 +163,49 @@ impl Scene for Studio {
             self.inspector
                 .draw(c, r, &self.ui, self.cursor, start.elapsed());
         });
+    }
+    fn wake(&mut self, window: &Window) -> Option<Instant> {
+        let live = self.live.as_mut()?;
+        let size = window.inner_size().to_logical::<f32>(window.scale_factor());
+        match live.poll(Instant::now(), &mut self.ui, |ui| {
+            for name in [
+                "wave",
+                "orbit",
+                "bloom",
+                "p0",
+                "p1",
+                "p2",
+                "p3",
+                "palette",
+                "rate",
+                "count",
+                "amp",
+                "speed",
+                "amplitude",
+                "lines",
+                "time",
+                "seek",
+            ] {
+                if ui.get_mut(name).is_none() {
+                    return Err(format!("missing Studio binding #{name}"));
+                }
+            }
+            ui.set_dark(self.dark);
+            self.state.sync(ui);
+            ui.try_layout(size.width, size.height)
+        }) {
+            Ok(true) => {
+                self.state.dragging = false;
+                window.set_title("Canto Canvas · Motion Studio · Live CSS");
+                window.request_redraw();
+            }
+            Ok(false) => (),
+            Err(e) => {
+                eprintln!("reload: {e}");
+                window.set_title("Canto Canvas · CSS or view error — see terminal");
+            }
+        }
+        Some(live.deadline())
     }
     fn animating(&self) -> bool {
         self.ui.animating() || (!self.state.paused && !self.state.dragging)
@@ -226,7 +271,8 @@ impl Scene for Studio {
 }
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("--snapshot")) {
+    let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--snapshot")) {
         let path = args.next().expect("expected a PNG path");
         let form = match args.next().as_deref().and_then(|x| x.to_str()) {
             Some("orbit") => Form::Orbit,
@@ -260,7 +306,18 @@ fn main() {
         })
         .unwrap()
     } else {
-        window::run("Canto Canvas · Motion Studio", Studio::new).unwrap()
+        window::run("Canto Canvas · Motion Studio", |gpu| {
+            let mut studio = Studio::new(gpu);
+            if mode.as_deref() == Some(std::ffi::OsStr::new("--live")) {
+                let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("demo");
+                studio.live = Some(canto_canvas::live::LiveView::new(
+                    root.join("studio.ui"),
+                    root.join("studio.css"),
+                ));
+            }
+            studio
+        })
+        .unwrap()
     }
 }
 

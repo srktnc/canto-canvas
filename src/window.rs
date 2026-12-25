@@ -32,6 +32,9 @@ impl Gpu {
 pub trait Scene {
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32);
     fn event(&mut self, _window: &Window, _event: WindowEvent) {}
+    fn wake(&mut self, _window: &Window) -> Option<std::time::Instant> {
+        None
+    }
     fn animating(&self) -> bool {
         false
     }
@@ -132,6 +135,13 @@ impl<S: Scene, F: Fn(&Gpu) -> S> ApplicationHandler for App<S, F> {
         };
         display.resize();
         self.display = Some(display);
+    }
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if let Some(d) = self.display.as_mut()
+            && let Some(deadline) = d.scene.wake(&d.window)
+        {
+            events.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(deadline));
+        }
     }
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(d) = self.display.as_mut() else {
