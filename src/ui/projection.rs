@@ -1,7 +1,57 @@
-use super::Ui;
+use super::{Element, Transform2D, Ui};
 use crate::shader::Camera;
 
+impl Element {
+    // Flatten each nested plane at its origin. The same affine matrix feeds
+    // painting and inverse hit testing. The root GPU pass remains projective.
+    pub(super) fn project_child(&self, child: &Element, matrix: Transform2D) -> Transform2D {
+        let Some([x, y, z, local]) = child.visual.transform.projection() else {
+            return matrix;
+        };
+        let (sx, cx) = x.sin_cos();
+        let (sy, cy) = y.sin_cos();
+        let (ax, ay) = child.visual.origin.point(child.bounds);
+        let (ox, oy) = self.style.perspective_origin.point(self.bounds);
+        let w = 1. - z * (local + self.style.inverse_perspective);
+        if w <= 0.0001 || (child.style.hide_back && cx * cy <= 0.) {
+            return Transform2D::scaling(0., 0.);
+        }
+        let k = 1. / w;
+        let shift = z * self.style.inverse_perspective * k;
+        matrix
+            * Transform2D::translation(-ax, -ay)
+            * Transform2D::new(cy * k, 0., sx * sy * k, cx * k, 0., 0.)
+            * Transform2D::translation(ax + (ax - ox) * shift, ay + (ay - oy) * shift)
+    }
+}
+
 impl Ui {
+    pub(super) fn sort_depth(&mut self, range: std::ops::Range<usize>) {
+        if !self.sheet.depth_order || range.is_empty() {
+            return;
+        }
+        let parent = self.elements[range.start].parent;
+        for i in parent.into_iter().chain(range) {
+            let el = &self.elements[i];
+            if !el.style.preserve_depth || el.children.len() < 2 {
+                continue;
+            }
+            let (head, tail) = self.elements.split_at_mut(i + 1);
+            let depth = |j: usize| {
+                let child = &tail[j - i - 1];
+                let z = child.visual.transform.projection().map_or(0., |v| v[2]);
+                (child.style.z, z, child.style.order, j)
+            };
+            head[i].children.sort_unstable_by(|&a, &b| {
+                let a = depth(a);
+                let b = depth(b);
+                a.0.cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then(a.2.cmp(&b.2))
+                    .then(a.3.cmp(&b.3))
+            });
+        }
+    }
     /// Sample the latest root CSS transform for a host using a ProjectedPlane.
     /// Call after drawing into the plane's source. The second pass maps the
     /// whole UI around its center. Distances convert CSS pixels to device pixels.
@@ -35,6 +85,30 @@ mod tests {
         assert!(Ui::parse("<ProjectedScene><Box/></ProjectedScene>", css).is_err());
         let flat = Ui::parse("<Box/>", "Box{transform:rotate(10deg)}").unwrap();
         assert!(flat.projection(1.).is_none());
+    }
+    #[test]
+    fn child_depth_controls_hits_scale_and_culling() {
+        let mut ui = Ui::parse(
+            "<Box><Near/><Far/><Back/></Box>",
+            "Box { perspective: 200px; perspective-origin: left top; transform-style: preserve-3d }
+             Near,Far,Back {position:absolute;left:10px;top:10px;width:30px;height:30px}
+             Near {transform: translate3d(0px,0px,100px)}
+             Far {transform: translateZ(-20px)}
+             Back {transform: translateZ(150px) rotateY(180deg);backface-visibility:hidden}",
+        )
+        .unwrap();
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(ui.inspect_at(25., 25.), Some(1));
+        assert_eq!(ui.inspect_at(75., 75.), Some(1));
+        assert_eq!(ui.inspect_at(12., 12.), Some(2));
+        assert_eq!(ui.world(1).transform_point(10., 10.), (20., 20.));
+    }
+    #[test]
+    fn offset_anchor_positions_center_on_path() {
+        let mut ui = Ui::parse("<Box><Card/></Box>", "Card{width:40px;height:20px;offset-anchor:center;offset-path:path('M0 0 L100 0');offset-distance:50%}").unwrap();
+        ui.layout(250., 200.);
+        ui.update(0.);
+        assert_eq!(ui.world(1).transform_point(20., 10.), (50., 0.));
     }
     #[test]
     fn css_camera_tracks_elapsed_time_and_dpi() {

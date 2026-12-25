@@ -35,6 +35,7 @@ pub(crate) struct MotionPath {
     fixed: bool,
     angle: f32,
     origin: [f32; 2],
+    pub anchor: Option<super::Origin>,
 }
 impl MotionPath {
     pub fn parse(s: &str) -> Result<Self, String> {
@@ -122,6 +123,10 @@ impl MotionPath {
             s = s.clamp(0., path.length())
         }
         let frame = path.frame(s);
+        if let Some(anchor) = self.anchor {
+            v.origin = anchor;
+            v.transform.offset_anchor(anchor);
+        }
         v.transform.x += self.origin[0] + frame.point.x as f32;
         v.transform.y += self.origin[1] + frame.point.y as f32;
         v.transform.angle += self.angle;

@@ -18,6 +18,7 @@ animation-timeline
 animation-timing-function
 aspect-ratio
 backdrop-filter
+backface-visibility
 background
 background-blend-mode
 background-clip
@@ -250,6 +251,7 @@ mix-blend-mode
 object-fit
 object-position
 offset
+offset-anchor
 offset-distance
 offset-path
 offset-position
@@ -284,6 +286,8 @@ padding-left
 padding-right
 padding-top
 paint-order
+perspective
+perspective-origin
 place-content
 place-items
 place-self
@@ -351,6 +355,7 @@ text-wrap-mode
 top
 transform
 transform-origin
+transform-style
 transition
 transition-delay
 transition-duration

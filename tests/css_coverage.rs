@@ -5,6 +5,11 @@ use std::collections::BTreeSet;
 
 const STANDARD: &[(&str, &str)] = &[
     (
+        "projection and path anchoring",
+        "perspective:600px; perspective-origin:right bottom;
+         transform-style:preserve-3d; backface-visibility:hidden; offset-anchor:center;",
+    ),
+    (
         "containers and floats",
         "container: card / size; container-name: card; container-type:inline-size;
          contain-intrinsic-size: 200px 90px; contain-intrinsic-width:210px;
@@ -318,7 +323,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (325, 42, 1)
+        (330, 42, 1)
     );
 }
 

@@ -31,6 +31,9 @@ impl Default for Origin {
     }
 }
 impl Origin {
+    pub fn point(self, r: Rect) -> (f32, f32) {
+        (r.x + self.0.resolve(r.w), r.y + self.1.resolve(r.h))
+    }
     pub fn parse(s: &str) -> Result<Self, String> {
         let words = s.split_whitespace().collect::<Vec<_>>();
         let (x, y) = match words.as_slice() {
@@ -92,6 +95,16 @@ impl Default for Transform {
     }
 }
 impl Transform {
+    pub(super) fn offset_anchor(&mut self, anchor: Origin) {
+        match anchor.0 {
+            Axis::Fraction(x) => self.relative[0] -= x,
+            Axis::Px(x) => self.x -= x,
+        }
+        match anchor.1 {
+            Axis::Fraction(y) => self.relative[3] -= y,
+            Axis::Px(y) => self.y -= y,
+        }
+    }
     pub fn projection(self) -> Option<[f32; 4]> {
         self.projection
     }
@@ -112,6 +125,21 @@ impl Transform {
             let (name, args) = s.split_once('(').ok_or("expected transform function")?;
             let (args, rest) = args.split_once(')').ok_or("unterminated transform")?;
             s = rest.trim_start();
+            let (name, args) = if name == "translate3d" {
+                if plane_order >= 2 {
+                    return Err("translate3d must precede rotations and scaling".into());
+                }
+                let (xy, z) = args
+                    .rsplit_once(',')
+                    .ok_or("translate3d requires three lengths")?;
+                if !xy.contains(',') {
+                    return Err("translate3d requires three lengths".into());
+                }
+                out.projection.get_or_insert([0.; 4])[2] = dimension(z, "px")?;
+                ("translate", xy)
+            } else {
+                (name, args)
+            };
             let [a, b, c, d, _, _] = m.0;
             let pair = |default| args.split_once(',').unwrap_or((args, default));
             // The GPU pass implements one camera order. Reject lists whose
@@ -226,8 +254,7 @@ impl Transform {
         self.around(r, Origin::default())
     }
     pub fn around(self, r: Rect, origin: Origin) -> Transform2D {
-        let x = r.x + origin.0.resolve(r.w);
-        let y = r.y + origin.1.resolve(r.h);
+        let (x, y) = origin.point(r);
         let [a, b, c, d] = self.linear;
         let [u, v, w, z] = self.relative;
         let mut m = Transform2D::translation(-x, -y) * Transform2D::new(a, b, c, d, 0., 0.);

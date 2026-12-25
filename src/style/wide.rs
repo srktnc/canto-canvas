@@ -73,7 +73,11 @@ pub(super) fn resolve(value: String, key: &str, parent: Option<&Style>) -> Resul
         | "contain-intrinsic-height"
         | "contain-intrinsic-inline-size"
         | "contain-intrinsic-block-size" => "none",
-        "transform-origin" => "center",
+        "offset-anchor" => "auto",
+        "perspective" => "none",
+        "transform-style" => "flat",
+        "backface-visibility" => "visible",
+        "transform-origin" | "perspective-origin" => "center",
         "flex-direction" => "column",
         "flex-wrap" => "nowrap",
         "overflow" | "overflow-x" | "overflow-y" => "visible",

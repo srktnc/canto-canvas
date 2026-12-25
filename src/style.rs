@@ -34,6 +34,11 @@ pub(crate) struct Style {
     pub path: crate::motion::MotionPath,
     pub layout_transition: crate::motion::Timing,
     pub z: i32,
+    pub inverse_perspective: f32,
+    pub perspective_origin: crate::motion::Origin,
+    pub preserve_depth: bool,
+    pub hide_back: bool,
+    projected_child: bool,
     pub order: i32,
     pub hidden: bool,
     pub passthrough: bool,
@@ -68,6 +73,11 @@ impl Default for Style {
             path: Default::default(),
             layout_transition: Default::default(),
             z: 0,
+            inverse_perspective: 0.,
+            perspective_origin: Default::default(),
+            preserve_depth: false,
+            hide_back: false,
+            projected_child: false,
             order: 0,
             hidden: false,
             passthrough: false,
@@ -105,6 +115,7 @@ pub(crate) struct Sheet {
     deferred: HashMap<String, Vec<Part>>,
     pub parent_dependent: bool,
     pub responsive: bool,
+    pub depth_order: bool,
 }
 impl Sheet {
     pub(crate) fn rule_count(&self) -> usize {
@@ -112,6 +123,7 @@ impl Sheet {
     }
     pub fn parse(css: &str) -> Result<Self, String> {
         let mut s = Self {
+            depth_order: css.contains("transform-style"),
             parent_dependent: css.contains("@container")
                 || css.contains("cq")
                 || css.contains('%')
@@ -256,6 +268,7 @@ impl Sheet {
                 keep
             });
         }
+        s.projected_child = parent.is_some_and(|p| p.preserve_depth || p.inverse_perspective > 0.);
         s.containment.ancestors = ancestors;
         for (state, d) in &props {
             if d.name.starts_with("--") {
@@ -405,6 +418,9 @@ impl Sheet {
         }) {
             s.finish_motion(&frames)?;
         }
+        if let Some(v) = s.computed.get("offset-anchor").filter(|v| *v != "auto") {
+            s.path.anchor = Some(crate::motion::Origin::parse(v)?);
+        }
         if let Some(v) = s.computed.get("offset-position") {
             s.path.set_position(v)?;
         }
@@ -446,7 +462,8 @@ impl Patch {
 impl Style {
     /// A static node can skip motion sampling until its style is recomputed.
     pub fn is_dynamic(&self) -> bool {
-        self.layout_transition.seconds > 0.
+        self.base.transform.has_projection()
+            || self.layout_transition.seconds > 0.
             || [
                 "animation",
                 "animation-name",
@@ -471,8 +488,11 @@ impl Style {
                 })
     }
     pub fn validate_projection(&self, projected: bool) -> Result<(), String> {
-        if !projected && (self.base.transform.has_projection() || self.animation.has_projection()) {
-            return Err("3D transforms require a ProjectedScene root".into());
+        if !projected
+            && !self.projected_child
+            && (self.base.transform.has_projection() || self.animation.has_projection())
+        {
+            return Err("3D transforms need a ProjectedScene root or a parent with perspective or preserve-3d".into());
         }
         if [self.hover, self.checked, self.focus, self.active]
             .iter()
@@ -556,11 +576,16 @@ impl Style {
             }
             ("z-index", "auto") => self.z = 0,
             ("z-index", _) => self.z = v.parse().map_err(|_| "invalid z-index")?,
-            ("offset-position" | "offset-rotate", _) => (),
+            ("offset-position" | "offset-rotate" | "offset-anchor", _) => (),
             ("offset", _) => {
                 (self.path, self.base.distance) = crate::motion::MotionPath::offset(v)?
             }
             ("offset-path", _) => self.path = crate::motion::MotionPath::parse(v)?,
+            ("perspective", "none") => self.inverse_perspective = 0.,
+            ("perspective", _) => self.inverse_perspective = 1. / number(v)?.max(1.),
+            ("perspective-origin", _) => self.perspective_origin = crate::motion::Origin::parse(v)?,
+            ("transform-style", "preserve-3d" | "flat") => self.preserve_depth = v == "preserve-3d",
+            ("backface-visibility", "hidden" | "visible") => self.hide_back = v == "hidden",
             ("transform-origin", _) => self.base.origin = crate::motion::Origin::parse(v)?,
             ("layout-transition", _) => {
                 self.layout_transition = crate::motion::Timing::transition(v)?
