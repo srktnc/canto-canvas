@@ -142,6 +142,17 @@ enum Background {
 }
 impl Background {
     fn parse(s: &str) -> Result<Self, String> {
+        if s.starts_with("paint(") {
+            let (_, name) = function(s)?;
+            if name.is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+            {
+                return Err("paint() expects one registered identifier".into());
+            }
+            return Ok(Self::Image(name.to_owned()));
+        }
         if s.starts_with("url(") {
             return url(s).map(Self::Image);
         }

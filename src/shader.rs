@@ -3,9 +3,11 @@
 //! `frame.resolution`, `frame.time`, `frame.scale`, `frame.pointer` and
 //! `frame.controls`. Pass trusted WGSL supplied by the application.
 
+mod material;
 mod tracks;
 use crate::{paint::Canvas, window::Gpu};
-use femtovg::{ImageFlags, ImageInfo, PixelFormat};
+pub use material::{LIQUID, MESH, upload_rgba, viewport};
+
 pub use tracks::{Track, TrackLayer};
 
 const ENTRY: &str = r#"
@@ -56,43 +58,142 @@ pub struct Shader {
     pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     group: wgpu::BindGroup,
+    source: Option<wgpu::Texture>,
 }
 
 impl Shader {
     /// Compile once per output format. Compilation and pipeline errors are recoverable.
     pub fn new(gpu: &Gpu, wgsl: &str, format: wgpu::TextureFormat) -> Result<Self, String> {
+        Self::compile(gpu, wgsl, format, None)
+    }
+    /// Compile a material with a sampled input. The input can be a retained
+    /// viewport, a video frame, or the output of another shader.
+    pub fn sampled(
+        gpu: &Gpu,
+        wgsl: &str,
+        format: wgpu::TextureFormat,
+        source: &wgpu::Texture,
+    ) -> Result<Self, String> {
+        if source.format() != wgpu::TextureFormat::Rgba8Unorm
+            || !source
+                .usage()
+                .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+            || source.dimension() != wgpu::TextureDimension::D2
+            || source.depth_or_array_layers() != 1
+            || source.sample_count() != 1
+        {
+            return Err("expected a sampleable RGBA8 2D texture".into());
+        }
+        Self::compile(gpu, wgsl, format, Some(source))
+    }
+    /// Replace a trusted material atomically. A failed reload leaves the last
+    /// valid pipeline and its source binding intact.
+    pub fn reload(&mut self, gpu: &Gpu, wgsl: &str) -> Result<(), String> {
+        *self = Self::compile(gpu, wgsl, self.format, self.source.as_ref())?;
+        Ok(())
+    }
+    fn compile(
+        gpu: &Gpu,
+        wgsl: &str,
+        format: wgpu::TextureFormat,
+        source: Option<&wgpu::Texture>,
+    ) -> Result<Self, String> {
+        let bindings = if source.is_some() {
+            material::BINDINGS
+        } else {
+            ""
+        };
         let device = &gpu.device;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Canto effect"),
-            source: wgpu::ShaderSource::Wgsl(format!("{wgsl}\n{ENTRY}").into()),
+            source: wgpu::ShaderSource::Wgsl(format!("{wgsl}\n{bindings}\n{ENTRY}").into()),
         });
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(error.to_string());
         }
 
         // Declare this binding explicitly so a shader with no uniforms also works.
+        let mut entries = vec![wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(32),
+            },
+            count: None,
+        }];
+        if source.is_some() {
+            entries.extend([
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ]);
+        }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Canto frame data"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(32),
-                },
-                count: None,
-            }],
+            entries: &entries,
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        Self::pipeline(gpu, format, &module, Some(&pipeline_layout), &[], false)
+        if let Some(source) = source {
+            let mut pass = Self::with_source(gpu, format, &module, Some(&pipeline_layout), source)?;
+            pass.source = Some(source.clone());
+            Ok(pass)
+        } else {
+            Self::pipeline(gpu, format, &module, Some(&pipeline_layout), &[], false)
+        }
     }
 
+    fn with_source(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        module: &wgpu::ShaderModule,
+        layout: Option<&wgpu::PipelineLayout>,
+        source: &wgpu::Texture,
+    ) -> Result<Self, String> {
+        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Self::pipeline(
+            gpu,
+            format,
+            module,
+            layout,
+            &[
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &source.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+            false,
+        )
+    }
     fn pipeline(
         gpu: &Gpu,
         format: wgpu::TextureFormat,
@@ -152,6 +253,7 @@ impl Shader {
             pipeline,
             uniforms,
             group,
+            source: None,
         })
     }
 
@@ -165,48 +267,10 @@ impl Shader {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, String> {
-        let limit = gpu.device.limits().max_texture_dimension_2d;
         if self.format != wgpu::TextureFormat::Rgba8Unorm {
             return Err("CSS shader images require Rgba8Unorm".into());
         }
-        if width == 0
-            || height == 0
-            || width > limit
-            || height > limit
-            || u64::from(width) * u64::from(height) > 16_777_216
-        {
-            return Err("invalid shader image dimensions".into());
-        }
-        if canvas.image(name).is_some() {
-            return Err(format!("image already registered: {name}"));
-        }
-        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(name),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let info = ImageInfo::new(
-            ImageFlags::empty(),
-            width as usize,
-            height as usize,
-            PixelFormat::Rgba8,
-        );
-        let id = canvas
-            .vg
-            .create_image_from_native_texture(target.clone(), info)
-            .map_err(|e| e.to_string())?;
-        canvas.register_image(name, id);
-        Ok(target)
+        viewport(gpu, canvas, name, width, height)
     }
 
     /// Replace the contents of an image or swapchain texture in one GPU pass.
@@ -234,7 +298,8 @@ impl Shader {
         vertices: u32,
         clear: wgpu::Color,
     ) -> Result<(), String> {
-        if target.format() != self.format
+        if self.source.as_ref() == Some(target)
+            || target.format() != self.format
             || target.dimension() != wgpu::TextureDimension::D2
             || target.depth_or_array_layers() != 1
             || target.sample_count() != 1
@@ -311,30 +376,7 @@ impl ProjectedPlane {
                 label: Some("Canto projection"),
                 source: wgpu::ShaderSource::Wgsl(include_str!("shader/plane.wgsl").into()),
             });
-        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let pass = Shader::pipeline(
-            gpu,
-            target.format(),
-            &module,
-            None,
-            &[
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &source.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-            false,
-        )?;
+        let pass = Shader::with_source(gpu, target.format(), &module, None, &source)?;
         Ok(Self { pass, source })
     }
     /// Draw a frame into this texture before projecting it.

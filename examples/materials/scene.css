@@ -1,0 +1,16 @@
+Gallery {
+    background-image: paint(liquid);
+    background-size: 100% 100%;
+    padding: 5vw;
+    container: stage / inline-size;
+}
+Text { color: #f4f5ff; font-size: 14px; height: 28px; width: 340px; }
+#series { font-size: 11px; letter-spacing: 2px; width: 460px; font-weight: 650; }
+#title { font-family: serif; font-size: 86px; width: 640px; height: 122px; }
+Space { flex-grow: 1; }
+Row { flex-direction: row; justify-content: space-between; }
+#caption { text-align: right; }
+@container stage (width < 720px) {
+    #caption { display: none; }
+    #title { font-size: 11cqw; height: 20cqw; width: 100%; }
+}

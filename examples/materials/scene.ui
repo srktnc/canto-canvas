@@ -1,0 +1,9 @@
+<Gallery>
+    <Text id="series">CANTO    /    MATERIAL STUDIES                                       01</Text>
+    <Text id="title">Liquid light</Text>
+    <Space/>
+    <Row>
+        <Text>Move the pointer to refract the light</Text>
+        <Text id="caption">Mesh   /   Particles   /   Bloom</Text>
+    </Row>
+</Gallery>
