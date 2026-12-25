@@ -66,3 +66,28 @@ Button:active { transform: scale(0.95); opacity: 0.8; }
     55% { transform: rotate(12deg) scale(1.18); }
     to { transform: none; }
 }
+
+:root {
+    --accent: #b69aff;
+    --panel: #15151c;
+    --subtle: #292932;
+}
+#inspector { background: var(--panel); }
+Slider { color: var(--accent); }
+.rule, .divider { background: var(--subtle); }
+
+@media (max-width: 980px) {
+    #inspector { width: 282px; padding: 20px; }
+    .header { padding: 0px 20px; }
+}
+@media (prefers-color-scheme: light) {
+    :root { --accent: #7641bc; --panel: #f7f6fb; --subtle: #dedde8; }
+    Window { background: #fdfcff; color: #171524; }
+    .subtitle, #duration { color: #636078; }
+    .label { color: #3a384d; }
+    .value { color: var(--accent); }
+    .tile { background: #efedf6; border-color: #dbd8ea; }
+    Button:hover, .tile:hover { background: #e7e2f4; }
+    .tile:checked { background: #e2d9fa; }
+    .swatch:checked { background: #5e3696; }
+}

@@ -10,13 +10,20 @@ fn line(c: &mut Canvas, p: &Path, color: Color, width: f32) {
 fn label(c: &mut Canvas, r: Rect, s: &str, size: f32, color: Color) {
     c.text(r, s, c.font(color, size, 540., false), Align::Center);
 }
-pub fn draw(c: &mut Canvas, el: &Element, art: &Art, playing: bool, repeat: bool) {
+pub fn draw(
+    c: &mut Canvas,
+    el: &Element,
+    art: &Art,
+    playing: bool,
+    repeat: bool,
+    dark_theme: bool,
+) {
     let r = el.bounds;
     let (x, y) = r.center();
     let mut p = Path::new();
     let dark = Color::hex("191526");
-    let light = Color::hex("b8b8c9");
-    let selected = Color::hex("ccbbff");
+    let light = Color::hex(if dark_theme { "b8b8c9" } else { "565572" });
+    let selected = Color::hex(if dark_theme { "ccbbff" } else { "6334b5" });
     let names = ["waveIcon", "orbitIcon", "bloomIcon"];
     let current = art.form as usize;
     match el.id.as_str() {

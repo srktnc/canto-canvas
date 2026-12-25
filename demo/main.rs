@@ -96,6 +96,8 @@ impl State {
     }
 }
 struct Studio {
+    inspector: canto_canvas::inspector::Inspector,
+    dark: bool,
     canvas: Canvas,
     ui: Ui,
     state: State,
@@ -109,6 +111,8 @@ fn layout() -> Ui {
 impl Studio {
     fn new(gpu: &Gpu) -> Self {
         Self {
+            inspector: Default::default(),
+            dark: true,
             canvas: Canvas::new(gpu),
             ui: layout(),
             state: State::default(),
@@ -141,17 +145,21 @@ impl Scene for Studio {
             self.state.tick((now - last).as_secs_f32());
         }
         self.state.sync(&mut self.ui);
+        self.ui.set_dark(self.dark);
         let s = &self.state;
         self.canvas.frame(gpu, target, scale, |c, r| {
+            let start = Instant::now();
             self.ui.layout(r.w, r.h);
             let draw = |c: &mut Canvas, el: &canto_canvas::ui::Element| {
-                controls::draw(c, el, &s.art, !s.paused, !s.once)
+                controls::draw(c, el, &s.art, !s.paused, !s.once, self.dark)
             };
             if let Some(t) = self.snapshot_at {
                 self.ui.draw_at(c, t, draw)
             } else {
                 self.ui.draw(c, draw)
             }
+            self.inspector
+                .draw(c, r, &self.ui, self.cursor, start.elapsed());
         });
     }
     fn animating(&self) -> bool {
@@ -163,6 +171,19 @@ impl Scene for Studio {
                 let p = position.to_logical::<f32>(window.scale_factor());
                 self.cursor = (p.x, p.y);
                 self.pointer(window, Pointer::Move);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                use winit::event::MouseScrollDelta;
+                let (x, y) = match delta {
+                    MouseScrollDelta::PixelDelta(d) => {
+                        let d = d.to_logical::<f32>(window.scale_factor());
+                        (d.x, d.y)
+                    }
+                    MouseScrollDelta::LineDelta(x, y) => (x * 36., y * 36.),
+                };
+                if self.ui.scroll(self.cursor.0, self.cursor.1, -x, -y) {
+                    window.request_redraw()
+                }
             }
             WindowEvent::MouseInput {
                 button: MouseButton::Left,
@@ -192,6 +213,8 @@ impl Scene for Studio {
                         self.state.change(Action::Click("play".into()));
                         self.last = None;
                     }
+                    Key::Named(NamedKey::F1) | Key::Character("i" | "I") => self.inspector.toggle(),
+                    Key::Character("t" | "T") => self.dark = !self.dark,
                     Key::Character("r" | "R") => self.ui.restart_animations(),
                     _ => return,
                 }
@@ -217,9 +240,18 @@ fn main() {
                     .expect("expected milliseconds"),
             )
         });
+        let mode = args.next();
         snapshot(path, 1160, 740, 1., |gpu| {
             let mut app = Studio::new(gpu);
             app.state.art.form = form;
+            match mode.as_deref().and_then(|x| x.to_str()) {
+                Some("inspect") => {
+                    app.inspector.toggle();
+                    app.cursor = (910., 245.);
+                }
+                Some("light") => app.dark = false,
+                _ => (),
+            }
             app.snapshot_at = Some(time.unwrap_or(Duration::from_secs(2)));
             if let Some(time) = time {
                 app.state.tick(time.as_secs_f32());
