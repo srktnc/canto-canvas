@@ -24,3 +24,6 @@ mod values;
 pub mod virtual_list;
 mod visual;
 pub mod widgets;
+
+#[cfg(feature = "desktop")]
+pub mod panel;
