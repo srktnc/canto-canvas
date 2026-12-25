@@ -1,14 +1,14 @@
 # Canto Canvas
 
 [![Desktop checks](https://github.com/srktnc/canto-canvas/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/srktnc/canto-canvas/actions/workflows/verify.yml)
-[![Release candidate](https://img.shields.io/badge/release-1.0.0--rc.1-c5afff)](https://github.com/srktnc/canto-canvas/releases/tag/v1.0.0-rc.1)
+[![Release candidate](https://img.shields.io/badge/release-1.0.0--rc.2-c5afff)](https://github.com/srktnc/canto-canvas/releases/tag/v1.0.0-rc.2)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
 [Developer guide](https://srktnc.github.io/canto-canvas/) · [CSS reference](CSS_SUPPORT.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU drawing. Styles are tokenized by cssparser, layout is computed by Taffy and the canvas uses wgpu instancing and FemtoVG. No browser runtime is required.
 
-![Motion Studio with animated curves, a transport bar and live style controls](docs/motion-studio.png)
+![Canto Studio editing code and a native preview side by side](docs/studio-source.png)
 
 ## Run from source
 
@@ -24,8 +24,23 @@ To add the engine to an existing Cargo project, pin the Git tag in your dependen
 
 ```toml
 [dependencies]
-canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0.0-rc.1" }
+canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0.0-rc.2" }
 ```
+
+## New in RC2
+
+| Application | Run |
+| --- | --- |
+| [Canto Launch](docs/desktop.md) | `cargo run --release --features desktop --example launcher` |
+| [Wave Deck](docs/desktop.md#wave-deck) | `cargo run --release --features audio --example player` |
+| [Canto Code](docs/widgets.md) | `cargo run --release --features code --example code` |
+| [Aster dashboard](docs/styles.md) | `cargo run --release --example dashboard` |
+| [Canto Forge](docs/widgets.md) | `cargo run --release --example workbench` |
+| [Studio 2.0 source mode](docs/studio.md) | `cargo run --release --features desktop --bin canto-studio -- --source` |
+
+Linux users building with audio need ALSA development packages. See [the three-platform workflow](.github/workflows/verify.yml) for the complete build checks. The [roadmap](ROADMAP.md) distinguishes implemented features from remaining work.
+
+![Canto Forge with an editable isometric scene](docs/workbench.png)
 
 ## Explore the release candidate
 
@@ -85,7 +100,7 @@ Window { align-items: center; justify-content: center; }
 
 Parse with `Ui::parse`, call `try_layout` in logical pixels and draw inside `Canvas::frame`. Forward pointer events to `Ui::pointer` and handle `Action::Click` and `Action::Slide`. Include `ui.animating()` in the scene redraw decision. [Motion Studio](demo/main.rs) shows the wiring.
 
-The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The [test catalog](tests/css_coverage.rs) checks one accepted declaration for each of 250 standard property names and one Canto extension. This is a deliberately limited CSS implementation. It does not guarantee browser-compatible behavior for every value.
+The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The [test catalog](tests/css_coverage.rs) checks one accepted declaration for each of 314 CSS property names including legacy aliases, 42 separately tracked draft names and one Canto extension. This is a deliberately limited CSS implementation. It does not guarantee browser-compatible behavior for every value.
 
 ## Explore the rendering stages
 
@@ -116,13 +131,19 @@ For an initialized persistent texture, `Canvas::frame_region` accepts a logical 
 
 The public `Canvas::vg` field now dereferences to the FemtoVG canvas through `Vectors`. Existing method calls work unchanged. Code taking ownership of the raw field needs adjustment.
 
+## Retained rendering
+
+For an offscreen UI with CSS animation, `ui::SurfaceCache::render` tracks the previous visual state. It redraws simple animated leaves within the union of their old and new bounds. It reuses clean frames and conservatively repaints larger changes. `ui::SurfacePool` bounds idle RGBA8 textures by byte budget. Custom Canvas callbacks use the ordinary frame API.
+
+`ui::layout_previews` lays out independent viewport sizes on up to four workers. A single tree retains its own thread and text context. `paint::Atlas` packs equally sized sprite cells with edge gutters. For procedural GPU animation, see [10,000 tracks](examples/tracks.rs). This operation has different performance characteristics from the [CSS workload](comparisons/README.md).
+
 ## Verify and measure
 
 ```sh
 cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked --all-targets
-cargo test --locked --lib -- --ignored
+cargo clippy --locked --all-features --all-targets -- -D warnings
+cargo test --locked --all-features --all-targets
+cargo test --locked --all-features --all-targets -- --ignored --test-threads=1
 cargo run --release --locked --example bench
 ```
 

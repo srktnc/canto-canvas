@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-rc.2
+
+- Added native window backdrops and a keyboard launcher with optional global activation.
+- Added Wave Deck, Aster, Canto Code and Forge. Local audio support requires the audio feature.
+- Added Studio source editing, flat document import, zoom, pan, multi-selection, layout tools and timeline retiming.
+- Added a token-based design system, vector paths, responsive query ranges and expanded CSS value support.
+- Added a bounded offscreen surface pool, dirty region tracking, sprite atlases and a shader-driven track benchmark.
+
+See [release status](ROADMAP.md) for the supported subset and open validation items.
+
 ## 1.0.0-rc.1
 
 First public preview of Canto Canvas. Evaluate the API in a small project before adopting it in a shipping application.

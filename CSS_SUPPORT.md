@@ -1,6 +1,6 @@
 # Canto Canvas CSS support
 
-This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `437c0ca` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 285 CSS names including legacy aliases, 42 separately counted CSS Borders Level 4 draft names and one Canto extension (`layout-transition`). It checks representative declarations through parsing and layout. It does not verify every value or rendered pixel.
+This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `437c0ca` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 314 CSS names including legacy aliases, 42 separately counted CSS Borders Level 4 draft names and one Canto extension (`layout-transition`). It checks representative declarations through parsing and layout. It does not verify every value or rendered pixel.
 
 ## 1. Rules and values
 
@@ -76,6 +76,8 @@ The [CSS Borders Level 4 draft](https://drafts.csswg.org/css-borders-4/#corner-s
 - `font-size`, `font` shorthand with optional italic and weight then a px size, optional /line-height and a family list, numeric or normal/bold `font-weight`, normal/italic `font-style`, `font-variation-settings`, `color`, `letter-spacing`, `line-height` and left/center/right `text-align`.
 - `white-space` controls wrapping for normal, pre-wrap, pre and nowrap. `overflow-wrap` accepts normal, anywhere or break-word. `text-overflow` accepts clip or ellipsis. Truncation respects grapheme boundaries. The legacy word-wrap alias maps to overflow-wrap. Text-wrap and text-wrap-mode support wrap and nowrap.
 - `text-decoration` and `text-decoration-line` accept underline, overline, line-through and none. `user-select` accepts auto, text and none. Drag selection and `Ui::selected_text` cover one element at a time.
+
+Custom decorations support color, style, thickness, underline offset and position. The retained text engine also accepts font-width, font-stretch, optical sizing, last-line alignment, line-clamp, max-lines, word-break, text-indent, case transforms and fixed-space tabs. Variable axes require a compatible font. See [behavior and limitations](docs/widgets.md) and [layout, selection and pixel tests](tests/text_styles.rs).
 
 ## 5. GPU effects
 

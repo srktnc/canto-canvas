@@ -12,6 +12,7 @@ cargo clippy --locked --all-features --all-targets -- -D warnings
 cargo test --locked --all-features --all-targets -- --include-ignored --test-threads=1
 cargo doc --locked --all-features --no-deps
 cargo build --release --locked --all-features --bins --examples
+cargo run --locked --release --example tracks
 cargo package --locked --all-features
 ```
 
@@ -25,13 +26,13 @@ Enable `desktop` to use `canto-studio`, file dialogs, notifications and the Acce
 
 ## Scope of validation
 
-The local build and rendering checks were performed on Apple silicon macOS. Native IME and clipboard event routing, assistive technology behavior, platform notifications and Windows/Linux runtime behavior have not been verified interactively. A local macOS leaks check on the CLI validation process is a narrow smoke check. It cannot certify a long-running interactive editor or GPU workload as leak-free. GPU resources and font caches should be profiled with representative application data.
+The local build and rendering checks were performed on Apple silicon macOS. GitHub Actions checks the three desktop operating systems. See [the workflow runs](https://github.com/srktnc/canto-canvas/actions/workflows/verify.yml) for revision-specific results. Native IME and clipboard event routing, assistive technology behavior, platform notifications and Windows/Linux runtime behavior have not been verified interactively. A local macOS leaks check on the CLI validation process is a narrow smoke check. It cannot certify a long-running interactive editor or GPU workload as leak-free. GPU resources and font caches should be profiled with representative application data.
 
 Use the [benchmark instructions](../comparisons/README.md) to reproduce the measured workloads. Keep the raw data and device details. Architecture targets remain engineering goals when measured timings exceed them.
 
 ## Local applications and profiling
 
-On macOS, `python3 tools/macos-bundles.py` builds nine applications and places ad-hoc signed bundles under `target/`. The bundles are for the build machine and have no Developer ID signature or Apple notarization. Widget Gallery's workspace tab lists files in the source checkout.
+On macOS, `python3 tools/macos-bundles.py` builds fourteen applications and places ad-hoc signed bundles under `target/`. The bundles are for the build machine and have no Developer ID signature or Apple notarization. Widget Gallery's workspace tab lists files in the source checkout.
 
 Use `cargo run --release --features profiling --example profile` for synchronized frame timing and the wgpu resource counters available on this adapter. Run `/usr/bin/time -l target/release/examples/profile` on macOS to record peak resident memory for the process. The optional `--timestamps` mode requests two device timestamps around the box render pass. Invalid or missing timestamp pairs prevent GPU-only percentiles from being reported. Metal on the test machine did not return reliable pairs, and HAL byte counters were unavailable. Only synchronized end-to-end CPU plus GPU frame times were used in the comparison.
 
