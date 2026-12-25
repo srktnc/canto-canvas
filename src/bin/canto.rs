@@ -24,6 +24,23 @@ const HELP: &str = "Canto Canvas
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+// Never bake a dependency on the package cache into a generated project.
+// cargo install from the registry may leave a valid source tree there.
+fn source_checkout(explicit: Option<PathBuf>, built_in: &Path) -> Result<Option<PathBuf>> {
+    let Some(dir) = explicit.or_else(|| {
+        built_in
+            .join(".git")
+            .exists()
+            .then(|| built_in.to_path_buf())
+    }) else {
+        return Ok(None);
+    };
+    if !dir.join("Cargo.toml").is_file() || !dir.join("src/lib.rs").is_file() {
+        return Err(format!("invalid CANTO_PATH: {}", dir.display()).into());
+    }
+    Ok(Some(dir.canonicalize()?))
+}
+
 fn new_project(dir: &Path) -> Result<()> {
     let name = dir
         .file_name()
@@ -38,16 +55,12 @@ fn new_project(dir: &Path) -> Result<()> {
             "project names start with a letter and contain letters, digits, '_' or '-'".into(),
         );
     }
-    // A developer checkout is used without publishing the engine. Installed
-    // copies may point to a relocated checkout with CANTO_PATH.
-    let local = env::var_os("CANTO_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-    let dep = if local.join("src/lib.rs").is_file() {
-        format!(
-            "{{ path = {} }}",
-            serde_json::to_string(&local.canonicalize()?)?
-        )
+    let local = source_checkout(
+        env::var_os("CANTO_PATH").map(PathBuf::from),
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+    )?;
+    let dep = if let Some(dir) = &local {
+        format!("{{ path = {} }}", serde_json::to_string(dir)?)
     } else {
         format!("\"={}\"", env!("CARGO_PKG_VERSION"))
     };
@@ -74,8 +87,10 @@ debug = 0
     fs::create_dir(dir.join("src"))?;
     // Seed resolution with the engine checkout's versions. Cargo prunes
     // optional packages and adds the application's package ID on first build.
-    if local.join("Cargo.lock").is_file() {
-        fs::copy(local.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+    if let Some(path) = local
+        && path.join("Cargo.lock").is_file()
+    {
+        fs::copy(path.join("Cargo.lock"), dir.join("Cargo.lock"))?;
     }
     for (file, text) in [
         ("Cargo.toml", manifest.as_str()),
@@ -238,5 +253,21 @@ fn main() -> ExitCode {
             eprintln!("canto: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn registry_installs_and_relocated_binaries_use_a_version_dependency() {
+        let isolated = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/templates");
+        assert!(source_checkout(None, &isolated).unwrap().is_none());
+        assert!(source_checkout(Some(isolated.clone()), &isolated).is_err());
+        let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            source_checkout(Some(package.clone()), &isolated).unwrap(),
+            Some(package.canonicalize().unwrap())
+        );
     }
 }
