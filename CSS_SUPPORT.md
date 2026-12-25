@@ -1,6 +1,6 @@
 # Canto Canvas CSS support
 
-This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `01077df` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 240 standard property names and the Canto `layout-transition` extension through parsing and layout. It does not verify every value or rendered pixel.
+This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `01077df` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 250 standard property names and the Canto `layout-transition` extension through parsing and layout. It does not verify every value or rendered pixel.
 
 ## 1. Rules and values
 
@@ -12,7 +12,7 @@ This reference covers styles applied to XML elements in a Canto `.ui` document. 
 | Structural states | `:root`, `:empty`, `:first-child`, `:last-child`, `:only-child`, `:nth-child(An+B)`, `:disabled`, `:enabled`. Also supports `:nth-last-child`, `:nth-of-type`, `:nth-last-of-type`, first/last/only-of-type. Matching uses parsed XML, excluding generated children. |
 | Interactive states | One of `:hover`, `:focus`, `:checked`, `:active` on the target. They override animatable values in that order. Hover, focus and press are driven by pointer events on enabled buttons and sliders. Rust controls the checked flag. |
 | Cascade | Specificity, source order and `!important` within the supported rules. Inherited text styles and custom properties. Flat named `@layer` blocks and order lists, reversed importance order, and `revert-layer` by exact property. `inherit`, `initial`, `unset` and `revert` use the [listed defaults](src/style/wide.rs). Cross-shorthand inheritance is limited. |
-| Generated content | Runtime XML accepts unconditional `::before` and `::after` text boxes with `content` strings and `attr(name)`. Generated text is evaluated at mount, separately tested outside the 240-name catalog. A host’s own nonempty text becomes a synthetic child. |
+| Generated content | Runtime XML accepts unconditional `::before` and `::after` text boxes with `content` strings and `attr(name)`. Generated text is evaluated at mount, separately tested outside the 250-name catalog. A host’s own nonempty text becomes a synthetic child. |
 | Variables and math | `--name`, `var(--name, fallback)`, `calc()`, `min()`, `max()`, `clamp()`. Length math resolves percentages against a property-dependent reference. Top-level untyped `@function` definitions accept custom-property arguments and a single `result:` expression. Keep whitespace around binary `+` and `-`. |
 | Lengths and colors | `px`, `%`, `em`, `rem`, `vw`, `vh`, `vmin`, `vmax` where the property accepts the resolved unit. Layout also accepts unitless pixel lengths. Colors use the Rust `color` parser including hex, named, RGB, HSL and OKLCH, converted to 8-bit sRGB for painting. Two-stop `color-mix` supports sRGB, linear sRGB, Lab, Lch, Oklab, Oklch, HSL, HWB and Display P3, including percentages and polar hue routes. |
 
@@ -30,6 +30,9 @@ Canto uses `cssparser` for tokenization. Invalid syntax and unsupported matched 
 - Flex properties include `flex`, `flex-flow`, `flex-direction`, `flex-wrap`, `flex-grow`, `flex-shrink` and `flex-basis`. Both flex and grid accept `gap`, `row-gap`, `column-gap` and `align-*`, `justify-*`, `place-*` for items, content and self where applicable.
 - Grid and grid-template shorthands accept rows / columns. Grid supports `grid-template-columns`, `grid-template-rows`, quoted `grid-template-areas`, auto tracks, `grid-auto-flow`, `grid-column`, `grid-row`, their start/end longhands and `grid-area`. One track-list example is `repeat(3, minmax(0, 1fr))`.
 - `overflow`, `overflow-x` and `overflow-y` accept visible, clip, hidden, scroll and auto. Taffy uses scroll sizing for auto. Use `Ui::scroll` to route deltas to a container and bubble past its limits. Sticky insets clamp to the direct parent. Fixed children ignore their direct parent’s scroll displacement. Nested behavior is limited. There are no native scrollbars. Logical overflow-inline and overflow-block use horizontal writing. `scroll-behavior` supports smooth and auto. `scroll-snap-type`, `scroll-snap-align` and `scroll-snap-stop` use direct children. Scroll margin and padding support shorthand, physical and logical pixel offsets. Proximity uses a 15% threshold.
+
+- `order` sorts layout inputs before sibling stacking. `visibility: hidden` hides a subtree while preserving space. `pointer-events: none` excludes a target from pointer hits. `cursor` accepts winit cursor keywords through `Ui::cursor_at`. `accent-color` sets retained slider fill.
+- `overscroll-behavior`, its X and Y longhands and the inline and block aliases accept auto, contain and none. Both contain and none stop propagation at the corresponding scroll limit. Canto has no default platform overscroll animation.
 
 ## 3. Paint and assets
 

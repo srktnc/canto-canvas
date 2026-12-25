@@ -1,8 +1,24 @@
 # Canto Canvas
 
+**1.0.0-rc.1** · [Offline guide](docs/index.html) · [CSS reference](CSS_SUPPORT.md) · [Release checks](docs/release.md)
+
 A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU drawing. Styles are tokenized by cssparser, layout is computed by Taffy and the canvas uses wgpu instancing and FemtoVG. No browser runtime is required.
 
 ![Motion Studio with animated curves, a transport bar and live style controls](docs/motion-studio.png)
+
+## Explore the release candidate
+
+| Goal | Entry point |
+| --- | --- |
+| Edit and export an animated component | [Canto Studio](docs/studio.md) · `cargo run --release --features desktop --bin canto-studio` |
+| Build a typed UI using signals | [CLI and compiler](docs/components.md) · `cargo run --bin canto -- new counter` |
+| Use the language server | [VS Code setup](editors/vscode/README.md) · `canto lsp` |
+| Explore controls and text editing | [Widget Gallery](docs/widgets.md) · `cargo run --release --example gallery` |
+| Scroll 100,000 records | [Color Atlas](docs/widgets.md#color-atlas) · `cargo run --release --example list` |
+| Animate curves, springs and particles | [Kinetic Bloom](docs/styles.md) · `cargo run --release --example motion` |
+| Try native menus and windows | [Desktop services](docs/release.md#native-services) · `cargo run --features desktop --example desktop` |
+
+![Canto Studio postcard editor](docs/studio.png)
 
 ## Try Motion Studio
 
@@ -47,7 +63,7 @@ Window { align-items: center; justify-content: center; }
 
 Parse with `Ui::parse`, call `try_layout` in logical pixels and draw inside `Canvas::frame`. Forward pointer events to `Ui::pointer` and handle `Action::Click` and `Action::Slide`. Include `ui.animating()` in the scene redraw decision. [Motion Studio](demo/main.rs) shows the wiring.
 
-The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The [test catalog](tests/css_coverage.rs) checks one accepted declaration for each of 152 standard property names and one Canto extension. This is a deliberately limited CSS implementation. It does not guarantee browser-compatible behavior for every value.
+The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The [test catalog](tests/css_coverage.rs) checks one accepted declaration for each of 250 standard property names and one Canto extension. This is a deliberately limited CSS implementation. It does not guarantee browser-compatible behavior for every value.
 
 ## Explore the rendering stages
 
@@ -66,7 +82,7 @@ The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The
 
 By default, runs of at least 16 adjacent, compatible leaf boxes share one instanced GPU draw. The shader supports solid fills, a uniform solid border and a uniform corner radius. Translation, rotation and uniform scaling are supported. Text, images, custom canvases, effects, clipped groups and more complex shapes retain the vector path. The first UI draw must precede mutable raw vector access in the frame. Direct `Canvas::rect` calls keep their existing arbitrary-paint behavior.
 
-Use `Canvas::set_batching(false)` for a vector reference. After a frame, `Canvas::batch_stats()` reports box draws, instances and uploaded instances. The canvas retains the latest batch in a reusable buffer and only uploads the span from the first changed instance through the last. A changed output format or a larger allocation invalidates this cache.
+Use `Canvas::set_batching(false)` for a vector reference. After a frame, `Canvas::batch_stats()` reports box draws, instances and uploaded instances. For a static group of eligible leaves the renderer keeps child geometry resident and animates the parent translation with a GPU uniform. The active style list limits per-frame evaluation and transformed hit testing resolves child coordinates on demand. The canvas retains the latest batch in a reusable buffer and only uploads the span from the first changed instance through the last. A changed output format or a larger allocation invalidates this cache.
 
 For an initialized persistent texture, `Canvas::frame_region` accepts a logical damage rectangle. Include the old and new positions of moving elements plus effect margins. It clips rasterization to the damaged pixels while still running the draw callback for the full logical viewport. Custom vector callbacks must preserve that clip. Use `Canvas::frame` for swapchain images, first draws and resizes.
 
@@ -84,4 +100,4 @@ cargo run --release --locked --example bench
 
 The ignored GPU tests cover WGSL error recovery, image reuse, batch ordering, partial updates and fallback rendering. See [benchmark results and reproduction steps](comparisons/README.md) for a separate matched workload.
 
-Inter and DM Serif Display are bundled under the SIL Open Font License. See [Inter](fonts/inter.txt) and [DM Serif Display](fonts/dmserifdisplay.txt).
+Source is available under either the [MIT license](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). Inter and DM Serif Display are bundled under the SIL Open Font License. See [Inter](fonts/inter.txt) and [DM Serif Display](fonts/dmserifdisplay.txt).
