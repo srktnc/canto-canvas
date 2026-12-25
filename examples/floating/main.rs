@@ -20,6 +20,10 @@ struct Float {
     clear: f32,
     pinned: bool,
     close: bool,
+    #[cfg(feature = "desktop")]
+    pass: Option<canto_canvas::panel::HitRegion>,
+    #[cfg(feature = "desktop")]
+    snap: Option<std::time::Instant>,
 }
 impl Float {
     fn new(gpu: &Gpu) -> Self {
@@ -32,6 +36,12 @@ impl Float {
             clear: 0.55,
             pinned: true,
             close: false,
+            #[cfg(feature = "desktop")]
+            pass: std::env::args_os()
+                .any(|v| v == "--pass-through")
+                .then(Default::default),
+            #[cfg(feature = "desktop")]
+            snap: None,
         }
     }
     fn handle(&mut self, w: &Window, phase: Pointer) {
@@ -62,6 +72,40 @@ impl Float {
     }
 }
 impl Scene for Float {
+    #[cfg(feature = "desktop")]
+    fn mounted(&mut self, w: &Window) {
+        use canto_canvas::panel::Backdrop;
+        let material = std::env::args().find_map(|s| match s.as_str() {
+            "--glass" => Some(Backdrop::Glass),
+            "--blur" => Some(Backdrop::Blur),
+            "--acrylic" => Some(Backdrop::Acrylic),
+            "--mica" => Some(Backdrop::Mica),
+            _ => None,
+        });
+        if let Some(m) = material
+            && let Err(e) = m.apply(w, 21.)
+        {
+            eprintln!("Backdrop: {e}")
+        }
+    }
+    #[cfg(feature = "desktop")]
+    fn wake(&mut self, w: &Window) -> Option<std::time::Instant> {
+        if self.snap.is_some_and(|t| t <= std::time::Instant::now()) {
+            self.snap = None;
+            canto_canvas::panel::snap(w, 14.);
+        }
+        let transparent = self.clear >= 0.99;
+        let hit = self.pass.as_mut().and_then(|p| {
+            p.poll(w, |x, y| {
+                if !transparent {
+                    return true;
+                }
+                (0. ..W as f32).contains(&x)
+                    && ((0. ..58.).contains(&y) || (105. ..H as f32).contains(&y))
+            })
+        });
+        hit.into_iter().chain(self.snap).min()
+    }
     fn should_close(&self) -> bool {
         self.close
     }
@@ -131,6 +175,10 @@ impl Scene for Float {
     }
     fn event(&mut self, w: &Window, event: WindowEvent) {
         match event {
+            #[cfg(feature = "desktop")]
+            WindowEvent::Moved(_) => {
+                self.snap = Some(std::time::Instant::now() + std::time::Duration::from_millis(150))
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(w.scale_factor());
                 self.pointer = (p.x, p.y);

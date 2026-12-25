@@ -1,0 +1,7 @@
+<Window title="Canto Launch" width="620" height="428" radius="22"
+        transparent="true" always-on-top="true" backdrop="glass"
+        resizable="false" decorations="false" shadow="true">
+    <Canvas id="search"/>
+    <Canvas id="results"/>
+    <Canvas id="footer"/>
+</Window>

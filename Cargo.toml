@@ -76,3 +76,8 @@ required-features = ["profiling"]
 name = "code"
 path = "examples/code/main.rs"
 required-features = ["code"]
+
+[[example]]
+name = "launcher"
+path = "examples/launcher/main.rs"
+required-features = ["desktop"]

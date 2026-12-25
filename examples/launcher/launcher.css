@@ -1,0 +1,4 @@
+Window { padding: 12px; gap: 8px; background: #14131ede; border-radius: 22px; border-color: #ffffff40; }
+#search { height: 52px; background: #08081461; border-radius: 13px; }
+#results { flex-grow: 1; }
+#footer { height: 30px; }
