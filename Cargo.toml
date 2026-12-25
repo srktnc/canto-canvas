@@ -45,3 +45,8 @@ debug = 0
 [[bin]]
 name = "canto-canvas"
 path = "demo/main.rs"
+
+[[example]]
+name = "desktop"
+path = "examples/desktop.rs"
+required-features = ["desktop"]
