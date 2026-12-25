@@ -46,12 +46,14 @@ impl std::ops::DerefMut for Vectors {
 struct Frame {
     target: wgpu::Texture,
     scale: f32,
+    scissor: [u32; 4],
 }
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct BatchStats {
     pub draws: usize,
     pub instances: usize,
+    pub uploaded_instances: usize,
 }
 
 pub struct Canvas {
@@ -135,16 +137,59 @@ impl Canvas {
         scale: f32,
         draw: impl FnOnce(&mut Self, Rect),
     ) {
+        self.render_region(
+            gpu,
+            target,
+            scale,
+            [0, 0, target.width(), target.height()],
+            draw,
+        )
+    }
+    /// Redraw a logical damage rectangle on a persistent, already initialized
+    /// texture. Include both old and new bounds and any effect margins.
+    /// For a new swapchain image or a resized target use a full frame.
+    pub fn frame_region(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::Texture,
+        scale: f32,
+        damage: Rect,
+        draw: impl FnOnce(&mut Self, Rect),
+    ) {
+        let x = (damage.x * scale).floor() as u32;
+        let y = (damage.y * scale).floor() as u32;
+        let right = (((damage.x + damage.w) * scale).ceil() as u32).min(target.width());
+        let bottom = (((damage.y + damage.h) * scale).ceil() as u32).min(target.height());
+        if damage.w <= 0. || damage.h <= 0. || right <= x || bottom <= y {
+            self.stats = BatchStats::default();
+            return;
+        }
+        self.render_region(gpu, target, scale, [x, y, right - x, bottom - y], draw)
+    }
+    fn render_region(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::Texture,
+        scale: f32,
+        scissor: [u32; 4],
+        draw: impl FnOnce(&mut Self, Rect),
+    ) {
         let (w, h) = (target.width(), target.height());
+        let [x, y, width, height] = scissor;
         self.vg.set_size(w, h, scale);
-        self.vg.clear_rect(0, 0, w, h, Color::black());
+        self.vg.clear_rect(x, y, width, height, Color::black());
         self.vg.save();
+        if scissor != [0, 0, w, h] {
+            self.vg
+                .scissor(x as f32, y as f32, width as f32, height as f32);
+        }
         self.vg.scale(scale, scale);
         self.stats = BatchStats::default();
         self.vg.touched = false;
         self.frame = Some(Frame {
             target: target.clone(),
             scale,
+            scissor,
         });
         draw(self, Rect::new(0., 0., w as f32 / scale, h as f32 / scale));
         self.frame = None;
@@ -189,7 +234,12 @@ impl Canvas {
         self.stats.instances += self.boxes.len();
         self.stats.draws += 1;
         self.queue.submit(self.vg.flush_to_output(target));
-        self.boxes.draw(&self.device, &self.queue, target);
+        self.stats.uploaded_instances += self.boxes.draw(
+            &self.device,
+            &self.queue,
+            target,
+            self.frame.as_ref().unwrap().scissor,
+        );
         true
     }
     pub fn rect(&mut self, r: Rect, radius: f32, paint: &Paint) {

@@ -68,6 +68,7 @@ struct Pipeline {
     format: TextureFormat,
     pipeline: wgpu::RenderPipeline,
     buffer: wgpu::Buffer,
+    uploaded: Vec<Instance>,
 }
 impl Pipeline {
     fn buffer(device: &Device, count: usize) -> wgpu::Buffer {
@@ -122,8 +123,24 @@ impl Pipeline {
             format,
             pipeline,
             buffer: Self::buffer(device, count),
+            uploaded: Vec::new(),
         }
     }
+}
+
+// One bounded cache per canvas. Multiple batches remain correct even when
+// they reuse the same buffer, since each write precedes its own submission.
+fn changed_range(previous: &[Instance], next: &[Instance]) -> std::ops::Range<usize> {
+    let first = previous
+        .iter()
+        .zip(next)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut end = next.len();
+    while end > first && previous.get(end - 1) == Some(&next[end - 1]) {
+        end -= 1;
+    }
+    first..end
 }
 
 #[derive(Default)]
@@ -141,7 +158,13 @@ impl Boxes {
     pub fn len(&self) -> usize {
         self.data.len()
     }
-    pub fn draw(&mut self, device: &Device, queue: &Queue, target: &Texture) {
+    pub fn draw(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        target: &Texture,
+        scissor: [u32; 4],
+    ) -> usize {
         let n = self.data.len();
         if self
             .pipeline
@@ -153,8 +176,17 @@ impl Boxes {
         let p = self.pipeline.as_mut().unwrap();
         if p.buffer.size() < n as u64 * STRIDE {
             p.buffer = Pipeline::buffer(device, n);
+            p.uploaded.clear();
         }
-        queue.write_buffer(&p.buffer, 0, self.data.as_flattened().as_flattened());
+        let dirty = changed_range(&p.uploaded, &self.data);
+        let uploaded = dirty.len();
+        if !dirty.is_empty() {
+            queue.write_buffer(
+                &p.buffer,
+                dirty.start as u64 * STRIDE,
+                self.data[dirty].as_flattened().as_flattened(),
+            );
+        }
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -170,11 +202,149 @@ impl Boxes {
                 })],
                 ..Default::default()
             });
+            let [x, y, w, h] = scissor;
+            pass.set_scissor_rect(x, y, w, h);
             pass.set_pipeline(&p.pipeline);
             pass.set_vertex_buffer(0, p.buffer.slice(..));
             pass.draw(0..4, 0..n as u32);
         }
         queue.submit([encoder.finish()]);
+        std::mem::swap(&mut p.uploaded, &mut self.data);
         self.data.clear();
+        uploaded
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn uploads_only_a_changed_span() {
+        let a = [[0; 4]; WORDS];
+        let b = [[1; 4]; WORDS];
+        assert_eq!(changed_range(&[], &[a, b]), 0..2);
+        assert_eq!(changed_range(&[a, b, a], &[a, b, a]), 3..3);
+        assert_eq!(changed_range(&[a, b, a], &[a, a, a]), 1..2);
+        assert_eq!(changed_range(&[a, b, a], &[a, b]), 2..2);
+        assert_eq!(changed_range(&[a, b], &[a, b, a]), 2..3);
+    }
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::*;
+    use crate::{
+        paint::{Canvas, Paint},
+        snapshot::read_rgba,
+        ui::Ui,
+        window::Gpu,
+    };
+    use std::time::Duration;
+
+    fn surface(gpu: &Gpu) -> Texture {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("UI box regression"),
+            size: wgpu::Extent3d {
+                width: 512,
+                height: 128,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    }
+    fn pixel(data: &[u8], x: usize, y: usize) -> &[u8] {
+        let i = 4 * (512 * y + x);
+        &data[i..i + 4]
+    }
+
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn reuse_uploads_and_limit_damage_on_a_persistent_target() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let target = surface(&gpu);
+        let mut canvas = Canvas::new(&gpu);
+        let xml = format!("<Strip><Box id='a'/>{}</Strip>", "<Box/>".repeat(15));
+        let mut ui=Ui::parse(&xml,"Strip{flex-direction:row} Box{width:16px;height:16px;background:#ff0000;border:2px solid #0000ff;border-radius:5px} Box:checked{background:#00ff00}").unwrap();
+        ui.layout(256., 64.);
+        let draw = |c: &mut Canvas, ui: &mut Ui| ui.draw_at(c, Duration::ZERO, |_, _| {});
+        canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
+        assert_eq!(canvas.batch_stats().instances, 16);
+        assert_eq!(canvas.batch_stats().uploaded_instances, 16);
+        let first = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&first, 16, 16), [255, 0, 0, 255]);
+        assert_eq!(pixel(&first, 1, 16), [0, 0, 255, 255]);
+        assert_eq!(pixel(&first, 0, 0), [0, 0, 0, 255]);
+        canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
+        assert_eq!(canvas.batch_stats().uploaded_instances, 0);
+        ui.get_mut("a").unwrap().checked = true;
+        canvas.frame_region(&gpu, &target, 2., Rect::new(0., 0., 8., 16.), |c, _| {
+            draw(c, &mut ui)
+        });
+        assert_eq!(canvas.batch_stats().uploaded_instances, 1);
+        let partial = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&partial, 12, 16), [0, 255, 0, 255]);
+        assert_eq!(pixel(&partial, 18, 16), [255, 0, 0, 255]);
+        assert_eq!(pixel(&partial, 48, 16), [255, 0, 0, 255]);
+        canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
+        let full = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&full, 18, 16), [0, 255, 0, 255]);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn mixed_order_transform_and_vector_fallback() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let target = surface(&gpu);
+        let mut canvas = Canvas::new(&gpu);
+        let xml = format!(
+            "<Window><Strip>{}</Strip><Canvas/><Strip class='overlay'>{}</Strip></Window>",
+            "<Box/>".repeat(16),
+            "<Box/>".repeat(16)
+        );
+        let css="Strip{flex-direction:row;height:16px} Box{width:16px;height:16px;background:#ff0000}
+            Canvas{height:8px} .overlay{transform:translateY(-12px)} .overlay Box{background:#0000ff80}";
+        let mut ui = Ui::parse(&xml, css).unwrap();
+        ui.layout(256., 64.);
+        let draw = |c: &mut Canvas, ui: &mut Ui| {
+            ui.draw_at(c, Duration::ZERO, |c, _| {
+                c.rect(
+                    Rect::new(0., 8., 256., 12.),
+                    0.,
+                    &Paint::color(Color::hex("00ff00")),
+                );
+            })
+        };
+        canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
+        assert_eq!(canvas.batch_stats().draws, 2);
+        let batched = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&batched, 10, 10), [255, 0, 0, 255]);
+        assert_eq!(pixel(&batched, 10, 20), [0, 255, 0, 255]);
+        assert_eq!(pixel(&batched, 10, 30), [0, 127, 128, 255]);
+        assert_eq!(pixel(&batched, 10, 46), [0, 0, 128, 255]);
+        canvas.set_batching(false);
+        canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
+        assert_eq!(canvas.batch_stats().instances, 0);
+        let reference = read_rgba(&gpu, &target).unwrap();
+        for y in [10, 20, 30, 46] {
+            assert_eq!(pixel(&batched, 10, y), pixel(&reference, 10, y));
+        }
+        canvas.set_batching(true);
+        for style in [
+            "Window{overflow:hidden}",
+            "Window{opacity:0.6}",
+            "Box{border:1px dashed #000000}",
+            "Box{transform:scaleX(0.8)}",
+        ] {
+            let mut fallback = Ui::parse(&xml, &format!("{css} {style}")).unwrap();
+            fallback.layout(256., 64.);
+            canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut fallback));
+            assert_eq!(canvas.batch_stats().instances, 0, "{style}");
+        }
     }
 }

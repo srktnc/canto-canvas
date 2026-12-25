@@ -28,6 +28,18 @@ pub fn snapshot<S: Scene>(
         texture_binding_view_dimension: None,
     });
     create(&gpu).render(&gpu, &target, scale);
+    let pixels = read_rgba(&gpu, &target)?;
+    let mut png = png::Encoder::new(BufWriter::new(File::create(file)?), width, height);
+    png.set_color(png::ColorType::Rgba);
+    let mut writer = png.write_header()?;
+    writer.write_image_data(&pixels)?;
+    writer.finish()?;
+    Ok(())
+}
+
+pub(crate) fn read_rgba(gpu: &Gpu, target: &Texture) -> Result<Vec<u8>, Box<dyn Error>> {
+    let size = target.size();
+    let (width, height) = (size.width, size.height);
     let row = width * 4;
     let stride = row.next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = gpu.device.create_buffer(&BufferDescriptor {
@@ -62,10 +74,5 @@ pub fn snapshot<S: Scene>(
         .chunks_exact(stride as usize)
         .flat_map(|r| r[..row as usize].iter().copied())
         .collect();
-    let mut png = png::Encoder::new(BufWriter::new(File::create(file)?), width, height);
-    png.set_color(png::ColorType::Rgba);
-    let mut writer = png.write_header()?;
-    writer.write_image_data(&pixels)?;
-    writer.finish()?;
-    Ok(())
+    Ok(pixels)
 }
