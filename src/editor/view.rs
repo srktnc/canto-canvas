@@ -14,6 +14,7 @@ const LEADING: f32 = 24.;
 const PADDING: f32 = 12.;
 
 /// Foreground run in UTF-8 byte offsets relative to one line.
+#[derive(Clone)]
 pub struct Span {
     pub range: Range<usize>,
     pub ink: Color,

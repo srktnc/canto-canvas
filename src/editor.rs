@@ -304,3 +304,8 @@ mod tests {
 mod multicursor;
 mod view;
 pub use view::{Editor, Highlighter, Span, rust_syntax};
+
+#[cfg(feature = "code")]
+mod analysis;
+#[cfg(feature = "code")]
+pub use analysis::{Analysis, Language, Section};
