@@ -167,6 +167,8 @@ fn changed_range(previous: &[Instance], next: &[Instance]) -> std::ops::Range<us
 pub(super) struct Boxes {
     pipeline: Option<Pipeline>,
     data: Vec<Instance>,
+    #[cfg(feature = "profiling")]
+    pub(super) timestamps: Option<(wgpu::QuerySet, wgpu::Buffer)>,
 }
 impl Boxes {
     pub fn push(&mut self, instance: Instance) {
@@ -225,6 +227,14 @@ impl Boxes {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Canto box batch"),
+                #[cfg(feature = "profiling")]
+                timestamp_writes: self.timestamps.as_ref().map(|(query_set, _)| {
+                    wgpu::RenderPassTimestampWrites {
+                        query_set,
+                        beginning_of_pass_write_index: Some(0),
+                        end_of_pass_write_index: Some(1),
+                    }
+                }),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &target.create_view(&Default::default()),
                     depth_slice: None,
@@ -248,6 +258,10 @@ impl Boxes {
             pass.draw(0..4, 0..n as u32);
         }
 
+        #[cfg(feature = "profiling")]
+        if let Some((q, resolve)) = self.timestamps.take() {
+            encoder.resolve_query_set(&q, 0..2, &resolve, 0);
+        }
         if !reuse {
             std::mem::swap(&mut p.uploaded, &mut self.data);
         }

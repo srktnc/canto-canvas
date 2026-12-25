@@ -222,6 +222,12 @@ impl Canvas {
     pub fn set_batching(&mut self, enabled: bool) {
         self.batch_enabled = enabled;
     }
+    /// Timestamp the next batched box pass. Supply a timestamp query set
+    /// with two entries and a 16-byte QUERY_RESOLVE buffer on this device.
+    #[cfg(feature = "profiling")]
+    pub fn timestamp_next_batch(&mut self, queries: &wgpu::QuerySet, resolve: &wgpu::Buffer) {
+        self.boxes.timestamps = Some((queries.clone(), resolve.clone()));
+    }
     pub fn batch_stats(&self) -> BatchStats {
         self.stats
     }

@@ -12,6 +12,7 @@ categories = ["gui", "graphics"]
 exclude = ["/comparisons", "/.github", "/.vscode", "/editors"]
 
 [features]
+profiling = ["wgpu/counters"]
 desktop = ["dep:rfd", "dep:notify-rust", "dep:tray-icon", "dep:accesskit", "dep:accesskit_winit"]
 
 [target.'cfg(any(target_os="macos",target_os="windows"))'.dependencies]
@@ -57,3 +58,8 @@ required-features = ["desktop"]
 name = "canto-studio"
 path = "studio/main.rs"
 required-features = ["desktop"]
+
+[[example]]
+name = "profile"
+path = "examples/profile.rs"
+required-features = ["profiling"]
