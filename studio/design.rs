@@ -28,8 +28,16 @@ impl Studio {
         self.selection.insert(index);
         self.make_primary(index);
     }
-    fn make_primary(&mut self, index: usize) {
+    pub fn make_primary(&mut self, index: usize) {
         self.selected = index;
+        self.binding_editor();
+        self.stop = 0;
+        self.node = 0;
+        if let Some(id) = self.selected_group()
+            && let Some(stack) = self.project.stacks.get(&id)
+        {
+            self.gap = stack.gap as f32;
+        }
         self.editor = Editor::new(
             self.project.layers[index]
                 .text
@@ -83,6 +91,7 @@ impl Studio {
             self.playing = None;
             self.time = saved.time;
             self.project = saved.project;
+            self.board_index = self.board_index.min(self.project.boards.len() - 1);
             self.selection = saved.selected;
             self.make_primary(saved.primary);
             self.scroll = self.scroll.min(self.project.layers.len().saturating_sub(1));
@@ -98,6 +107,14 @@ impl Studio {
         self.checkpoint();
         let start = self.project.layers.len();
         let mut primary = start;
+        let mut remap = std::collections::BTreeMap::new();
+        let mut next_id = self.project.free_group();
+        let existing: BTreeSet<_> = self
+            .project
+            .layers
+            .iter()
+            .flat_map(|l| l.groups.iter().copied())
+            .collect();
         for &index in &self.selection {
             if index == self.selected {
                 primary = self.project.layers.len()
@@ -105,11 +122,21 @@ impl Studio {
             let mut next = self.project.layers[index].clone();
             next.name.push_str(" copy");
             next.id = None;
-            next.x += 12.;
-            next.y += 12.;
-            for p in next.keys.values_mut() {
-                p.0 += 12.;
-                p.1 += 12.;
+            next.translate(12., 12.);
+            next.groups
+                .retain(|&id| self.members(id).is_subset(&self.selection));
+            for id in &mut next.groups {
+                *id = *remap.entry(*id).or_insert_with(|| {
+                    while existing.contains(&next_id) {
+                        next_id += 1;
+                    }
+                    let fresh = next_id;
+                    next_id += 1;
+                    if let Some(stack) = self.project.stacks.get(id).copied() {
+                        self.project.stacks.insert(fresh, stack);
+                    }
+                    fresh
+                });
             }
             self.project.layers.push(next);
         }
@@ -128,6 +155,9 @@ impl Studio {
         for &i in self.selection.iter().rev() {
             self.project.layers.remove(i);
         }
+        self.project
+            .stacks
+            .retain(|id, _| self.project.layers.iter().any(|l| l.groups.contains(id)));
         let last = self.project.layers.len() - 1;
         self.select(lowest.min(last));
         self.scroll = self.scroll.min(last);
@@ -158,25 +188,22 @@ impl Studio {
         self.rebuild();
     }
     pub fn group_bounds(&self) -> Rect {
-        let mut area = self.project.layers[self.selected].bounds(self.time);
-        for &i in &self.selection {
-            let r = self.project.layers[i].bounds(self.time);
-            let x = r.x.min(area.x);
-            let y = r.y.min(area.y);
-            area = Rect::new(
-                x,
-                y,
-                (area.x + area.w).max(r.x + r.w) - x,
-                (area.y + area.h).max(r.y + r.h) - y,
-            );
-        }
-        area
+        self.selection
+            .iter()
+            .map(|&i| self.project.layers[i].bounds(self.time))
+            .reduce(layout::union)
+            .unwrap()
     }
     pub fn arrange(&mut self, mode: Arrange) {
         self.checkpoint();
         let group = self.group_bounds();
         let canvas = if self.selection.len() == 1 {
-            Rect::new(0., 0., WIDTH, HEIGHT)
+            Rect::new(
+                0.,
+                0.,
+                self.project.boards[0][0].into(),
+                self.project.boards[0][1].into(),
+            )
         } else {
             group
         };

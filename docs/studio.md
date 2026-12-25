@@ -1,4 +1,4 @@
-# Canto Studio 2.0
+# Canto Studio 3.0
 
 ![Canto Studio editing a layered postcard](studio.png)
 
@@ -17,18 +17,35 @@ The editor opens an animated 640 × 420 postcard. Its artboard renders the same 
 | Zoom | Scroll over the canvas to zoom around the pointer. Use **+** and **−** to zoom at the viewport center. Click the zoom percentage or press **0** to fit. |
 | Pan | Drag with the middle button or hold **Alt/Option** while dragging. |
 | Select | Click a layer on the board or in the list. For overlapping polygons use the list. Picking uses rectangular bounds. Scroll the left column for additional layers. |
-| Group selection | Shift-click to include or exclude a layer. Drag a member to move the selection together. Escape keeps just the primary layer. The group is temporary. |
-| Move | Drag, or nudge with arrows. Hold Shift for ten-pixel steps. On animated layers this updates the current position key. |
+| Multi-select | Shift-click to include or exclude a layer. Drag a member to move the selection together. Escape keeps just the primary layer. |
+| Group | Click **Group** or press **G** to wrap the selection and any groups it touches. Use **Shift G** to ungroup. Groups can nest eight levels deep. |
+| Edit a group | Click a layer name to edit one child. Click its **G** badge to select the innermost group. Click a group in **Library** to select it at any depth. |
+| Reuse | Open **Library** and click **+** beside a group or imported image. A group copy gets independent layers, animation keys and layout. Library groups live on the canvas. |
+| Move | Drag, or nudge with arrows. Hold Shift for ten-pixel steps. On animated layers this updates the current position key. **Snap on** aligns the selection’s edges and center to the board and visible layers within four screen pixels. Mint guides mark the match. |
 | Align | In Design the six icons align the left, horizontal center, right, top, vertical center and bottom. A single layer aligns to the board. Multiple layers align to their combined bounds. |
-| Stack | Select at least two layers. Drag **Gap** horizontally, then click **Row** or **Column**. Objects stack from the current upper-left corner in spatial order. This writes positions once. |
+| Stack | For a temporary selection, drag **Gap** then click **Row** or **Column** for one-time placement in spatial order. For a group without subgroups, these buttons enable auto layout. The first layer in source order anchors the stack. Resize a member or scrub **Gap** to reflow. Click the active direction again to release. |
 | Resize and inspect | Drag the primary layer's lower-right handle or scrub a number horizontally. The six fields control X, Y, width, height, corner radius or text size, and opacity. |
 | Edit | Choose a color swatch for all selected non-image layers. Select a single text layer to type. Use **+ Text**, **+ Shape** or **Import PNG / SVG** to add a layer. |
 | Organize | Forward, Backward, Duplicate and Delete act on the selection. The eye toggles a single layer. A document must contain 1–128 layers. |
 | Undo | Use the toolbar, **Cmd/Ctrl Z** or **Cmd/Ctrl Shift Z**. One drag or grouped operation is a single history step. History holds 64 steps. |
 
+## Boards and constraints
+
+In **Boards**, click **+ Board** to copy the current size. Scrub **W** or **H** to resize. The first board defines the design dimensions and exported component size. Up to seven additional sizes preview the same content. Use the toolbar width button to cycle through them. Canvas editing uses the first board.
+
+Click the **px** or **%** chip beside X, Y, W or H to switch that dimension between fixed pixels and a proportion of the board. The setting applies to the selection. For example, set W to px and leave X as a percentage to preserve width while moving proportionally. On animated layers the constraint applies to the base position and key offsets remain in pixels. Studio computes auto layout at design time and exports explicit CSS positions. Artboard sizes do not generate media queries.
+
+## Shape and paint
+
+Choose **Style** on a box. Pick Box, Pill, Tri or Kite. Drag polygon points on the canvas, or click a node then **+ Node** to split the following edge or **− Node** to remove the point. Handles support 3–128 percentage-based vertices, including unitless zero.
+
+Click **+ Gradient** or edit an existing linear gradient. Select a stop, choose a swatch below it, and scrub **Angle**. **Use solid** retains the selected color. The visual controls support two to six hex stops with optional percentage positions and an angle in degrees. Edit other gradient forms in Source. A Design swatch replaces the entire fill.
+
+Apply **Soft** or **Deep** shadow, then scrub **X**, **Y** and **Blur**. **None** clears it. Source accepts additional runtime-supported box shadows.
+
 ## Timeline
 
-Each layer has a position track over three seconds at 10 ms resolution. Click the ruler to scrub, or use Home and End. The track shows the primary layer. **K** toggles position keys at the current time across the selection. Click a diamond to select it, then drag horizontally to retime that key. Dropping on an occupied time keeps the existing key. Use **[** and **]** or the transport arrows to step to adjacent keys. Press Space to play. The speed button cycles between 1×, 2× and 0.5× during preview. Export always uses the three-second linear loop.
+Each layer has a position track over three seconds at 10 ms resolution. Click the ruler to scrub, or use Home and End. The track shows the primary layer. **K** toggles position keys at the current time across the selection. Click a diamond to select it, then drag horizontally to retime that key. Dropping on an occupied time keeps the existing key. Use **[** and **]** or the transport arrows to step to adjacent keys. Press Space to play. The speed button cycles between 1×, 2× and 0.5× during preview. Drag either colored control on the easing graph to edit a cubic Bézier curve. Both axes stay within 0–1. **Linear** resets the curve and **Ease** selects a smooth ease-in-out. The curve applies to every segment of the position track. Export always uses the three-second loop.
 
 ## Live source editing
 
@@ -36,24 +53,39 @@ Each layer has a position track over three seconds at 10 ms resolution. Click th
 
 Choose **Source** or press **E**. Switch between the **view.ui** and **style.css** tabs, edit the code and watch the native preview. For example, change the sun's `50%` key to `transform: translate(0px, -62px);` and click Play. Invalid edits display a message and leave the last valid preview visible. **Apply** or **Cmd/Ctrl Enter** commits a valid draft as one undo step. **Cancel** or **Escape** discards it. Editing never writes back to the original files. Use Export to save a new bundle.
 
+## Rust bindings
+
+Select a single layer and open **Rust**. Choose the binding kind, type its name, then **Apply**. The Canto compiler checks the component before committing the change. For example, select Headline, choose **String** and enter `title`. Set the generated `Props.title` field when rendering. **Clear** removes a binding.
+
+| Kind | Input | Exported component |
+| --- | --- | --- |
+| String, i32, f32 | Text | Interpolate a typed prop as the layer text |
+| Visible | Any layer | Show the layer when a Boolean prop is true |
+| Click | Text | Button with an event variant such as `Open` |
+| Toggle | Text | Button bound to a Boolean prop |
+| Slider | Box | Slider bound to a normalized f32 prop |
+
+The canvas and `view.ui` retain the sample content. The compiled Postcard component substitutes live controls or data. Use lower-case initial letters for prop names and upper-case for event variants. Each layer can have one binding. Multiple layers may share a prop of the same type. See [the application guide](application.md#two-way-bindings-in-compiled-views) for the host update loop.
+
 ## Open and export
 
 Open a trusted `.canto`, `.ui` or `.css` document with **Open** or drop it onto the window. Export current work first because opening replaces the document. The importer first looks for a sibling with the same stem, then falls back to `view.ui` or `style.css`.
 
-Studio edits a **flat scene subset**. The full runtime accepts more CSS than the visual editor. Unsupported rules, properties, nested views, duplicate declarations and missing bindings are rejected. The editor emits canonical formatting and generated animation names. Use the original files for comments and authoring metadata.
+Studio stores a layered scene with group paths. Runtime elements remain flat to preserve stacking order. The full runtime accepts more CSS than the visual editor. Unsupported rules, properties, nested views, duplicate declarations and invalid bindings are rejected. The editor emits canonical formatting and generated animation names. Use the original files for comments and authoring metadata.
 
-- A plain `Window` contains `Box`, `Text` and `Image` children with unique simple IDs. The optional `data-name` stores the layer name. Every child has a corresponding ID rule. The root uses relative positioning, hidden overflow and a background.
-- Each child needs absolute positioning and explicit left, top, width and height. Use px or percentages. Percentages remain relative on the compact artboard. Layers support opacity, a uniform pixel radius, clip-path and `display: none` for hidden layers.
+- A `Window` contains `Box`, `Text` and `Image` children with unique simple IDs. The optional `data-name` stores the layer name. Optional `data-group` and `data-bind` attributes preserve group paths and Rust bindings. The root stores sizes and layout metadata in `data-boards` and `data-stacks`. Every child has a corresponding ID rule. The root uses relative positioning, hidden overflow and a background.
+- Each child needs absolute positioning and explicit left, top, width and height. Use px or percentages. Percentages remain relative on preview boards. Layers support opacity, a uniform pixel radius, clip-path and `display: none` for hidden layers.
 - A box supports a solid or gradient background. Text uses trimmed literal content, color, pixel font size, numeric font weight, and serif or sans-serif. An image uses `src="asset0"` through `asset127` and `object-fit: cover`. Keep the numbered files contiguous beside the source.
-- Position animation uses one named `3s linear infinite` track per animated layer. Stops contain `transform: translate(x, y)` with pixel offsets from the base position. Bindings, arbitrary style cascades, shared tracks and nested component editing remain outside this subset.
+- Position animation uses one named three-second infinite track with linear or cubic Bézier easing per animated layer. Stops contain `transform: translate(x, y)` with pixel offsets from the base position. Arbitrary style cascades, shared animation tracks, linked component instances, shader graphs and general nested runtime XML remain outside this editor.
 
 Click **Export** and choose a parent folder. Studio creates a new Postcard folder with a numeric suffix if necessary.
 
 | File | Use |
 | --- | --- |
-| `scene.canto` | Editable JSON model, including hidden layers and animation keys |
+| `scene.canto` | Editable JSON model, including groups, layouts, bindings and animation keys |
 | `view.ui` and `style.css` | Flat Canto view for runtime use and reimport |
-| `Postcard.ui` and `Postcard.css` | Compiled component fragment with a slot |
+| `Postcard.ui` and `Postcard.css` | Component fragment with a slot and typed bindings |
+| `postcard.rs` | Rust generated by Canto’s component compiler |
 | `assetN.png` or `assetN.svg` | Register bytes with your canvas as `assetN` before drawing |
 
 ## Edit the Vector HUD

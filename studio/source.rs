@@ -87,8 +87,30 @@ fn px(v: &str) -> Result<f32, String> {
 }
 fn keys(layer: &mut Layer, animation: &str, css: &mut Rules<'_>) -> Result<(), String> {
     let fields = animation.split_whitespace().collect::<Vec<_>>();
-    let [name, "3s", "linear", "infinite"] = fields.as_slice() else {
-        return Err("Only 3s linear infinite position tracks are editable".into());
+    let [name, "3s", controls @ .., "infinite"] = fields.as_slice() else {
+        return Err("Expected a 3s infinite position track".into());
+    };
+    let easing = controls.join(" ");
+    layer.easing = match easing.as_str() {
+        "linear" => None,
+        "ease" => Some([0.25, 0.1, 0.25, 1.]),
+        "ease-in" => Some([0.42, 0., 1., 1.]),
+        "ease-out" => Some([0., 0., 0.58, 1.]),
+        "ease-in-out" => Some([0.42, 0., 0.58, 1.]),
+        s => {
+            let values = s
+                .strip_prefix("cubic-bezier(")
+                .and_then(|s| s.strip_suffix(')'))
+                .ok_or("Expected linear or cubic-bezier easing")?;
+            Some(
+                values
+                    .split(',')
+                    .map(number)
+                    .collect::<Result<Vec<_>, _>>()?
+                    .try_into()
+                    .map_err(|_| "Expected four controls")?,
+            )
+        }
     };
     if !identifier(name) {
         return Err("Invalid keyframe name".into());
@@ -130,7 +152,11 @@ fn keys(layer: &mut Layer, animation: &str, css: &mut Rules<'_>) -> Result<(), S
     }
     Ok(())
 }
-fn layer(n: roxmltree::Node<'_, '_>, css: &mut Rules<'_>) -> Result<Layer, String> {
+fn layer(
+    n: roxmltree::Node<'_, '_>,
+    css: &mut Rules<'_>,
+    [width, height]: [u16; 2],
+) -> Result<Layer, String> {
     let tag = n.tag_name().name();
     if n.tag_name().namespace().is_some() || !matches!(tag, "Text" | "Image" | "Box") {
         return Err(format!("Unsupported layer <{tag}>"));
@@ -140,7 +166,8 @@ fn layer(n: roxmltree::Node<'_, '_>, css: &mut Rules<'_>) -> Result<Layer, Strin
     }
     if n.attributes().any(|a| {
         a.namespace().is_some()
-            || !(matches!(a.name(), "id" | "data-name") || a.name() == "src" && tag == "Image")
+            || !(matches!(a.name(), "id" | "data-name" | "data-group" | "data-bind")
+                || a.name() == "src" && tag == "Image")
     }) {
         return Err(format!("Unsupported attribute on <{tag}>"));
     }
@@ -165,10 +192,10 @@ fn layer(n: roxmltree::Node<'_, '_>, css: &mut Rules<'_>) -> Result<Layer, Strin
     let mut rect = [0.; 4];
     let mut pixels = [false; 4];
     for (i, (key, basis)) in [
-        ("left", WIDTH),
-        ("top", HEIGHT),
-        ("width", WIDTH),
-        ("height", HEIGHT),
+        ("left", width),
+        ("top", height),
+        ("width", width),
+        ("height", height),
     ]
     .into_iter()
     .enumerate()
@@ -192,6 +219,14 @@ fn layer(n: roxmltree::Node<'_, '_>, css: &mut Rules<'_>) -> Result<Layer, Strin
     }
     let mut l = Layer::new(n.attribute("data-name").unwrap_or(id), rect, "transparent");
     l.id = Some(id.into());
+    if let Some(path) = n.attribute("data-group") {
+        l.groups = path
+            .split('/')
+            .map(|v| v.parse().map_err(|_| "Invalid group ID"))
+            .collect::<Result<_, _>>()?;
+    }
+    l.binding = n.attribute("data-bind").map(Binding::parse).transpose()?;
+    l.shadow = p.remove("box-shadow").map(String::from);
     l.pixels = pixels;
     l.hidden = match p.remove("display") {
         Some("none") => true,
@@ -245,9 +280,11 @@ impl Project {
         let root = doc.root_element();
         if !root.has_tag_name("Window")
             || root.tag_name().namespace().is_some()
-            || root.attributes().next().is_some()
+            || root.attributes().any(|a| {
+                a.namespace().is_some() || !matches!(a.name(), "data-boards" | "data-stacks")
+            })
         {
-            return Err("Expected a plain <Window> root".into());
+            return Err("Expected a Studio <Window> root".into());
         }
         if root
             .children()
@@ -264,15 +301,55 @@ impl Project {
         }
         let background = window.remove("background").unwrap_or("transparent").into();
         finish(&window)?;
+        let boards = root
+            .attribute("data-boards")
+            .unwrap_or("640x420 480x420")
+            .split_whitespace()
+            .map(|v| {
+                let (w, h) = v.split_once('x').ok_or("Expected width x height")?;
+                Ok([
+                    w.parse().map_err(|_| "Invalid board width")?,
+                    h.parse().map_err(|_| "Invalid board height")?,
+                ])
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let base = *boards.first().ok_or("Missing artboard")?;
+        let mut stacks = BTreeMap::new();
+        for spec in root
+            .attribute("data-stacks")
+            .unwrap_or_default()
+            .split_whitespace()
+        {
+            let parts = spec.split(':').collect::<Vec<_>>();
+            let [id, axis @ ("row" | "column"), gap] = parts.as_slice() else {
+                return Err("Invalid stack".into());
+            };
+            let stack = Stack {
+                column: *axis == "column",
+                gap: gap.parse().map_err(|_| "Invalid stack gap")?,
+            };
+            if stacks
+                .insert(id.parse().map_err(|_| "Invalid stack group")?, stack)
+                .is_some()
+            {
+                return Err("Duplicate stack".into());
+            }
+        }
         let mut layers = vec![];
         for n in root.children().filter(|n| n.is_element()) {
             if layers.len() >= 128 {
                 return Err("128 layer limit".into());
             }
-            layers.push(layer(n, &mut css)?);
+            layers.push(layer(n, &mut css, base)?);
         }
         finish(&css)?;
-        let project = Project { layers, background };
+        let mut project = Project {
+            layers,
+            background,
+            boards,
+            stacks,
+        };
+        project.reflow();
         project.view()?;
         Ok(project)
     }
@@ -302,7 +379,13 @@ impl Project {
             .and_then(|s| s.to_str())
             .unwrap_or_default();
         match ext {
-            "canto" => serde_json::from_str(&read(path)?).map_err(|e| e.to_string()),
+            "canto" => {
+                let mut project: Self =
+                    serde_json::from_str(&read(path)?).map_err(|e| e.to_string())?;
+                project.validate_structure()?;
+                project.reflow();
+                Ok(project)
+            }
             "ui" | "css" => {
                 let (xml, css) = if ext == "ui" {
                     let pair = path.with_extension("css");

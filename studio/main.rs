@@ -1,9 +1,13 @@
 //! Canto Studio: a small visual editor built on the same renderer as its exports.
+mod binding;
+use binding::{Binding, Kind};
 mod design;
 mod draft;
+mod layout;
 mod panels;
 mod project;
 mod source;
+mod style;
 use canto_canvas::{
     desktop::FileDialog,
     editor::Editor,
@@ -28,6 +32,32 @@ use winit::{
 #[derive(Clone, Copy, Debug)]
 enum Tool {
     Select(usize),
+    Inspector(usize),
+    Bind(Kind),
+    SetBinding(bool),
+    Library,
+    Group,
+    Ungroup,
+    PickGroup(u32),
+    InsertGroup(u32),
+    InsertAsset(usize),
+    Stack(bool),
+    Snap,
+    Unit(usize),
+    Board(usize),
+    AddBoard,
+    RemoveBoard,
+    Dimension(usize),
+    Node(usize),
+    Shape(usize),
+    ChangeNodes(bool),
+    Gradient,
+    Stop(usize),
+    Angle,
+    Shadow(usize),
+    ShadowField(usize),
+    Curve(usize),
+    Easing(Option<[f32; 4]>),
     Eye(usize),
     Move,
     Pan,
@@ -92,7 +122,16 @@ struct Studio {
     playing: Option<Instant>,
     rate: f32,
     preview: bool,
-    compact: bool,
+    board_index: usize,
+    inspector: usize,
+    library: bool,
+    snap: bool,
+    guides: [Option<f32>; 2],
+    curve: Rect,
+    stop: usize,
+    node: usize,
+    binding_name: Editor,
+    kind: Kind,
     editor: Editor,
     message: String,
     mods: ModifiersState,
@@ -130,14 +169,26 @@ impl Studio {
             playing: None,
             rate: 1.,
             preview: false,
-            compact: false,
+            board_index: 0,
+            inspector: 0,
+            library: false,
+            snap: true,
+            guides: [None; 2],
+            curve: Rect::default(),
+            stop: 0,
+            node: 0,
+            kind: Kind::Visible,
+            binding_name: Editor::new("", false),
             editor: Editor::new("", false),
-            message: "Shift-click to group   ·   Scroll to zoom   ·   Alt-drag to pan".into(),
+            message:
+                "Shift-click to select   ·   G to group   ·   Scroll to zoom   ·   Alt-drag to pan"
+                    .into(),
             mods: ModifiersState::empty(),
             scroll: 0,
         }
     }
     fn rebuild(&mut self) {
+        self.project.reflow();
         match self.project.view() {
             Ok(v) => self.view = v,
             Err(e) => self.message = e,
@@ -195,7 +246,9 @@ impl Studio {
             self.time = 0;
             self.playing = None;
             self.preview = false;
-            self.compact = false;
+            self.board_index = 0;
+            self.library = false;
+            self.inspector = 0;
             self.drag = None;
         } else {
             let id = self.assets.len();
@@ -251,7 +304,11 @@ impl Studio {
             }
             if current.is_none() {
                 let Some(i) = top else { return };
-                self.select(i);
+                if let Some(&group) = self.project.layers[i].groups.first() {
+                    self.pick_group(group);
+                } else {
+                    self.select(i);
+                }
             }
             let i = self.selected;
             bounds = self.project.layers[i].bounds(self.time);
@@ -259,6 +316,47 @@ impl Studio {
         let i = self.selected;
         let count = self.project.layers.len();
         match tool {
+            Tool::Bind(kind) => {
+                self.kind = kind;
+                return;
+            }
+            Tool::SetBinding(apply) => {
+                self.set_binding(apply);
+                return;
+            }
+            Tool::Inspector(index) => {
+                self.inspector = index;
+                return;
+            }
+            Tool::Library => {
+                self.library = !self.library;
+                self.scroll = 0;
+                return;
+            }
+            Tool::Snap => {
+                self.snap = !self.snap;
+                return;
+            }
+            Tool::Stop(index) => {
+                self.stop = index;
+                return;
+            }
+            Tool::Board(index) => {
+                self.board_index = index;
+                self.fit();
+                return;
+            }
+            Tool::PickGroup(id) => {
+                self.pick_group(id);
+                return;
+            }
+            Tool::InsertGroup(id) => {
+                self.playing = None;
+                self.pick_group(id);
+                self.duplicate();
+                self.library = false;
+                return;
+            }
             Tool::Select(n) => {
                 if self.mods.shift_key() {
                     self.toggle(n)
@@ -319,8 +417,7 @@ impl Studio {
                 return;
             }
             Tool::Size => {
-                self.compact = !self.compact;
-                self.fit();
+                self.cycle_board();
                 return;
             }
             Tool::Open | Tool::Import => {
@@ -352,6 +449,18 @@ impl Studio {
         }
         self.playing = None;
         match tool {
+            Tool::Group => {
+                self.group();
+                return;
+            }
+            Tool::Ungroup => {
+                self.ungroup();
+                return;
+            }
+            Tool::Stack(column) => {
+                self.stack(column);
+                return;
+            }
             Tool::Arrange(mode) => {
                 self.arrange(mode);
                 return;
@@ -368,7 +477,16 @@ impl Studio {
                 self.reorder(up);
                 return;
             }
-            Tool::Field(_) | Tool::Seek | Tool::Move | Tool::Resize | Tool::Gap => {
+            Tool::Field(_)
+            | Tool::Seek
+            | Tool::Move
+            | Tool::Resize
+            | Tool::Gap
+            | Tool::Angle
+            | Tool::ShadowField(_)
+            | Tool::Dimension(_)
+            | Tool::Curve(_)
+            | Tool::Node(_) => {
                 self.dragged = false;
                 self.originals = self
                     .selection
@@ -380,6 +498,95 @@ impl Studio {
         }
         let l = &mut self.project.layers[i];
         match tool {
+            Tool::InsertAsset(a) => {
+                if count >= 128 {
+                    self.message = "128 layer limit".into();
+                    return;
+                }
+                let mut layer = Layer::new("Image", [192., 120., 256., 180.], COLORS[0]);
+                layer.asset = Some(a);
+                self.project.layers.push(layer);
+                self.select(count);
+                self.library = false;
+                self.scroll = 0;
+            }
+            Tool::Unit(n) => {
+                let fixed = !l.pixels[n];
+                for &id in &self.selection {
+                    self.project.layers[id].pixels[n] = fixed;
+                }
+            }
+            Tool::AddBoard => {
+                if self.project.boards.len() < 8 {
+                    let size = self.project.boards[self.board_index];
+                    self.board_index = self.project.boards.len();
+                    self.project.boards.push(size);
+                    self.fit();
+                }
+            }
+            Tool::RemoveBoard => {
+                if self.board_index > 0 {
+                    self.project.boards.remove(self.board_index);
+                    self.board_index -= 1;
+                    self.fit();
+                }
+            }
+            Tool::Shape(n) => {
+                l.radius = if n == 1 { l.w.max(l.h) } else { 0. };
+                l.clip = match n {
+                    2 => Some(style::TRIANGLE.into()),
+                    3 => Some(style::DIAMOND.into()),
+                    _ => None,
+                };
+                self.node = 0;
+            }
+            Tool::ChangeNodes(add) => {
+                if let Some(mut points) = style::polygon(l) {
+                    let i = self.node.min(points.len() - 1);
+                    if add && points.len() < 128 {
+                        let [x, y] = points[i];
+                        let [u, v] = points[(i + 1) % points.len()];
+                        points.insert(i + 1, [(x + u) / 2., (y + v) / 2.]);
+                        self.node = i + 1;
+                    } else if !add && points.len() > 3 {
+                        points.remove(i);
+                        self.node = i.min(points.len() - 1);
+                    }
+                    l.clip = Some(style::clip(&points));
+                }
+            }
+            Tool::Gradient => {
+                if let Some(g) = style::Gradient::parse(&l.color) {
+                    l.color = g.stops[self.stop.min(g.stops.len() - 1)]
+                        .split_whitespace()
+                        .next()
+                        .unwrap()
+                        .to_string();
+                } else {
+                    let first = if l.color.starts_with('#') {
+                        &l.color
+                    } else {
+                        COLORS[0]
+                    };
+                    l.color = format!("linear-gradient(135deg, {first}, {})", COLORS[3]);
+                }
+                self.stop = 0;
+            }
+            Tool::Shadow(n) => {
+                l.shadow = match n {
+                    1 => Some("0 4px 12px #17152f55".into()),
+                    2 => Some("0 12px 24px #17152f99".into()),
+                    _ => None,
+                }
+            }
+            Tool::Easing(easing) => {
+                for &j in &self.selection {
+                    let layer = &mut self.project.layers[j];
+                    if !layer.keys.is_empty() {
+                        layer.easing = easing;
+                    }
+                }
+            }
             Tool::Eye(n) => self.project.layers[n].hidden = !self.project.layers[n].hidden,
             Tool::Add(_) if count >= 128 => {
                 self.message = "128 layer limit".into();
@@ -395,9 +602,16 @@ impl Studio {
                 self.scroll = 0;
             }
             Tool::Color(n) => {
-                for &j in &self.selection {
-                    if self.project.layers[j].asset.is_none() {
-                        self.project.layers[j].color = COLORS[n].into()
+                if self.inspector == 1
+                    && let Some(mut gradient) = style::Gradient::parse(&l.color)
+                {
+                    gradient.recolor(self.stop.min(gradient.stops.len() - 1), COLORS[n]);
+                    l.color = gradient.css();
+                } else {
+                    for &j in &self.selection {
+                        if self.project.layers[j].asset.is_none() {
+                            self.project.layers[j].color = COLORS[n].into()
+                        }
                     }
                 }
             }
@@ -407,15 +621,34 @@ impl Studio {
                     let layer = &mut self.project.layers[id];
                     if remove {
                         layer.keys.remove(&self.time);
+                        if layer.keys.is_empty() {
+                            layer.easing = None;
+                        }
                     } else {
                         let r = layer.bounds(self.time);
                         layer.keys.insert(self.time, (r.x, r.y));
                     }
                 }
             }
-            Tool::Field(_) | Tool::Seek | Tool::Move | Tool::Resize | Tool::Gap => {
+            Tool::Field(_)
+            | Tool::Seek
+            | Tool::Move
+            | Tool::Resize
+            | Tool::Gap
+            | Tool::Angle
+            | Tool::ShadowField(_)
+            | Tool::Dimension(_)
+            | Tool::Curve(_)
+            | Tool::Node(_) => {
                 let value = match tool {
                     Tool::Gap => self.gap,
+                    Tool::Node(index) => {
+                        self.node = index;
+                        0.
+                    }
+                    Tool::Dimension(axis) => self.project.boards[self.board_index][axis] as f32,
+                    Tool::ShadowField(i) => style::shadow(l).map_or(0., |(dims, _)| dims[i]),
+                    Tool::Angle => style::Gradient::parse(&l.color).map_or(0., |g| g.angle),
                     Tool::Field(4) => {
                         if l.text.is_some() {
                             l.size
@@ -456,25 +689,73 @@ impl Studio {
             self.retime(t);
             return;
         }
-        if !self.dragged && !matches!(d.tool, Tool::Pan | Tool::Gap | Tool::Seek) {
+        let stack = if matches!(d.tool, Tool::Gap) {
+            self.selected_group()
+                .filter(|id| self.project.stacks.contains_key(id))
+        } else {
+            None
+        };
+        if !self.dragged
+            && !matches!(d.tool, Tool::Pan | Tool::Seek)
+            && (!matches!(d.tool, Tool::Gap) || stack.is_some())
+        {
             if dx.abs() < 0.5 && dy.abs() < 0.5 {
                 return;
             }
             self.checkpoint();
             self.dragged = true;
         }
+        let (x, y) = if matches!(d.tool, Tool::Move) {
+            self.snap_delta(x, y)
+        } else {
+            (x, y)
+        };
         let l = &mut self.project.layers[self.selected];
         match d.tool {
+            Tool::ShadowField(i) => {
+                if let Some((mut dims, ink)) = style::shadow(l) {
+                    dims[i] = (d.value + dx)
+                        .round()
+                        .clamp(if i == 2 { 0. } else { -100. }, 100.);
+                    let [x, y, blur] = dims;
+                    l.shadow = Some(format!("{x}px {y}px {blur}px {ink}"));
+                }
+            }
+            Tool::Angle => {
+                if let Some(mut gradient) = style::Gradient::parse(&l.color) {
+                    gradient.angle = (d.value + dx).round().rem_euclid(360.);
+                    l.color = gradient.css();
+                }
+            }
+            Tool::Dimension(axis) => {
+                self.project.boards[self.board_index][axis] =
+                    (d.value + dx).round().clamp(100., 4096.) as u16;
+                self.fit();
+            }
+            Tool::Node(index) => {
+                if let Some(mut points) = style::polygon(l)
+                    && let Some(p) = points.get_mut(index)
+                {
+                    let local = |v: f32| (1000. * v).round().clamp(0., 1000.) / 10.;
+                    *p = [
+                        local(((self.pointer.0 - self.board.x) / self.zoom - r.x) / r.w),
+                        local(((self.pointer.1 - self.board.y) / self.zoom - r.y) / r.h),
+                    ];
+                    l.clip = Some(style::clip(&points));
+                }
+            }
+            Tool::Curve(i) => {
+                let curve = l.easing.get_or_insert(LINEAR);
+                let control = |v: f32| (v.clamp(0., 1.) * 100.).round() / 100.;
+                curve[i] = control((self.pointer.0 - self.curve.x) / self.curve.w);
+                curve[i + 1] = control(1. - (self.pointer.1 - self.curve.y) / self.curve.h);
+            }
             Tool::Move => {
                 if self.originals.is_empty() {
                     l.position(self.time, (r.x + x).round(), (r.y + y).round())
                 } else {
                     for &(idx, b) in &self.originals {
-                        self.project.layers[idx].position(
-                            self.time,
-                            b.x + x.round(),
-                            b.y + y.round(),
-                        )
+                        self.project.layers[idx].position(self.time, b.x + x, b.y + y)
                     }
                 }
             }
@@ -484,7 +765,11 @@ impl Studio {
             }
             Tool::Gap => {
                 self.gap = (d.value + dx).round().clamp(0., 200.);
-                return;
+                if let Some(id) = stack {
+                    self.project.stacks.get_mut(&id).unwrap().gap = self.gap as u16;
+                } else {
+                    return;
+                }
             }
             Tool::Resize => {
                 l.w = (r.w + x).round().max(8.);
@@ -544,7 +829,22 @@ impl Scene for App {
             w.request_redraw();
             return;
         }
-        if s.project.layers[s.selected].text.is_some() && !s.preview && s.selection.len() == 1 {
+        if s.inspector == 3
+            && !s.preview
+            && s.selection.len() == 1
+            && s.binding_name.event(&self.canvas, w, &e)
+        {
+            if s.binding_name.focused() {
+                s.binding_name.synchronize_ime(w);
+            }
+            w.request_redraw();
+            return;
+        }
+        if s.inspector == 0
+            && s.project.layers[s.selected].text.is_some()
+            && !s.preview
+            && s.selection.len() == 1
+        {
             let version = s.editor.document.revision();
             if s.editor.event(&self.canvas, w, &e) {
                 if version != s.editor.document.revision() {
@@ -567,9 +867,14 @@ impl Scene for App {
                             || inside(s.viewport, s.pointer))
                 });
                 w.set_cursor(match hot.map(|x| x.1) {
-                    Some(Tool::Field(_) | Tool::Gap | Tool::KeyAt(_)) => {
-                        winit::window::CursorIcon::EwResize
-                    }
+                    Some(
+                        Tool::Field(_)
+                        | Tool::Gap
+                        | Tool::Angle
+                        | Tool::ShadowField(_)
+                        | Tool::Dimension(_)
+                        | Tool::KeyAt(_),
+                    ) => winit::window::CursorIcon::EwResize,
                     Some(Tool::Move) => winit::window::CursorIcon::Grab,
                     Some(Tool::Resize) => winit::window::CursorIcon::SeResize,
                     Some(_) => winit::window::CursorIcon::Pointer,
@@ -621,7 +926,7 @@ impl Scene for App {
                 if up {
                     s.scroll = s.scroll.saturating_sub(1)
                 } else {
-                    s.scroll = (s.scroll + 1).min(s.project.layers.len().saturating_sub(5))
+                    s.scroll = (s.scroll + 1).min(s.list_len().saturating_sub(1))
                 }
             }
             WindowEvent::ModifiersChanged(m) => s.mods = m.state(),
@@ -634,6 +939,14 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Character("g" | "G") if !s.preview => s.click(
+                        &mut self.canvas,
+                        if s.mods.shift_key() {
+                            Tool::Ungroup
+                        } else {
+                            Tool::Group
+                        },
+                    ),
                     Key::Character("e" | "E") if !s.preview => s.begin_source(),
                     Key::Character("0") => s.fit(),
                     Key::Character("[") => s.step_key(false),

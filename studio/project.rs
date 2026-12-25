@@ -1,15 +1,25 @@
 //! The editor and exporter share a single layout description. The preview
 //! actually parses the emitted XML and CSS, including all animation stops.
+use crate::binding::{Binding, Kind};
 use canto_canvas::{paint::Rect, ui::Ui};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt::Write, fs, path::Path};
 
-pub const WIDTH: f32 = 640.;
-pub const HEIGHT: f32 = 420.;
 pub const COLORS: [&str; 6] = [
     "#fff5d8", "#ffb66b", "#f47470", "#ac99ff", "#66dac7", "#17152f",
 ];
 pub const END: u16 = 300;
+pub const LINEAR: [f32; 4] = [0.25, 0.25, 0.75, 0.75];
+
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
+pub struct Stack {
+    pub column: bool,
+    pub gap: u16,
+}
+fn default_boards() -> Vec<[u16; 2]> {
+    vec![[640, 420], [480, 420]]
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Layer {
     pub name: String,
@@ -33,6 +43,11 @@ pub struct Layer {
     pub opacity: f32,
     pub clip: Option<String>,
     pub hidden: bool,
+    #[serde(default)]
+    pub groups: Vec<u32>,
+    pub binding: Option<Binding>,
+    pub shadow: Option<String>,
+    pub easing: Option<[f32; 4]>,
     pub keys: BTreeMap<u16, (f32, f32)>,
 }
 impl Layer {
@@ -56,6 +71,10 @@ impl Layer {
             opacity: 1.,
             clip: None,
             hidden: false,
+            binding: None,
+            shadow: None,
+            easing: None,
+            groups: vec![],
             keys: Default::default(),
         }
     }
@@ -64,6 +83,20 @@ impl Layer {
         l.text = Some(text.into());
         l.size = size;
         l
+    }
+    pub fn timing(&self) -> String {
+        match self.easing {
+            Some([a, b, c, d]) => format!("cubic-bezier({a},{b},{c},{d})"),
+            None => "linear".into(),
+        }
+    }
+    pub fn translate(&mut self, dx: f32, dy: f32) {
+        self.x += dx;
+        self.y += dy;
+        for (x, y) in self.keys.values_mut() {
+            *x += dx;
+            *y += dy;
+        }
     }
     pub fn bounds(&self, t: u16) -> Rect {
         let (mut x, mut y) = (self.x, self.y);
@@ -85,6 +118,15 @@ impl Layer {
             } else {
                 0.
             };
+            // Share the runtime easing implementation with canvas picking.
+            let f = if self.easing.is_some() && t2 > t1 {
+                let mut curve = canto_canvas::choreography::Timeline::default();
+                curve.key(0., 0., &self.timing()).expect("validated easing");
+                curve.key(1., 1., "linear").unwrap();
+                curve.sample(f)
+            } else {
+                f
+            };
             x = p.0 * (1. - f) + q.0 * f;
             y = p.1 * (1. - f) + q.1 * f;
         }
@@ -102,6 +144,10 @@ impl Layer {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Project {
     pub layers: Vec<Layer>,
+    #[serde(default = "default_boards")]
+    pub boards: Vec<[u16; 2]>,
+    #[serde(default)]
+    pub stacks: BTreeMap<u32, Stack>,
     #[serde(default = "default_background")]
     pub background: String,
 }
@@ -143,6 +189,8 @@ impl Default for Project {
             Some("polygon(0 10%, 29% 32%, 51% 18%, 70% 33%, 100% 0, 100% 100%, 0 100%)".into());
         Self {
             background: default_background(),
+            boards: default_boards(),
+            stacks: BTreeMap::new(),
             layers: vec![
                 sun,
                 ridge,
@@ -173,13 +221,51 @@ fn escape(s: &str) -> String {
 }
 impl Project {
     fn markup(&self, fragment: bool) -> (String, String) {
+        let [width, height] = self.boards[0];
+        let boards = self
+            .boards
+            .iter()
+            .map(|[w, h]| format!("{w}x{h}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let stacks = self
+            .stacks
+            .iter()
+            .map(|(id, s)| {
+                format!(
+                    "{}:{}:{}",
+                    id,
+                    if s.column { "column" } else { "row" },
+                    s.gap
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         let (root, selector) = if fragment {
+            let mut component = String::from("<Component>\n");
+            let mut props = std::collections::BTreeSet::new();
+            for binding in self.layers.iter().filter_map(|l| l.binding.as_ref()) {
+                if let Some(ty) = binding.kind.prop()
+                    && props.insert((&binding.name, ty))
+                {
+                    writeln!(
+                        component,
+                        r#"    <Prop name="{}" type="{ty}"/>"#,
+                        escape(&binding.name)
+                    )
+                    .unwrap();
+                }
+            }
+            component.push_str(r#"<Box class="postcard">"#);
             (
-                "<Component>\n<Box class=\"postcard\">",
-                ".postcard { width: 640px; height: 420px;",
+                component,
+                format!(".postcard {{ width: {width}px; height: {height}px;"),
             )
         } else {
-            ("<Window>", "Window {")
+            (
+                format!(r#"<Window data-boards="{boards}" data-stacks="{stacks}">"#),
+                String::from("Window {"),
+            )
         };
         let mut xml = format!("{root}\n");
         let mut css = format!(
@@ -206,19 +292,65 @@ impl Project {
                 (format!("id=\"{id}\""), format!("#{id}"), format!("move{i}"))
             };
             let attr = format!("{attr} data-name=\"{}\"", escape(&l.name));
-            if let Some(text) = &l.text {
-                writeln!(xml, "    <Text {attr}>{}</Text>", escape(text)).unwrap()
-            } else if let Some(index) = l.asset {
-                writeln!(xml, "    <Image {attr} src=\"asset{index}\"/>").unwrap()
+            let mut attr = attr;
+            if !l.groups.is_empty() {
+                let path = l
+                    .groups
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join("/");
+                write!(attr, r#" data-group="{path}""#).unwrap();
+            }
+            let mut tag = if l.text.is_some() {
+                "Text"
+            } else if l.asset.is_some() {
+                "Image"
             } else {
-                writeln!(xml, "    <Box {attr}/>").unwrap()
+                "Box"
+            };
+            let mut content = l.text.as_deref().map(escape);
+            if let Some(index) = l.asset {
+                write!(attr, r#" src="asset{index}""#).unwrap();
+            }
+            if let Some(binding) = &l.binding {
+                let name = escape(&binding.name);
+                if !fragment {
+                    write!(attr, r#" data-bind="{} {name}""#, binding.kind.label()).unwrap();
+                } else {
+                    match binding.kind {
+                        Kind::String | Kind::Integer | Kind::Float => {
+                            content = Some(format!("{{{name}}}"))
+                        }
+                        Kind::Visible => write!(attr, r#" if="{name}""#).unwrap(),
+                        kind => {
+                            let attribute = match kind {
+                                Kind::Click => "on-click",
+                                Kind::Toggle => "bind-checked",
+                                Kind::Slider => "bind-value",
+                                _ => unreachable!(),
+                            };
+                            tag = if kind == Kind::Slider {
+                                "Slider"
+                            } else {
+                                "Button"
+                            };
+                            write!(attr, r#" id="postcard-{id}" {attribute}="{name}""#).unwrap();
+                        }
+                    }
+                }
+            }
+            if let Some(text) = content {
+                writeln!(xml, "    <{tag} {attr}>{text}</{tag}>").unwrap();
+            } else {
+                writeln!(xml, "    <{tag} {attr}/>").unwrap();
             }
             writeln!(css, "\n{selector} {{\n    position: absolute;").unwrap();
             for (j, (key, n, basis)) in [
-                ("left", l.x, WIDTH),
-                ("top", l.y, HEIGHT),
-                ("width", l.w, WIDTH),
-                ("height", l.h, HEIGHT),
+                ("left", l.x, width as f32),
+                ("top", l.y, height as f32),
+                ("width", l.w, width as f32),
+                ("height", l.h, height as f32),
             ]
             .into_iter()
             .enumerate()
@@ -256,13 +388,17 @@ impl Project {
             } else {
                 writeln!(css, "    background: {};", l.color).unwrap();
             }
+            if let Some(shadow) = &l.shadow {
+                writeln!(css, "    box-shadow: {shadow};").unwrap();
+            }
             if let Some(clip) = &l.clip {
                 writeln!(css, "    clip-path: {clip};").unwrap();
             }
             if !l.keys.is_empty() {
+                let timing = l.timing();
                 writeln!(
                     css,
-                    "    animation: {animation} 3s linear infinite;\n}}\n@keyframes {animation} {{"
+                    "    animation: {animation} 3s {timing} infinite;\n}}\n@keyframes {animation} {{"
                 )
                 .unwrap();
                 for (&time, &(x, y)) in &l.keys {
@@ -292,8 +428,11 @@ impl Project {
         if self.layers.is_empty() || self.layers.len() > 128 {
             return Err("A project requires 1 to 128 layers".into());
         }
+        self.validate_structure()?;
         if self.layers.iter().any(|l| {
-            l.keys.keys().any(|&n| n > END)
+            l.easing
+                .is_some_and(|[a, b, c, d]| ![a, b, c, d].iter().all(|v| (0. ..=1.).contains(v)))
+                || l.keys.keys().any(|&n| n > END)
                 || l.w <= 0.
                 || l.h <= 0.
                 || l.size > 240.
@@ -305,9 +444,20 @@ impl Project {
         }) {
             return Err("Invalid layer or keyframe".into());
         }
+        if self.layers.iter().any(|l| l.binding.is_some()) {
+            for layer in &self.layers {
+                if let Some(binding) = &layer.binding
+                    && (!binding.kind.supports(layer) || !crate::source::identifier(&binding.name))
+                {
+                    return Err("Check the layer type and Rust identifier".into());
+                }
+            }
+            let (fragment, external) = self.markup(true);
+            canto_canvas::compiler::compile(&fragment, &external)?;
+        }
         let (xml, css) = self.source();
         let mut view = Ui::parse(&xml, &css)?;
-        view.try_layout(WIDTH, HEIGHT)?;
+        view.try_layout(self.boards[0][0].into(), self.boards[0][1].into())?;
         Ok(view)
     }
     pub fn export(&self, dir: &Path, assets: &[Vec<u8>]) -> Result<(), String> {
@@ -324,13 +474,14 @@ impl Project {
         }
         // A bundle must open in both runtime and compiled hosts.
         canto_canvas::compiler::compile(&xml, &css)?;
-        canto_canvas::compiler::compile(&fragment, &external)?;
+        let generated = canto_canvas::compiler::compile(&fragment, &external)?;
         fs::create_dir(dir).map_err(|e| e.to_string())?;
         let write = |name: &str, b: &[u8]| fs::write(dir.join(name), b).map_err(|e| e.to_string());
         write("view.ui", xml.as_bytes())?;
         write("style.css", css.as_bytes())?;
         write("Postcard.ui", fragment.as_bytes())?;
         write("Postcard.css", external.as_bytes())?;
+        write("postcard.rs", generated.rust.as_bytes())?;
         for (i, data) in assets.iter().enumerate() {
             write(
                 &format!(

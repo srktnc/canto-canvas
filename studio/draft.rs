@@ -9,6 +9,7 @@ pub struct Draft {
     pub preview: Ui,
     pub error: Option<String>,
     candidate: Option<Project>,
+    pub boards: Vec<[u16; 2]>,
 }
 fn highlight(_row: usize, line: &str) -> Vec<Span> {
     let start = line.len() - line.trim_start().len();
@@ -60,6 +61,7 @@ impl Draft {
             tab: 1,
             preview: project.view()?,
             candidate: Some(project.clone()),
+            boards: project.boards.clone(),
             error: None,
         })
     }
@@ -83,6 +85,7 @@ impl Draft {
         match result {
             Ok((project, view)) => {
                 self.preview = view;
+                self.boards = project.boards.clone();
                 self.candidate = Some(project);
                 self.error = None;
             }
@@ -113,6 +116,7 @@ impl Studio {
             self.checkpoint();
             self.project = project;
             self.view = draft.preview;
+            self.board_index %= self.project.boards.len();
             self.select(self.selected.min(self.project.layers.len() - 1));
             self.scroll = 0;
             self.message = "Applied source changes. Undo restores the previous document.".into();
@@ -127,6 +131,7 @@ impl Studio {
             match event.logical_key {
                 Key::Named(NamedKey::Escape) => {
                     active.focus(w, false);
+                    self.board_index %= self.project.boards.len();
                     self.draft = None;
                     self.playing = None;
                     return;
@@ -180,11 +185,12 @@ impl Studio {
                     Tool::Tab(i) => draft.tab = *i,
                     Tool::Apply => self.apply_source(),
                     Tool::Cancel => {
+                        self.board_index %= self.project.boards.len();
                         self.draft = None;
                         self.playing = None;
                     }
                     Tool::Play => self.start(),
-                    Tool::Size => self.compact = !self.compact,
+                    Tool::Size => self.board_index = (self.board_index + 1) % draft.boards.len(),
                     _ => (),
                 }
             }
