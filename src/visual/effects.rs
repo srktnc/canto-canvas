@@ -104,7 +104,7 @@ impl Clip {
         match kind {
             "circle" | "ellipse" => {
                 let (size, position) = args.split_once(" at ").unwrap_or((args, "50% 50%"));
-                let center = point(position)?;
+                let center = super::position(position)?;
                 if kind == "circle" {
                     Ok(Self::Circle(Length::parse(size)?, center))
                 } else {

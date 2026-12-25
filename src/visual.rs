@@ -108,6 +108,31 @@ impl Length {
     }
 }
 
+fn position(v: &str) -> Result<[Length; 2], String> {
+    let values = parts(v)?;
+    let (x, y) = match values.as_slice() {
+        [y @ ("top" | "bottom")] => ("center", *y),
+        [x] => (*x, "center"),
+        [y @ ("top" | "bottom"), x] => (*x, *y),
+        ["center", x @ ("left" | "right")] => (*x, "center"),
+        [x, y] => (*x, *y),
+        _ => return Err(format!("invalid position {v}")),
+    };
+    let x = match x {
+        "left" => Length::Fraction(0.),
+        "center" => Length::Fraction(0.5),
+        "right" => Length::Fraction(1.),
+        _ => Length::parse(x)?,
+    };
+    let y = match y {
+        "top" => Length::Fraction(0.),
+        "center" => Length::Fraction(0.5),
+        "bottom" => Length::Fraction(1.),
+        _ => Length::parse(y)?,
+    };
+    Ok([x, y])
+}
+
 enum Background {
     Color(Color),
     Image(String),
@@ -155,7 +180,7 @@ impl Fit {
             _ => Err(format!("invalid image fit {v}")),
         }
     }
-    fn draw(self, c: &mut Canvas, r: Rect, name: &str, path: &Path) {
+    fn draw(self, c: &mut Canvas, r: Rect, name: &str, path: &Path, pos: [Length; 2]) {
         let Some(id) = c.image(name) else { return };
         let Ok(size) = c.vg.image_size(id) else {
             return;
@@ -176,7 +201,7 @@ impl Fit {
         } else {
             (w * factor, h * factor)
         };
-        let (x, y) = (r.x + (r.w - w) * 0.5, r.y + (r.h - h) * 0.5);
+        let (x, y) = (r.x + pos[0].resolve(r.w - w), r.y + pos[1].resolve(r.h - h));
         c.vg.save();
         c.vg.intersect_scissor(x, y, w, h);
         c.vg.fill_path(path, &Paint::image(id, x, y, w, h, 0., 1.));
@@ -193,6 +218,8 @@ pub(crate) struct Decoration {
     text_shadows: Vec<Shadow>,
     object_fit: Fit,
     bg_fit: Fit,
+    object_pos: Option<[Length; 2]>,
+    bg_pos: Option<[Length; 2]>,
 }
 impl Decoration {
     pub fn border_widths(&self) -> [f32; 4] {
@@ -210,6 +237,8 @@ impl Decoration {
                         .collect::<Result<_, _>>()?
                 }
             }
+            "object-position" => self.object_pos = Some(position(v)?),
+            "background-position" => self.bg_pos = Some(position(v)?),
             "background-size" => self.bg_fit = Fit::parse(v)?,
             "object-fit" => self.object_fit = Fit::parse(v)?,
             "box-shadow" | "text-shadow" => {
@@ -244,7 +273,13 @@ impl Decoration {
         let rect = Rect::new(r.x + l, r.y + t, r.w - l - right, r.h - t - b);
         let mut p = Path::new();
         p.rect(rect.x, rect.y, rect.w, rect.h);
-        self.object_fit.draw(c, rect, name, &p);
+        self.object_fit.draw(
+            c,
+            rect,
+            name,
+            &p,
+            self.object_pos.unwrap_or([Length::Fraction(0.5); 2]),
+        );
         c.vg.restore();
     }
     pub fn text_shadows(&self, c: &mut Canvas, r: Rect, text: &str, p: &Paint, align: Align) {
@@ -283,7 +318,13 @@ impl Decoration {
                 match layer {
                     Background::Color(value) => c.vg.fill_path(&path, &Paint::color(*value)),
                     Background::Gradient(g) => c.vg.fill_path(&path, &g.paint(r)),
-                    Background::Image(name) => self.bg_fit.draw(c, r, name, &path),
+                    Background::Image(name) => self.bg_fit.draw(
+                        c,
+                        r,
+                        name,
+                        &path,
+                        self.bg_pos.unwrap_or([Length::Fraction(0.); 2]),
+                    ),
                 }
             }
         }
@@ -297,6 +338,15 @@ impl Decoration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn object_positions_use_remaining_space() {
+        let p = position("bottom right").unwrap();
+        assert_eq!(p[0].resolve(-40.), -40.);
+        assert_eq!(p[1].resolve(20.), 20.);
+        let p = position("left").unwrap();
+        assert_eq!(p[1].resolve(20.), 10.);
+        assert!(position("left right").is_err());
+    }
     #[test]
     fn shadow_layers_and_assets() {
         let mut d = Decoration::default();

@@ -3,6 +3,7 @@ use std::f32::consts::{FRAC_PI_2, PI, SQRT_2, TAU};
 
 enum Kind {
     Linear(f32),
+    Corner(f32, f32),
     Radial(bool),
     Conic(f32),
 }
@@ -27,11 +28,7 @@ impl Gradient {
                 .map(|s| ("", s))
                 .or_else(|| first.split_once(" at "));
             if let Some((prefix, pos)) = first_at {
-                let coords = parts(pos)?;
-                if coords.len() != 2 {
-                    return Err(format!("invalid gradient position {pos}"));
-                }
-                center = [Length::parse(coords[0])?, Length::parse(coords[1])?];
+                center = position(pos)?;
                 first = prefix;
                 stops = &fields[1..];
             }
@@ -39,20 +36,23 @@ impl Gradient {
         let kind = match kind {
             "linear-gradient" => {
                 let dir = match first {
-                    "to left" => Some(-FRAC_PI_2),
-                    "to right" => Some(FRAC_PI_2),
-                    "to bottom" => Some(PI),
-                    "to top" => Some(0.),
-                    "to right top" | "to top right" => Some(PI / 4.),
-                    "to right bottom" | "to bottom right" => Some(3. * PI / 4.),
-                    "to left bottom" | "to bottom left" => Some(-3. * PI / 4.),
-                    "to left top" | "to top left" => Some(-PI / 4.),
-                    _ => angle(first).ok(),
+                    "to left" => Kind::Linear(-FRAC_PI_2),
+                    "to right" => Kind::Linear(FRAC_PI_2),
+                    "to bottom" => Kind::Linear(PI),
+                    "to top" => Kind::Linear(0.),
+                    "to right top" | "to top right" => Kind::Corner(1., -1.),
+                    "to right bottom" | "to bottom right" => Kind::Corner(1., 1.),
+                    "to left bottom" | "to bottom left" => Kind::Corner(-1., 1.),
+                    "to left top" | "to top left" => Kind::Corner(-1., -1.),
+                    _ if first.starts_with("to ") => {
+                        return Err(format!("unknown gradient direction {first}"));
+                    }
+                    _ => Kind::Linear(angle(first).unwrap_or(PI)),
                 };
-                if dir.is_some() {
+                if first.starts_with("to ") || angle(first).is_ok() {
                     stops = &fields[1..]
                 }
-                Kind::Linear(dir.unwrap_or(PI))
+                dir
             }
             "radial-gradient" => {
                 if matches!(first, "circle" | "ellipse") {
@@ -147,12 +147,17 @@ impl Gradient {
     pub fn paint(&self, r: Rect) -> Paint {
         let (x, y) = (self.center[0].resolve(r.w), self.center[1].resolve(r.h));
         let (cx, cy) = (x + r.x, y + r.y);
+        let linear = |dx: f32, dy: f32| {
+            let len = dx.abs() * r.w + dy.abs() * r.h;
+            let (w, h) = (dx * len * 0.5, dy * len * 0.5);
+            Paint::linear_gradient_stops(cx - w, cy - h, cx + w, cy + h, self.resolve(len))
+        };
         match self.kind {
-            Kind::Linear(a) => {
-                let (dx, dy) = (a.sin(), -a.cos());
-                let len = dx.abs() * r.w + dy.abs() * r.h;
-                let (w, h) = (dx * len * 0.5, dy * len * 0.5);
-                Paint::linear_gradient_stops(cx - w, cy - h, cx + w, cy + h, self.resolve(len))
+            Kind::Linear(a) => linear(a.sin(), -a.cos()),
+            // Opposite corners on the perpendicular diagonal share the midpoint color.
+            Kind::Corner(x, y) => {
+                let d = r.w.hypot(r.h);
+                linear(x * r.h / d, y * r.w / d)
             }
             Kind::Radial(circle) => {
                 let (rx, ry) = (x.max(r.w - x), y.max(r.h - y));
