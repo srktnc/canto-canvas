@@ -8,6 +8,8 @@ struct Selection {
     caret: usize,
 }
 struct Change {
+    before_extra: Vec<Selection>,
+    after_extra: Vec<Selection>,
     before: Selection,
     after: Selection,
     at: usize,
@@ -15,11 +17,12 @@ struct Change {
     inserted: String,
 }
 
-/// Indexed text with single-caret editing and a bounded, delta-based undo log.
+/// Indexed text with multi-caret editing and a bounded, delta-based undo log.
 pub struct Document {
     text: String,
     starts: Vec<usize>,
     selection: Selection,
+    extra: Vec<Selection>,
     undo: VecDeque<Change>,
     redo: Vec<Change>,
     multiline: bool,
@@ -40,6 +43,7 @@ impl Document {
             text,
             starts,
             selection: Selection::default(),
+            extra: vec![],
             undo: VecDeque::new(),
             redo: vec![],
             multiline,
@@ -76,13 +80,13 @@ impl Document {
             .count()
     }
     pub fn selection(&self) -> Range<usize> {
-        let (a, b) = (self.selection.anchor, self.selection.caret);
-        a.min(b)..a.max(b)
+        self.selection.range()
     }
     pub fn selected_text(&self) -> &str {
         &self.text[self.selection()]
     }
     pub fn select_all(&mut self) {
+        self.extra.clear();
         self.selection = Selection {
             anchor: 0,
             caret: self.text.len(),
@@ -90,6 +94,10 @@ impl Document {
     }
     fn snap(&self, index: usize) -> usize {
         let index = index.min(self.text.len());
+        let b = self.text.as_bytes();
+        if index == 0 || index == b.len() || (b[index].is_ascii() && b[index - 1].is_ascii()) {
+            return index;
+        }
         let row = self.row_at(index);
         let start = self.starts[row];
         self.line(row)
@@ -99,6 +107,7 @@ impl Document {
             .unwrap_or_else(|| self.line_range(row).end)
     }
     pub fn move_to(&mut self, pos: usize, extend: bool) {
+        self.extra.clear();
         let pos = self.snap(pos);
         if !extend {
             self.selection.anchor = pos
@@ -117,8 +126,7 @@ impl Document {
             .map_or(line.len(), |(i, _)| i);
         self.move_to(self.starts[row] + column, extend);
     }
-    fn adjacent(&self, forward: bool) -> usize {
-        let caret = self.caret();
+    fn neighbor(&self, caret: usize, forward: bool) -> usize {
         if forward {
             self.text[caret..]
                 .graphemes(true)
@@ -134,7 +142,7 @@ impl Document {
     pub fn move_horizontal(&mut self, forward: bool, extend: bool) {
         let range = self.selection();
         let pos = if extend || range.is_empty() {
-            self.adjacent(forward)
+            self.neighbor(self.caret(), forward)
         } else if forward {
             range.end
         } else {
@@ -143,18 +151,27 @@ impl Document {
         self.move_to(pos, extend)
     }
     pub fn delete(&mut self, forward: bool) {
+        if !self.extra.is_empty() {
+            return self.delete_many(forward);
+        }
         let mut range = self.selection();
         if range.is_empty() {
             if forward {
-                range.end = self.adjacent(true)
+                range.end = self.neighbor(self.caret(), true)
             } else {
-                range.start = self.adjacent(false)
+                range.start = self.neighbor(self.caret(), false)
             }
         }
         self.replace(range, "");
     }
     pub fn insert(&mut self, input: &str) {
-        self.replace(self.selection(), &normalize(input, self.multiline));
+        let input = normalize(input, self.multiline);
+        if self.extra.is_empty() {
+            self.replace(self.selection(), &input)
+        } else {
+            let ranges = self.selections().collect();
+            self.edit_many(ranges, &input, true)
+        }
     }
     fn splice(&mut self, range: Range<usize>, s: &str) {
         // Only scan inserted bytes. Offsets after the replacement shift together.
@@ -171,20 +188,35 @@ impl Document {
         self.revision = self.revision.wrapping_add(1);
     }
     fn replace(&mut self, range: Range<usize>, s: &str) {
+        self.transact(range, s, &[])
+    }
+    fn transact(&mut self, range: Range<usize>, s: &str, carets: &[usize]) {
         if range.is_empty() && s.is_empty() {
             return;
         }
         let before = self.selection;
+        let before_extra = std::mem::take(&mut self.extra);
         let removed = self.text[range.clone()].to_owned();
         let at = range.start;
         self.splice(range, s);
-        self.move_to(at + s.len(), false);
+        self.move_to(carets.first().copied().unwrap_or(at + s.len()), false);
+        for &p in carets.iter().skip(1) {
+            let caret = self.snap(p);
+            if caret != self.caret() && self.extra.last().is_none_or(|s| s.caret != caret) {
+                self.extra.push(Selection {
+                    anchor: caret,
+                    caret,
+                });
+            }
+        }
         self.redo.clear();
         if self.undo.len() >= 256 {
             self.undo.pop_front();
         }
         self.undo.push_back(Change {
             before,
+            before_extra,
+            after_extra: self.extra.clone(),
             after: self.selection,
             at,
             removed,
@@ -201,6 +233,7 @@ impl Document {
         if let Some(c) = self.undo.pop_back() {
             self.splice(c.at..c.at + c.inserted.len(), &c.removed);
             self.selection = c.before;
+            self.extra.clone_from(&c.before_extra);
             self.redo.push(c);
         }
     }
@@ -208,6 +241,7 @@ impl Document {
         if let Some(c) = self.redo.pop() {
             self.splice(c.at..c.at + c.removed.len(), &c.inserted);
             self.selection = c.after;
+            self.extra.clone_from(&c.after_extra);
             self.undo.push_back(c);
         }
     }
@@ -267,5 +301,6 @@ mod tests {
     }
 }
 
+mod multicursor;
 mod view;
 pub use view::{Editor, Highlighter, Span, rust_syntax};
