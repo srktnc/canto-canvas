@@ -99,6 +99,9 @@ impl Animations {
 
     /// CSS longhand lists repeat across the named animations.
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        if self.0.is_empty() {
+            return Err(format!("{key} needs a preceding animation declaration"));
+        }
         let fields = list(value)?;
         if fields.iter().any(|item| item.len() != 1) {
             return Err(format!("invalid {key}: {value}"));
@@ -261,6 +264,26 @@ impl Animation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reject_orphan_longhands_and_malformed_easing() {
+        assert!(
+            Animations::default()
+                .set("animation-delay", "200ms")
+                .is_err()
+        );
+        let frames = HashMap::from([(
+            "fade",
+            Keyframes::parse("from{opacity:0}to{opacity:1}").unwrap(),
+        )]);
+        let mut a = Animations::parse("fade 1s", &frames).unwrap();
+        assert!(
+            a.set("animation-timing-function", "steps(2, bogus)")
+                .is_err()
+        );
+        assert!(a.set("animation-direction", "clockwise").is_err());
+        assert!(a.set("animation-unknown", "any").is_err());
+    }
+
     #[test]
     fn combine_animations_and_pause_one() {
         let frames = HashMap::from([
