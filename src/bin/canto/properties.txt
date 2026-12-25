@@ -15,6 +15,7 @@ animation-timing-function
 aspect-ratio
 backdrop-filter
 background
+background-blend-mode
 background-clip
 background-color
 background-image
@@ -81,7 +82,9 @@ border-width
 bottom
 box-shadow
 box-sizing
+clip
 clip-path
+clip-rule
 color
 color-scheme
 column-gap
@@ -117,9 +120,12 @@ grid-auto-flow
 grid-auto-rows
 grid-column
 grid-column-end
+grid-column-gap
 grid-column-start
+grid-gap
 grid-row
 grid-row-end
+grid-row-gap
 grid-row-start
 grid-template
 grid-template-areas
@@ -256,6 +262,8 @@ text-decoration
 text-decoration-line
 text-overflow
 text-shadow
+text-wrap
+text-wrap-mode
 top
 transform
 transform-origin
@@ -270,6 +278,7 @@ vector-effect
 visibility
 white-space
 width
+word-wrap
 x
 y
 z-index

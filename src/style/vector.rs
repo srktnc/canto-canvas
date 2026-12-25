@@ -278,33 +278,7 @@ impl Vector {
                     path.close()
                 }
             }
-            "Path" => {
-                for e in g.path.as_ref()?.elements() {
-                    let pt = |p: &kurbo::Point| (p.x as f32 + r.x, p.y as f32 + r.y);
-                    match e {
-                        PathEl::MoveTo(p) => {
-                            let (x, y) = pt(p);
-                            path.move_to(x, y)
-                        }
-                        PathEl::LineTo(p) => {
-                            let (x, y) = pt(p);
-                            path.line_to(x, y)
-                        }
-                        PathEl::QuadTo(a, p) => {
-                            let (ax, ay) = pt(a);
-                            let (x, y) = pt(p);
-                            path.quad_to(ax, ay, x, y)
-                        }
-                        PathEl::CurveTo(a, b, p) => {
-                            let (ax, ay) = pt(a);
-                            let (bx, by) = pt(b);
-                            let (x, y) = pt(p);
-                            path.bezier_to(ax, ay, bx, by, x, y)
-                        }
-                        PathEl::ClosePath => path.close(),
-                    }
-                }
-            }
+            "Path" => return Some(svg_path(g.path.as_ref()?, r)),
             _ => return None,
         }
         Some(path)
@@ -350,6 +324,38 @@ impl Vector {
             fill(c)
         }
     }
+}
+
+pub(crate) fn svg_path(curve: &BezPath, r: Rect) -> Path {
+    let mut path = Path::new();
+
+    for e in curve.elements() {
+        let pt = |p: &kurbo::Point| (p.x as f32 + r.x, p.y as f32 + r.y);
+        match e {
+            PathEl::MoveTo(p) => {
+                let (x, y) = pt(p);
+                path.move_to(x, y)
+            }
+            PathEl::LineTo(p) => {
+                let (x, y) = pt(p);
+                path.line_to(x, y)
+            }
+            PathEl::QuadTo(a, p) => {
+                let (ax, ay) = pt(a);
+                let (x, y) = pt(p);
+                path.quad_to(ax, ay, x, y)
+            }
+            PathEl::CurveTo(a, b, p) => {
+                let (ax, ay) = pt(a);
+                let (bx, by) = pt(b);
+                let (x, y) = pt(p);
+                path.bezier_to(ax, ay, bx, by, x, y)
+            }
+            PathEl::ClosePath => path.close(),
+        }
+    }
+
+    path
 }
 
 #[cfg(test)]

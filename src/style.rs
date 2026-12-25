@@ -3,6 +3,7 @@ mod colors;
 mod functions;
 mod timing;
 mod vector;
+pub(crate) use vector::svg_path;
 mod wide;
 pub(crate) use colors::color;
 mod scroll;
@@ -436,6 +437,13 @@ impl Style {
                 let mut patch = Patch::default();
                 patch.set(key, v)?;
                 patch.apply(&mut self.base);
+            }
+            ("word-wrap", _) => {
+                self.text.set("overflow-wrap", v)?;
+            }
+            ("text-wrap" | "text-wrap-mode", "wrap" | "nowrap") => {
+                self.text
+                    .set("white-space", if v == "wrap" { "normal" } else { "nowrap" })?;
             }
             ("transition", _) => self.transitions = Transitions::parse(v)?,
             ("order", _) => self.order = v.parse().map_err(|_| "expected integer order")?,

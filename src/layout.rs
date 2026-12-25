@@ -363,6 +363,9 @@ fn logical_edges<T: Copy>(
 pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
     let v = v.trim();
     let key = match key {
+        "grid-gap" => "gap",
+        "grid-row-gap" => "row-gap",
+        "grid-column-gap" => "column-gap",
         "overflow-inline" => "overflow-x",
         "overflow-block" => "overflow-y",
         "inline-size" => "width",

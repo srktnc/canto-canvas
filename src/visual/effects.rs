@@ -4,6 +4,7 @@ use femtovg::{BlendMode, MaskKind};
 #[derive(Default)]
 pub(super) struct Effects {
     clip: Option<Clip>,
+    clip_rule: FillRule,
     backdrop: f32,
     blend: Option<BlendMode>,
     isolated: bool,
@@ -66,7 +67,7 @@ fn filter_chain(s: &str) -> Result<Vec<Pass>, String> {
     }
     Ok(passes)
 }
-fn blend(v: &str) -> Result<Option<BlendMode>, String> {
+pub(super) fn blend(v: &str) -> Result<Option<BlendMode>, String> {
     Ok(Some(match v {
         "normal" => return Ok(None),
         "multiply" => BlendMode::Multiply,
@@ -90,6 +91,8 @@ fn blend(v: &str) -> Result<Option<BlendMode>, String> {
 }
 
 enum Clip {
+    Svg(kurbo::BezPath),
+    Rect([Length; 4]),
     Circle(Length, [Length; 2]),
     Ellipse([Length; 2], [Length; 2]),
     Inset([Length; 4], Length),
@@ -106,6 +109,37 @@ impl Clip {
     fn parse(s: &str) -> Result<Self, String> {
         let (kind, args) = function(s)?;
         match kind {
+            "path" => {
+                let mut input = Parser::new(args);
+                let data = input
+                    .expect_string()
+                    .map_err(|_| "expected quoted SVG path")?;
+                Ok(Self::Svg(
+                    kurbo::BezPath::from_svg(data).map_err(|_| "invalid SVG clip path")?,
+                ))
+            }
+            "rect" => {
+                let mut items = list(args)?;
+                if items.len() == 1 {
+                    items = parts(args)?;
+                }
+                let [t, b, c, d] = items.as_slice() else {
+                    return Err("rect needs four lengths".into());
+                };
+                let len = |v: &str, default| {
+                    if v == "auto" {
+                        Ok(Length::Fraction(default))
+                    } else {
+                        Length::parse(v)
+                    }
+                };
+                Ok(Self::Rect([
+                    len(t, 0.)?,
+                    len(b, 1.)?,
+                    len(c, 1.)?,
+                    len(d, 0.)?,
+                ]))
+            }
             "circle" | "ellipse" => {
                 let (size, position) = args.split_once(" at ").unwrap_or((args, "50% 50%"));
                 let center = super::position(position)?;
@@ -140,6 +174,17 @@ impl Clip {
         let mut path = Path::new();
         let at = |pt: &[Length; 2]| (r.x + pt[0].resolve(r.w), r.y + pt[1].resolve(r.h));
         match self {
+            Self::Svg(curve) => return crate::style::svg_path(curve, r),
+            Self::Rect([top, right, bottom, left]) => {
+                let x = left.resolve(r.w);
+                let y = top.resolve(r.h);
+                path.rect(
+                    r.x + x,
+                    r.y + y,
+                    (right.resolve(r.w) - x).max(0.),
+                    (bottom.resolve(r.h) - y).max(0.),
+                )
+            }
             Self::Circle(radius, center) => {
                 let (x, y) = at(center);
                 path.circle(
@@ -221,6 +266,22 @@ impl Effects {
                 }
             }
             "mix-blend-mode" => self.blend = blend(v)?,
+            "clip-rule" => {
+                self.clip_rule = match v {
+                    "evenodd" => FillRule::EvenOdd,
+                    "nonzero" => FillRule::NonZero,
+                    _ => return Err(format!("invalid clip rule {v}")),
+                }
+            }
+            "clip" => {
+                self.clip = if v == "auto" {
+                    None
+                } else if v.starts_with("rect(") {
+                    Some(Clip::parse(v)?)
+                } else {
+                    return Err("clip expects rect() or auto".into());
+                }
+            }
             "clip-path" => {
                 self.clip = if v == "none" {
                     None
@@ -245,7 +306,7 @@ impl Decoration {
     pub fn begin(&self, c: &mut Canvas, r: Rect) {
         let fx = &self.effects;
         if let Some(clip) = &fx.clip {
-            c.vg.clip_path(&clip.path(r), FillRule::NonZero)
+            c.vg.clip_path(&clip.path(r), fx.clip_rule)
         }
         if fx.backdrop > 0. {
             // No readable backdrop while a different ancestor capture is open.

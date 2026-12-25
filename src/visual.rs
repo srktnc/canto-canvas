@@ -245,6 +245,7 @@ impl Fit {
 #[derive(Default)]
 pub(crate) struct Decoration {
     backgrounds: Vec<Background>,
+    bg_blends: Vec<Option<femtovg::BlendMode>>,
     effects: effects::Effects,
     border: Border,
     outline: Option<Box<Border>>,
@@ -315,6 +316,12 @@ impl Decoration {
     }
     pub fn set(&mut self, key: &str, v: &str) -> Result<bool, String> {
         match key {
+            "background-blend-mode" => {
+                self.bg_blends = list(v)?
+                    .into_iter()
+                    .map(effects::blend)
+                    .collect::<Result<_, _>>()?
+            }
             "background" | "background-image" => {
                 self.backgrounds = if v == "none" {
                     vec![]
@@ -433,12 +440,24 @@ impl Decoration {
             shadow.paint(c, r, radii)
         }
         if bg.a > 0. || !self.backgrounds.is_empty() {
+            let blend = !self.backgrounds.is_empty() && self.bg_blends.iter().any(Option::is_some);
+            if blend {
+                let _ = c.vg.begin_layer(&LayerEffects::new());
+            }
             let path = self.shape(self.painting_box(r, self.bg_clip_padding));
             let origin = self.painting_box(r, self.bg_padding);
             if bg.a > 0. {
                 c.vg.fill_path(&path, &Paint::color(bg))
             }
-            for layer in self.backgrounds.iter().rev() {
+            for (i, layer) in self.backgrounds.iter().enumerate().rev() {
+                let mode = if blend {
+                    self.bg_blends[i % self.bg_blends.len()]
+                } else {
+                    None
+                };
+                if let Some(mode) = mode {
+                    let _ = c.vg.begin_layer(&LayerEffects::new().with_blend(mode));
+                }
                 match layer {
                     Background::Color(value) => c.vg.fill_path(&path, &Paint::color(*value)),
                     Background::Gradient(g) => c.vg.fill_path(&path, &g.paint(origin)),
@@ -451,6 +470,12 @@ impl Decoration {
                         self.bg_repeat,
                     ),
                 }
+                if mode.is_some() {
+                    c.vg.end_layer();
+                }
+            }
+            if blend {
+                c.vg.end_layer();
             }
         }
         for shadow in self.box_shadows.iter().rev().filter(|s| s.inset) {

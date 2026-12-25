@@ -105,6 +105,9 @@ const STANDARD: &[(&str, &str)] = &[
         "logical dimensions and borders",
         "
         overflow-inline: hidden; overflow-block: auto;
+        grid-gap: 8px; grid-row-gap: 4px; grid-column-gap: 5px;
+        text-wrap: wrap; text-wrap-mode: nowrap; word-wrap: break-word;
+        clip: rect(0px, 30px, 30px, 0px); clip-rule: evenodd; background-blend-mode: screen;
         inline-size: 220px; block-size: 120px; min-inline-size: 80px; max-inline-size: 45vw;
         min-block-size: 60px; max-block-size: 40vh;
         border-inline: 2px solid red; border-inline-width: 2px;
@@ -233,7 +236,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (273, 1));
+    assert_eq!((standard.len(), extensions.len()), (282, 1));
 }
 
 #[test]
