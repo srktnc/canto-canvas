@@ -167,6 +167,11 @@ const STANDARD: &[(&str, &str)] = &[
        "resets and containment",
        "all: initial; contain: layout paint; offset: path('M0 0 L40 10') 20% auto; offset-position: 10px 4px;",
     ),
+    ("text decoration, wrapping and font axes", "text-decoration-color: #8b7aff; text-decoration-style: wavy; text-decoration-thickness: 2px;
+        text-underline-offset: 3px; text-underline-position: under; font-width: 90%;
+        font-stretch: condensed; font-optical-sizing: auto; text-align-last: center;
+        line-clamp: 2; max-lines: 3; word-break: break-all; text-indent: 8px;
+        text-transform: uppercase; tab-size: 4;"),
     (
         "typography",
         r#"
@@ -306,7 +311,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (299, 42, 1)
+        (314, 42, 1)
     );
 }
 
