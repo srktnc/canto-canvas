@@ -203,3 +203,21 @@ fn logical_edges_follow_inherited_direction_and_source_order() {
         assert_eq!((r.x, r.y, r.w, r.h), (expected, 4., 175., 20.));
     }
 }
+
+#[test]
+fn generated_labels_preserve_structural_sibling_matching() {
+    let mut ui = Ui::parse(
+        "<Window><Row count='7'>Inbox</Row></Window>",
+        r#"
+        Row {flex-direction:row}
+        Row::before {content:'→ ';color:orange}
+        Row::after {content:'(' attr(count) ')'}
+        Row:only-child {height:28px}"#,
+    )
+    .unwrap();
+    ui.try_layout(300., 120.).unwrap();
+    assert_eq!(ui.elements()[1].bounds.h, 28.);
+    assert_eq!(ui.elements()[2].text, "→ ");
+    assert_eq!(ui.elements()[3].text, "Inbox");
+    assert_eq!(ui.elements()[4].text, "(7)");
+}

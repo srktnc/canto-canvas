@@ -172,20 +172,48 @@ impl Ui {
         parent: Option<usize>,
     ) -> Result<NodeId, String> {
         let index = self.elements.len();
+        let before = self.sheet.generated(el, true)?;
+        let after = self.sheet.generated(el, false)?;
+        let text = el.text().unwrap_or("").trim();
+        let split = (before.is_some() || after.is_some()) && !text.is_empty();
         let node = self.append_compiled(
             crate::compiler::CompiledNode {
                 depth: 0,
                 tag: el.tag_name().name(),
                 id: el.attribute("id").unwrap_or(""),
                 src: el.attribute("src").unwrap_or_default(),
-                text: el.text().unwrap_or("").trim().into(),
+                text: if split { String::new() } else { text.into() },
                 disabled: el.has_attribute("disabled"),
                 rules: self.sheet.matching(el),
             },
             parent,
         )?;
+        // Generate siblings without changing structural matches in the XML.
+        let generated = |ui: &mut Self, tag: &str, (rules, text)| {
+            ui.append_compiled(
+                crate::compiler::CompiledNode {
+                    depth: 0,
+                    tag,
+                    id: "",
+                    src: "",
+                    text,
+                    disabled: false,
+                    rules,
+                },
+                Some(index),
+            )
+        };
+        if let Some(content) = before {
+            generated(self, "::before", content)?;
+        }
+        if split {
+            generated(self, "::text", (Vec::new(), text.into()))?;
+        }
         for child in el.children().filter(|c| c.is_element()) {
             self.build(child, Some(index))?;
+        }
+        if let Some(content) = after {
+            generated(self, "::after", content)?;
         }
         self.elements[index].subtree_end = self.elements.len();
         Ok(node)

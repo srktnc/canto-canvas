@@ -84,8 +84,32 @@ impl Sheet {
             }
             if (block || pos.is_none()) && !declarations.is_empty() {
                 for selector in parents {
+                    let mut subject = selector.as_slice();
+                    let mut generated = None;
+                    if let [prefix @ .., a, b, name] = subject
+                        && a.raw == ":"
+                        && b.raw == ":"
+                        && matches!(name.raw.as_str(), "before" | "after")
+                    {
+                        if !guards.is_empty() {
+                            return Err("generated nodes require unconditional rules".into());
+                        }
+                        subject = prefix;
+                        generated = Some(name.raw == "before");
+                        self.has_generated = true;
+                    }
+                    let mut selector = Selector::parse(subject)?;
+                    if generated.is_some() {
+                        if selector.state != State::Base {
+                            return Err("interactive generated content unsupported".into());
+                        }
+                        selector.specificity[2] += 1;
+                    } else if declarations.iter().any(|d| d.name == "content") {
+                        return Err("content requires ::before or ::after".into());
+                    }
                     self.rules.push(Rule {
-                        selector: Selector::parse(selector)?,
+                        selector,
+                        generated,
                         props: declarations.clone(),
                         guards: guards.to_vec(),
                         layer,

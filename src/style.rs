@@ -106,6 +106,7 @@ impl Query {
     }
 }
 struct Rule {
+    generated: Option<bool>,
     layer: usize,
     selector: Selector,
     props: Vec<Decl>,
@@ -115,6 +116,7 @@ struct Rule {
 pub(crate) struct Sheet {
     rules: Vec<Rule>,
     layers: HashMap<String, usize>,
+    has_generated: bool,
     frames: HashMap<String, Keyframes>,
     pub parent_dependent: bool,
     pub responsive: bool,
@@ -147,8 +149,55 @@ impl Sheet {
         self.rules
             .iter()
             .enumerate()
-            .filter_map(|(i, r)| r.selector.matches(node).then_some(i))
+            .filter_map(|(i, r)| (r.generated.is_none() && r.selector.matches(node)).then_some(i))
             .collect()
+    }
+    pub fn generated(
+        &self,
+        node: roxmltree::Node<'_, '_>,
+        before: bool,
+    ) -> Result<Option<(Vec<usize>, String)>, String> {
+        if !self.has_generated {
+            return Ok(None);
+        }
+        let rules = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| {
+                (r.generated == Some(before) && r.selector.matches(node)).then_some(i)
+            })
+            .collect::<Vec<_>>();
+        if rules.is_empty() {
+            return Ok(None);
+        }
+        let Some((_, decl)) = self
+            .applicable(&rules, Context::default())
+            .into_iter()
+            .rev()
+            .find(|(_, d)| d.name == "content")
+        else {
+            return Ok(None);
+        };
+        let mut text = String::new();
+        for part in &decl.value {
+            match part.raw.as_str() {
+                "none" | "normal" => return Ok(None),
+                " " => (),
+                "attr(" => {
+                    let [key] = trim(&part.children) else {
+                        return Err("attr needs one attribute".into());
+                    };
+                    text.push_str(node.attribute(key.raw.as_str()).unwrap_or(""))
+                }
+                _ => text.push_str(
+                    cssparser::Parser::new(&part.raw)
+                        .expect_string()
+                        .map_err(|_| "expected a quoted string or attr() in content")?,
+                ),
+            }
+        }
+        Ok(Some((rules, text)))
     }
     pub fn resolve(
         &self,
@@ -229,7 +278,8 @@ impl Sheet {
         }
         for (state, d) in props {
             let k = d.name.as_str();
-            if k.starts_with("--")
+            if k == "content"
+                || k.starts_with("--")
                 || (state == State::Base && matches!(k, "font-size" | "direction"))
             {
                 continue;
