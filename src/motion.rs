@@ -2,7 +2,9 @@
 use crate::paint::Rect;
 use femtovg::Transform2D;
 
+mod path;
 mod transform;
+pub(crate) use path::{Distance, MotionPath, distance};
 pub(crate) use transform::{Origin, Transform};
 pub(crate) fn scalar(s: &str) -> Result<f32, String> {
     s.trim()
@@ -31,6 +33,7 @@ pub(crate) struct Visual {
     pub opacity: f32,
     pub transform: Transform,
     pub origin: Origin,
+    pub distance: Distance,
     layout: Transform2D,
 }
 impl Visual {
@@ -45,6 +48,7 @@ impl Default for Visual {
             opacity: 1.,
             transform: Transform::default(),
             origin: Origin::default(),
+            distance: Distance::default(),
             layout: Transform2D::identity(),
         }
     }
@@ -55,6 +59,7 @@ pub(crate) struct Patch {
     pub bg: Option<Color>,
     pub opacity: Option<f32>,
     pub transform: Option<Transform>,
+    pub distance: Option<Distance>,
 }
 impl Patch {
     pub fn apply(self, visual: &mut Visual) {
@@ -63,6 +68,9 @@ impl Patch {
         }
         if let Some(v) = self.opacity {
             visual.opacity = v
+        }
+        if let Some(v) = self.distance {
+            visual.distance = v
         }
         if let Some(v) = self.transform {
             visual.transform = v
@@ -77,6 +85,7 @@ pub(crate) struct Transitions {
     bg: Timing,
     opacity: Timing,
     transform: Timing,
+    distance: Timing,
 }
 impl Transitions {
     pub fn parse(s: &str) -> Result<Self, String> {
@@ -93,11 +102,13 @@ impl Transitions {
                         bg: timing,
                         opacity: timing,
                         transform: timing,
+                        distance: timing,
                     }
                 }
                 "background" | "background-color" => spec.bg = timing,
                 "opacity" => spec.opacity = timing,
                 "transform" => spec.transform = timing,
+                "offset-distance" => spec.distance = timing,
                 _ => return Err(format!("unsupported transition {property}")),
             }
         }
@@ -173,6 +184,7 @@ pub(crate) struct Motion {
     bg: Tween<Color>,
     opacity: Tween<f32>,
     transform: Tween<Transform>,
+    distance: Tween<Distance>,
 }
 impl Motion {
     pub fn new(v: Visual) -> Self {
@@ -180,6 +192,7 @@ impl Motion {
             bg: Tween::new(v.bg),
             opacity: Tween::new(v.opacity),
             transform: Tween::new(v.transform),
+            distance: Tween::new(v.distance),
         }
     }
     pub fn update(
@@ -191,6 +204,9 @@ impl Motion {
     ) -> Visual {
         Visual {
             origin: v.origin,
+            distance: self
+                .distance
+                .update(v.distance, now, spec.distance, running),
             layout: Transform2D::identity(),
             bg: self.bg.update(v.bg, now, spec.bg, running),
             opacity: self

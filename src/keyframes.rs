@@ -5,45 +5,28 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub(crate) struct Keyframes(Rc<[(f32, Patch)]>);
 
-/// Split one CSS block, including the nested blocks inside @keyframes.
-pub(crate) fn block(css: &str) -> Result<(&str, &str, &str), String> {
-    let (head, tail) = css.split_once('{').ok_or("expected {")?;
-    let mut depth = 1;
-    for (i, c) in tail.char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            _ => continue,
-        }
-        if depth == 0 {
-            return Ok((head.trim(), &tail[..i], &tail[i + 1..]));
-        }
-    }
-    Err("expected }".into())
-}
-
-pub(crate) fn declarations(body: &str) -> Result<Vec<(&str, &str)>, String> {
-    body.split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|entry| {
-            let (k, v) = entry
-                .split_once(':')
-                .ok_or_else(|| format!("bad declaration {entry}"))?;
-            Ok((k.trim(), v.trim()))
-        })
-        .collect()
-}
-
+use crate::css::{declarations, serialize, tokens, trim};
+use std::{borrow::Borrow, collections::HashMap, hash::Hash};
 impl Keyframes {
-    pub fn parse(mut body: &str) -> Result<Self, String> {
+    pub fn parse(body: &str) -> Result<Self, String> {
+        Self::from_parts(&tokens(body)?)
+    }
+    pub fn from_parts(body: &[crate::css::Part]) -> Result<Self, String> {
         let mut frames = vec![];
-        while !body.trim().is_empty() {
-            let (head, props, rest) = block(body)?;
+        let mut parts = trim(body);
+        while !parts.is_empty() {
+            let i = parts
+                .iter()
+                .position(|part| part.raw == "{")
+                .ok_or("expected keyframe block")?;
+            let head = serialize(trim(&parts[..i]));
             let mut patch = Patch::default();
-            for (key, value) in declarations(props)? {
-                patch.set(key, value)?;
+            for prop in declarations(&parts[i].children)? {
+                if !prop.important {
+                    patch.set(&prop.name, &serialize(&prop.value))?
+                }
             }
+            parts = trim(&parts[i + 1..]);
             for stop in head.split(',').map(str::trim) {
                 let at = match stop {
                     "from" => 0.,
@@ -55,7 +38,6 @@ impl Keyframes {
                 }
                 frames.push((at, patch));
             }
-            body = rest;
         }
         if frames.is_empty() {
             return Err("empty keyframes".into());
@@ -89,8 +71,6 @@ impl Keyframes {
         left.1.mix(right.1, timing.ease(t))
     }
 }
-
-use std::{borrow::Borrow, collections::HashMap, hash::Hash};
 
 #[derive(Default)]
 pub(crate) struct Animations(Vec<Animation>);
@@ -145,7 +125,7 @@ impl Animations {
     }
 }
 
-pub(crate) struct Animation {
+struct Animation {
     timing: Timing,
     iterations: Option<u32>,
     alternate: bool,
@@ -157,13 +137,6 @@ pub(crate) struct Animation {
     frames: Keyframes,
 }
 impl Animation {
-    pub fn parse(s: &str, frames: Keyframes) -> Result<Self, String> {
-        let fields = list(s)?;
-        if fields.len() != 1 {
-            return Err("expected one animation".into());
-        }
-        Self::fields(&fields[0][1..], frames)
-    }
     fn fields(fields: &[&str], frames: Keyframes) -> Result<Self, String> {
         let mut a = Self {
             timing: Timing::parse("0s", None)?,
@@ -277,6 +250,9 @@ impl Animation {
         v.transform = self
             .frames
             .sample(progress, v.transform, self.timing, |p| p.transform);
+        v.distance = self
+            .frames
+            .sample(progress, v.distance, self.timing, |p| p.distance);
         v.bg = self.frames.sample(progress, v.bg, self.timing, |p| p.bg);
     }
 }
