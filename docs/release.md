@@ -28,3 +28,11 @@ Enable `desktop` to use `canto-studio`, file dialogs, notifications and the Acce
 The local build and rendering checks were performed on Apple silicon macOS. Native IME and clipboard event routing, assistive technology behavior, platform notifications and Windows/Linux runtime behavior have not been verified interactively. A local macOS leaks check on the CLI validation process is a narrow smoke check. It cannot certify a long-running interactive editor or GPU workload as leak-free. GPU resources and font caches should be profiled with representative application data.
 
 Use the [benchmark instructions](../comparisons/README.md) to reproduce the measured workloads. Keep the raw data and device details. Architecture targets remain engineering goals when measured timings exceed them.
+
+## Local applications and profiling
+
+On macOS, `python3 tools/macos-bundles.py` builds eight applications and places ad-hoc signed bundles under `target/`. The bundles are for the build machine and have no Developer ID signature or Apple notarization. Widget Gallery's workspace tab lists files in the source checkout.
+
+Use `cargo run --release --features profiling --example profile` for synchronized frame timing and the wgpu resource counters available on this adapter. Run `/usr/bin/time -l target/release/examples/profile` on macOS to record peak resident memory for the process. The optional `--timestamps` mode requests two device timestamps around the box render pass. Invalid or missing timestamp pairs prevent GPU-only percentiles from being reported. Metal on the test machine did not return reliable pairs, and HAL byte counters were unavailable. Only synchronized end-to-end CPU plus GPU frame times were used in the comparison.
+
+The archive is prepared with `cargo package --all-features --locked`. Publish from the reviewed checkout if desired. A release candidate is intended for evaluation and API feedback. The 1.0 stable milestone is open pending cross-platform runs and a public API compatibility review.
