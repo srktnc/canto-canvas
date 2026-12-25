@@ -216,6 +216,7 @@ dependencies = [
  "cssparser",
  "femtovg",
  "imgref",
+ "kurbo",
  "png",
  "pollster",
  "resvg",
