@@ -85,7 +85,7 @@ impl SurfaceCache {
         if w.min(h) == 0 || w.max(h) > limit || !scale.is_finite() || scale <= 0. {
             return Err("invalid surface size or scale".into());
         }
-        if ui.elements.iter().any(|e| e.tag == "Canvas") {
+        if ui.revision != self.revision && ui.elements.iter().any(|e| e.tag == "Canvas") {
             return Err("Use Canvas::frame for custom drawing".into());
         }
         ui.try_layout(w as f32 / scale, h as f32 / scale)?;
@@ -253,5 +253,84 @@ fn parallel_previews_keep_order() {
     assert_eq!(
         out.iter().map(|v| v[1].w).collect::<Vec<_>>(),
         vec![160., 800., 400.]
+    );
+}
+
+/// Bounded reuse for hosts with several temporary previews on a single device.
+/// Return a cache only after all consumers have stopped sampling its texture.
+pub struct SurfacePool {
+    idle: std::collections::VecDeque<SurfaceCache>,
+    bytes: u64,
+    budget: u64,
+}
+impl SurfacePool {
+    pub fn new(budget_bytes: u64) -> Self {
+        Self {
+            idle: Default::default(),
+            bytes: 0,
+            budget: budget_bytes,
+        }
+    }
+    pub fn resident_bytes(&self) -> u64 {
+        self.bytes
+    }
+    pub fn take(&mut self, size: [u32; 2]) -> SurfaceCache {
+        let Some(index) = self
+            .idle
+            .iter()
+            .position(|s| s.texture().is_some_and(|t| [t.width(), t.height()] == size))
+        else {
+            return SurfaceCache::default();
+        };
+        let found = self.idle.remove(index).unwrap();
+        self.bytes -= found.bytes();
+        found
+    }
+    pub fn recycle(&mut self, mut cache: SurfaceCache) {
+        let bytes = cache.bytes();
+        if bytes == 0 || bytes > self.budget {
+            return;
+        }
+        while self.idle.len() >= 32 || self.bytes > self.budget - bytes {
+            self.bytes -= self.idle.pop_front().unwrap().bytes()
+        }
+        cache.invalidate();
+        cache.previous = Vec::new();
+        self.bytes += bytes;
+        self.idle.push_back(cache);
+    }
+}
+impl SurfaceCache {
+    fn bytes(&self) -> u64 {
+        self.texture()
+            .map_or(0, |t| u64::from(t.width()) * u64::from(t.height()) * 4)
+    }
+}
+#[test]
+#[ignore = "requires a GPU"]
+fn recycling_forces_a_fresh_clear_with_bounded_memory() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let mut ui = Ui::parse("<Window/>", "Window{background:red}").unwrap();
+    let mut pool = SurfacePool::new(64 * 32 * 4);
+    for size in [[64, 32], [16, 32], [32, 16]] {
+        let mut cache = pool.take(size);
+        assert_eq!(
+            cache
+                .render(&gpu, &mut c, &mut ui, size, 1., Duration::ZERO)
+                .unwrap(),
+            Damage::Full
+        );
+        pool.recycle(cache);
+        assert!(pool.resident_bytes() <= 64 * 32 * 4);
+    }
+    assert!(pool.take([64, 32]).texture().is_none());
+    let mut cache = pool.take([32, 16]);
+    assert!(cache.texture().is_some());
+    assert_eq!(
+        cache
+            .render(&gpu, &mut c, &mut ui, [32, 16], 1., Duration::ZERO)
+            .unwrap(),
+        Damage::Full
     );
 }
