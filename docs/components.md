@@ -1,0 +1,118 @@
+# Reactive components and the Canto CLI
+
+![Generated counter project rendered by the GPU](counter-preview.png)
+
+## Start with a working app
+
+From a checkout, install the local CLI and create a new project in an unused directory.
+
+```sh
+cargo install --path . --bin canto --locked
+canto new counter
+cd counter
+canto check
+canto test
+canto preview preview.png
+canto dev
+```
+
+A local Git checkout supplies a path dependency and a seed lockfile for offline development. Set `CANTO_PATH` to an engine checkout to override discovery. An installation from a packaged crate defaults to its exact registry version. That version must be published before registry resolution can work. For a shared project, replace any machine-specific path with a portable relative path or a published dependency.
+
+| Command | Result |
+| --- | --- |
+| `canto new NAME` | Creates [a starter](../src/bin/templates) with a typed counter, test and build script. Existing directories are left untouched. |
+| `canto check [VIEW.ui STYLE.css]` | Validates both files and nested includes, defaulting to `app.ui` and `style.css`. |
+| `canto compile VIEW.ui STYLE.css OUTPUT.rs` | Writes generated Rust, preserving an existing non-generated file. |
+| `canto dev` | Builds the project, runs it and rebuilds after source changes. Closing the app ends the loop. |
+| `canto build`, `canto test` | Runs the release build or the Cargo test suite in the current project. |
+| `canto preview [OUTPUT.png]` | Runs the starter's offscreen GPU renderer. Defaults to `preview.png`. |
+| `canto inspect` | Opens the starter's layout and motion inspector. Press I to toggle it. |
+| `canto lsp` | Speaks framed JSON-RPC over stdio. See [VS Code setup](../editors/vscode/README.md). |
+
+The CLI expects a single-binary project. The generated app implements `--snapshot` and `--inspect`. Keep these entry points if you replace the starter. In dev mode changes to UI, CSS, Rust or TOML files under the project trigger a rebuild. The previous app remains available after a build error. A successful rebuild restarts the app and resets its in-memory state. For state-preserving edits on a runtime-parsed view, see [LiveView](../src/live.rs).
+
+## Build-time views
+
+The starter calls [compile_to](../src/compiler.rs) in [build.rs](../src/bin/templates/build.rs.in). Both the application and build script depend on the same Canto version. Rust compiles the generated source with the rest of the app.
+
+```xml
+<Component name="Counter">
+    <Prop name="count" type="i32"/>
+    <Window>
+        <Text id="value">{count}</Text>
+        <Button id="add" on-click="Add">Add one</Button>
+    </Window>
+</Component>
+```
+
+```rust
+mod counter {
+    include!(concat!(env!("OUT_DIR"), "/counter.rs"));
+}
+
+let mut ui = counter::render(&counter::Props { count: 42 })?;
+ui.try_layout(800., 600.)?;
+```
+
+Each generated module defines a typed `Props` struct, `Event` enum, `render` constructor and `event` adapter for `Action`. Match `counter::Event::Add` in Rust. A slider with `on-slide="Gain"` produces `Event::Gain(f32)`. The XML compiler rejects invalid event names, mismatched event types, missing data bindings, duplicate IDs and cyclic includes.
+
+The generated Rust constructs the element tree directly. It stores static CSS selector matches per node. CSS values still resolve at mount and on responsive updates. Text substitutions are plain Rust values and cannot introduce markup. Build-time validation uses a 1160 × 740 sample viewport. Use `try_layout` to exercise other sizes.
+
+### Reusable fragments
+
+```xml
+<Component>
+    <Prop name="show" type="bool"/>
+    <Prop name="names" type="Vec&lt;String&gt;"/>
+    <Window>
+        <Include src="panel.ui">
+            <Text if="show" each="name in names">{name}</Text>
+        </Include>
+    </Window>
+</Component>
+```
+
+The imported `panel.ui` can provide one unnamed slot. Slot contents keep the caller's styling scope.
+
+```xml
+<Component>
+    <Style>.panel { padding: 20px; gap: 8px; }</Style>
+    <Box class="panel">
+        <Text>Members</Text>
+        <Slot><Text>No content supplied</Text></Slot>
+    </Box>
+</Component>
+```
+
+Supported props are `String`, `i32`, `u32`, `usize`, `f32`, `bool` and `Vec<String>`. Escape angle brackets in XML attributes. Included fragments share the component's prop namespace. Bindings use simple names in text. Arbitrary Rust expressions and dynamic attributes are unsupported. Conditions and lists are evaluated when `render` is called. Re-render for structural changes. Repeated nodes must be ID-free. Avoid sibling or position-dependent selectors with conditional or repeated nodes. Scoped styles take ordinary rules. Put at-rules in the global stylesheet.
+
+## Local reactive state
+
+```rust
+use canto_canvas::reactive::{batch, computed, effect, signal, Scope};
+
+let count = signal(0);
+let doubled = computed({
+    let count = count.clone();
+    move || count.get() * 2
+});
+let mut scope = Scope::default();
+scope.keep(effect(move || println!("{}", doubled.get())));
+batch(|| {
+    count.set(1);
+    count.update(|n| *n += 1);
+});
+```
+
+The effect sees 0 and then 4. Dependencies follow the reads made on each run. Computed values are lazy and should be pure. `untracked` temporarily disables tracking. Equal writes do not issue notifications. Keep the effect handle alive or add it to a scope. Dropping a scope detaches its subscriptions and runs its cleanup callbacks in reverse order.
+
+```rust
+use std::{cell::RefCell, rc::Rc};
+let view = Rc::new(RefCell::new(ui));
+let _binding = count.bind_text(&view, "value")?;
+count.set(5);
+```
+
+Drop any outstanding view borrow before writing to a bound signal. The binding calls `Ui::set_text`, so request a redraw after updating the model. See the [generated app's event routing](../src/bin/templates/main.rs.in).
+
+Signals belong to one UI thread. For async work use `let (sender, inbox) = canto_canvas::reactive::inbox(initial)`. Send results from a worker and wake the host window. On the UI thread, `inbox.drain()` publishes the newest queued result to `inbox.value`. The engine starts no executor or worker of its own.
