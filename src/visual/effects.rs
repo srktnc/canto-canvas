@@ -1,0 +1,327 @@
+use super::*;
+use femtovg::{BlendMode, MaskKind};
+
+#[derive(Default)]
+pub(super) struct Effects {
+    clip: Option<Clip>,
+    backdrop: f32,
+    blend: Option<BlendMode>,
+    isolated: bool,
+    mask: Option<String>,
+    luminance: bool,
+    filters: Vec<Pass>,
+}
+
+// Split filter chains only around drop shadows so adjacent color transforms can
+// be fused by the renderer, without reordering drop-shadow() and blur().
+#[derive(Default)]
+struct Pass {
+    filters: Vec<ImageFilter>,
+    cast: Option<Shadow>,
+}
+
+fn ratio(s: &str) -> Result<f32, String> {
+    if let Some(n) = s.strip_suffix('%') {
+        non_negative(number(n)? / 100.)
+    } else {
+        non_negative(number(s)?)
+    }
+}
+fn filter_chain(s: &str) -> Result<Vec<Pass>, String> {
+    if s == "none" {
+        return Ok(vec![]);
+    }
+    let mut passes = vec![];
+    let mut pass = Pass::default();
+    for part in parts(s)? {
+        let (name, arg) = function(part)?;
+        let filter = match name {
+            "blur" => ImageFilter::gaussian_blur(non_negative(px(arg)?)?),
+            "brightness" => ImageFilter::brightness(ratio(arg)?),
+            "contrast" => ImageFilter::contrast(ratio(arg)?),
+            "saturate" => ImageFilter::saturate(ratio(arg)?),
+            "grayscale" => ImageFilter::grayscale(ratio(arg)?.min(1.)),
+            "sepia" => ImageFilter::sepia(ratio(arg)?.min(1.)),
+            "hue-rotate" => ImageFilter::hue_rotate(angle(arg)?),
+            "invert" => ImageFilter::invert(ratio(arg)?.min(1.)),
+            "opacity" => ImageFilter::opacity(ratio(arg)?.min(1.)),
+            "drop-shadow" => {
+                pass.cast = Some(Shadow::parse(arg, false)?);
+                passes.push(std::mem::take(&mut pass));
+                continue;
+            }
+            _ => return Err(format!("unsupported filter {name}")),
+        };
+        pass.filters.push(filter);
+    }
+    if !pass.filters.is_empty() {
+        passes.push(pass)
+    }
+    if passes.is_empty() {
+        return Err("empty filter".into());
+    }
+    Ok(passes)
+}
+fn blend(v: &str) -> Result<Option<BlendMode>, String> {
+    Ok(Some(match v {
+        "normal" => return Ok(None),
+        "multiply" => BlendMode::Multiply,
+        "screen" => BlendMode::Screen,
+        "overlay" => BlendMode::Overlay,
+        "darken" => BlendMode::Darken,
+        "lighten" => BlendMode::Lighten,
+        "color-dodge" => BlendMode::ColorDodge,
+        "color-burn" => BlendMode::ColorBurn,
+        "hard-light" => BlendMode::HardLight,
+        "soft-light" => BlendMode::SoftLight,
+        "difference" => BlendMode::Difference,
+        "exclusion" => BlendMode::Exclusion,
+        "hue" => BlendMode::Hue,
+        "saturation" => BlendMode::Saturation,
+        "color" => BlendMode::Color,
+        "luminosity" => BlendMode::Luminosity,
+        "plus-lighter" => BlendMode::PlusLighter,
+        _ => return Err(format!("unknown blend mode {v}")),
+    }))
+}
+
+enum Clip {
+    Circle(Length, [Length; 2]),
+    Ellipse([Length; 2], [Length; 2]),
+    Inset([Length; 4], Length),
+    Polygon(Vec<[Length; 2]>),
+}
+fn point(v: &str) -> Result<[Length; 2], String> {
+    let fields = parts(v)?;
+    let [x, y] = fields.as_slice() else {
+        return Err(format!("expected two coordinates in {v}"));
+    };
+    Ok([Length::parse(x)?, Length::parse(y)?])
+}
+impl Clip {
+    fn parse(s: &str) -> Result<Self, String> {
+        let (kind, args) = function(s)?;
+        match kind {
+            "circle" | "ellipse" => {
+                let (size, position) = args.split_once(" at ").unwrap_or((args, "50% 50%"));
+                let center = point(position)?;
+                if kind == "circle" {
+                    Ok(Self::Circle(Length::parse(size)?, center))
+                } else {
+                    Ok(Self::Ellipse(point(size)?, center))
+                }
+            }
+            "inset" => {
+                let (edges, radius) = args.split_once(" round ").unwrap_or((args, "0"));
+                let lens = parts(edges)?
+                    .into_iter()
+                    .map(Length::parse)
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(Self::Inset(border::quad(&lens)?, Length::parse(radius)?))
+            }
+            "polygon" => {
+                let points = list(args)?
+                    .into_iter()
+                    .map(point)
+                    .collect::<Result<Vec<_>, _>>()?;
+                if points.len() < 3 {
+                    return Err("polygon needs at least 3 points".into());
+                }
+                Ok(Self::Polygon(points))
+            }
+            _ => Err(format!("unknown clip-path {s}")),
+        }
+    }
+    fn path(&self, r: Rect) -> Path {
+        let mut path = Path::new();
+        let at = |pt: &[Length; 2]| (r.x + pt[0].resolve(r.w), r.y + pt[1].resolve(r.h));
+        match self {
+            Self::Circle(radius, center) => {
+                let (x, y) = at(center);
+                path.circle(
+                    x,
+                    y,
+                    radius
+                        .resolve(r.w.hypot(r.h) / std::f32::consts::SQRT_2)
+                        .max(0.),
+                );
+            }
+            Self::Ellipse(size, center) => {
+                let (x, y) = at(center);
+                path.ellipse(
+                    x,
+                    y,
+                    size[0].resolve(r.w).max(0.),
+                    size[1].resolve(r.h).max(0.),
+                );
+            }
+            Self::Inset([top, right, bottom, left], radius) => {
+                let (x, y) = (left.resolve(r.w), top.resolve(r.h));
+                let w = (r.w - x - right.resolve(r.w)).max(0.);
+                let h = (r.h - y - bottom.resolve(r.h)).max(0.);
+                path.rounded_rect(r.x + x, r.y + y, w, h, radius.resolve(w.min(h)));
+            }
+            Self::Polygon(points) => {
+                for (i, p) in points.iter().enumerate() {
+                    let (x, y) = at(p);
+                    if i == 0 {
+                        path.move_to(x, y)
+                    } else {
+                        path.line_to(x, y)
+                    }
+                }
+                path.close();
+            }
+        }
+        path
+    }
+}
+
+impl Effects {
+    pub fn set(&mut self, key: &str, v: &str) -> Result<bool, String> {
+        match key {
+            "filter" => self.filters = filter_chain(v)?,
+            "backdrop-filter" => {
+                self.backdrop = if v == "none" {
+                    0.
+                } else {
+                    let ("blur", arg) = function(v)? else {
+                        return Err("backdrop supports blur() only".into());
+                    };
+                    non_negative(px(arg)?)?
+                }
+            }
+            "mask-image" | "mask" => self.mask = if v == "none" { None } else { Some(url(v)?) },
+            "mask-mode" => {
+                self.luminance = match v {
+                    "alpha" => false,
+                    "luminance" => true,
+                    _ => return Err(format!("unsupported mask mode {v}")),
+                }
+            }
+            "isolation" => {
+                self.isolated = match v {
+                    "auto" => false,
+                    "isolate" => true,
+                    _ => return Err(format!("unsupported isolation {v}")),
+                }
+            }
+            "mix-blend-mode" => self.blend = blend(v)?,
+            "clip-path" => {
+                self.clip = if v == "none" {
+                    None
+                } else {
+                    Some(Clip::parse(v)?)
+                }
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+    fn group(&self) -> bool {
+        self.isolated || self.blend.is_some() || self.mask.is_some()
+    }
+}
+impl Decoration {
+    /// Caller saves state before begin() and restores it after end().
+    pub fn begin(&self, c: &mut Canvas, r: Rect) {
+        let fx = &self.effects;
+        if let Some(clip) = &fx.clip {
+            c.vg.clip_path(&clip.path(r), FillRule::NonZero)
+        }
+        if fx.backdrop > 0. {
+            // No readable backdrop while a different ancestor capture is open.
+            // In this case use the authored translucent fill alone.
+            let _ =
+                c.vg.blur_path(&self.shape(r), FillRule::NonZero, fx.backdrop);
+        }
+        if fx.group() {
+            let mut effects = LayerEffects::new();
+            if let Some(blend) = fx.blend {
+                effects = effects.with_blend(blend)
+            }
+            if let Some(name) = &fx.mask {
+                if let Some(id) = c.image(name) {
+                    let m = c.vg.transform();
+                    let (x, y) = m.transform_point(r.x, r.y);
+                    let (right, bottom) = m.transform_point(r.x + r.w, r.y + r.h);
+                    let kind = if fx.luminance {
+                        MaskKind::Luminance
+                    } else {
+                        MaskKind::Alpha
+                    };
+                    effects = effects.with_mask(
+                        id,
+                        kind,
+                        x.min(right),
+                        y.min(bottom),
+                        (right - x).abs(),
+                        (bottom - y).abs(),
+                    );
+                } else {
+                    effects = effects.with_opacity(0.)
+                }
+            }
+            let _ = c.vg.begin_layer(&effects);
+        }
+        for pass in fx.filters.iter().rev() {
+            let transform = c.vg.transform();
+            let scale = transform.average_scale();
+            if let Some(shadow) = pass.cast {
+                let [a, b, cx, d, _, _] = transform.0;
+                c.vg.set_shadow_offset(a * shadow.x + cx * shadow.y, b * shadow.x + d * shadow.y);
+                c.vg.set_shadow_blur(shadow.blur * 2. * scale);
+                c.vg.set_shadow_color(shadow.ink);
+            }
+            let filters = pass
+                .filters
+                .iter()
+                .map(|&filter| match filter {
+                    ImageFilter::GaussianBlur { sigma_x, .. } => {
+                        ImageFilter::gaussian_blur(sigma_x * scale)
+                    }
+                    other => other,
+                })
+                .collect::<Vec<_>>();
+            let _ =
+                c.vg.begin_layer(&LayerEffects::new().with_filters(&filters));
+        }
+    }
+    pub fn end(&self, c: &mut Canvas) {
+        let count = self.effects.filters.len() + usize::from(self.effects.group());
+        for _ in 0..count {
+            c.vg.end_layer();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn chain_order_and_validation() {
+        let passes = filter_chain(
+            "brightness(130%) blur(4px) drop-shadow(1px 3px 6px #00000060) hue-rotate(90deg)",
+        )
+        .unwrap();
+        assert_eq!(passes.len(), 2);
+        assert_eq!(passes[0].filters.len(), 2);
+        assert_eq!(passes[0].cast.unwrap().blur, 6.);
+        assert_eq!(passes[1].filters.len(), 1);
+        assert!(filter_chain("blur(-2px)").is_err());
+        assert!(filter_chain("unsupported(1)").is_err());
+    }
+    #[test]
+    fn shape_validation() {
+        for v in [
+            "polygon(0 0, 100% 0%, 50% 100%)",
+            "circle(40% at 50% 50%)",
+            "ellipse(40px 30px)",
+            "inset(0 4px round 6px)",
+        ] {
+            let clip = Clip::parse(v).unwrap();
+            clip.path(Rect::new(0., 0., 100., 50.));
+        }
+        assert!(Clip::parse("polygon(0 0, 1px 2px)").is_err());
+    }
+}

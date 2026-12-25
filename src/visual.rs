@@ -6,10 +6,12 @@ use crate::{
 use cssparser::{Parser, Token};
 
 mod border;
+mod effects;
 mod gradient;
 mod shadow;
 use border::{Border, rounded};
 use femtovg::{Align, FillRule, ImageFilter, LayerEffects};
+use gradient::Gradient;
 use shadow::Shadow;
 fn non_negative(n: f32) -> Result<f32, String> {
     if n >= 0. {
@@ -18,7 +20,6 @@ fn non_negative(n: f32) -> Result<f32, String> {
         Err(format!("expected nonnegative value: {n}"))
     }
 }
-use gradient::Gradient;
 
 // Keep commas and whitespace inside functions (e.g. rgba()) and quoted URLs intact.
 fn list(s: &str) -> Result<Vec<&str>, String> {
@@ -186,6 +187,7 @@ impl Fit {
 #[derive(Default)]
 pub(crate) struct Decoration {
     backgrounds: Vec<Background>,
+    effects: effects::Effects,
     border: Border,
     box_shadows: Vec<Shadow>,
     text_shadows: Vec<Shadow>,
@@ -225,7 +227,8 @@ impl Decoration {
                     self.box_shadows = shadows
                 }
             }
-            _ => return self.border.set(key, v),
+            _ if key.starts_with("border") => return self.border.set(key, v),
+            _ => return self.effects.set(key, v),
         }
         Ok(true)
     }
