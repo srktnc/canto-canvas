@@ -1,0 +1,63 @@
+<Window>
+    <Row class="header">
+        <Canvas id="logo"/>
+        <Text class="brand">Canto Canvas</Text>
+        <Box class="separator"/>
+        <Text class="subtitle">Motion Studio</Text>
+        <Box class="spacer"/>
+        <Canvas id="status"/>
+        <Button id="shuffle"><Canvas id="dice" class="grow"/></Button>
+    </Row>
+    <Box class="rule"/>
+    <Row class="grow">
+        <Box class="grow">
+            <Canvas id="art" class="grow"/>
+            <Box class="rule"/>
+            <Row class="transport">
+                <Button id="play"><Canvas id="playIcon" class="grow"/></Button>
+                <Text id="time">00:00</Text>
+                <Slider id="seek" class="grow"/>
+                <Text id="duration">00:12</Text>
+                <Button id="loop"><Canvas id="loopIcon" class="grow"/></Button>
+            </Row>
+        </Box>
+        <Box class="divider"/>
+        <Box id="inspector">
+            <Row class="panelTitle">
+                <Text class="heading">Inspector</Text>
+                <Button id="reset"><Canvas id="resetIcon" class="grow"/></Button>
+            </Row>
+            <Box class="rule"/>
+            <Box class="group">
+                <Text class="label">Shape</Text>
+                <Row class="options">
+                    <Button id="wave" class="tile"><Canvas id="waveIcon" class="grow"/></Button>
+                    <Button id="orbit" class="tile"><Canvas id="orbitIcon" class="grow"/></Button>
+                    <Button id="bloom" class="tile"><Canvas id="bloomIcon" class="grow"/></Button>
+                </Row>
+            </Box>
+            <Box class="group">
+                <Row class="pair"><Text class="label">Palette</Text><Text class="value" id="palette"/></Row>
+                <Row class="options">
+                    <Button id="p0" class="swatch"><Canvas id="color0" class="grow"/></Button>
+                    <Button id="p1" class="swatch"><Canvas id="color1" class="grow"/></Button>
+                    <Button id="p2" class="swatch"><Canvas id="color2" class="grow"/></Button>
+                    <Button id="p3" class="swatch"><Canvas id="color3" class="grow"/></Button>
+                </Row>
+            </Box>
+            <Box class="rule"/>
+            <Box class="parameter">
+                <Row class="pair"><Text class="label">Speed</Text><Text class="value" id="rate"/></Row>
+                <Slider id="speed"/>
+            </Box>
+            <Box class="parameter">
+                <Row class="pair"><Text class="label">Amplitude</Text><Text class="value" id="amp"/></Row>
+                <Slider id="amplitude"/>
+            </Box>
+            <Box class="parameter">
+                <Row class="pair"><Text class="label">Line count</Text><Text class="value" id="count"/></Row>
+                <Slider id="lines"/>
+            </Box>
+        </Box>
+    </Row>
+</Window>

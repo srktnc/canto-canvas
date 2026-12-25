@@ -1,0 +1,38 @@
+Window { background: #121217; }
+Row { flex-direction: row; }
+.grow { flex-grow: 1; }
+.spacer { flex-grow: 1; height: 1px; }
+.header { height: 72px; padding: 0px 28px; gap: 12px; align-items: center; }
+#logo { width: 36px; height: 40px; }
+.brand { font-family: serif; font-size: 25px; width: 160px; height: 38px; }
+.separator { width: 1px; height: 22px; background: #38383f; }
+.subtitle { width: 140px; height: 24px; color: #a3a3b0; text-align: center; font-weight: 500; }
+#status { width: 88px; height: 28px; }
+Button { border-radius: 9px; }
+Button:hover { background: #292932; }
+#shuffle { width: 115px; height: 38px; background: #e5dfff; }
+#shuffle:hover { background: #faf8ff; }
+.rule { height: 1px; background: #292932; }
+.divider { width: 1px; background: #292932; }
+.transport { height: 76px; align-items: center; gap: 16px; padding: 0px 26px; }
+#play { width: 40px; height: 40px; border-radius: 20px; background: #c4afff; }
+#play:hover { background: #eee6ff; }
+#time { width: 44px; height: 20px; text-align: right; font-size: 13px; }
+#duration { width: 44px; height: 20px; font-size: 13px; color: #a9a9b9; }
+#loop { width: 36px; height: 36px; }
+#inspector { width: 310px; padding: 26px; justify-content: space-between; background: #15151c; }
+.panelTitle { height: 34px; justify-content: space-between; align-items: center; }
+.heading { font-size: 20px; font-weight: 630; width: 120px; height: 30px; }
+#reset { width: 76px; height: 32px; }
+.group { gap: 12px; }
+.label { width: 120px; height: 24px; font-weight: 540; color: #e6e5ef; }
+.pair { justify-content: space-between; align-items: center; }
+.value { width: 84px; height: 24px; text-align: right; color: #c6b6fa; font-size: 14px; }
+.options { gap: 9px; }
+.tile { flex-grow: 1; height: 78px; background: #1f1f28; border-color: #33333f; border-radius: 11px; }
+.tile:hover { background: #303040; }
+.tile:checked { background: #322a4a; }
+.swatch { flex-grow: 1; height: 42px; border-radius: 10px; }
+.swatch:checked { background: #ece7ff; }
+.parameter { gap: 8px; }
+Slider { height: 24px; color: #b69aff; }
