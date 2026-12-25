@@ -1,0 +1,16 @@
+<Component name="Counter">
+    <Prop name="count" type="i32"/>
+    <Window>
+        <Box class="card">
+            <Text class="brand">CANTO   /   01</Text>
+            <Text class="title">Keep count</Text>
+            <Text id="value">{count}</Text>
+            <Row>
+                <Button id="subtract" on-click="Subtract">− 1</Button>
+                <Button id="reset" on-click="Reset">Reset</Button>
+                <Button id="add" on-click="Add">+ 1</Button>
+            </Row>
+            <Text class="hint">Press I to inspect this component</Text>
+        </Box>
+    </Window>
+</Component>

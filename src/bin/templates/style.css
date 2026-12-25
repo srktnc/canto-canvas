@@ -1,0 +1,37 @@
+:root {
+    --accent: #ffba83;
+    --surface: #242131;
+}
+Window {
+    background: radial-gradient(circle at 50% 44%, #372840, #11111b);
+    align-items: center;
+    justify-content: center;
+    color: #fff6ef;
+}
+.card {
+    width: 410px;
+    padding: 40px;
+    gap: 14px;
+    border: 1px solid #494054;
+    border-radius: 26px;
+    background: var(--surface);
+    box-shadow: 0 18px 38px #100a2055;
+    text-align: center;
+}
+.brand { font-size: 12px; letter-spacing: 2px; color: var(--accent); }
+.title { font-family: serif; font-size: 48px; }
+#value { font-size: 96px; font-weight: 650; height: 150px; }
+Row { flex-direction: row; gap: 12px; }
+Button {
+    width: 101px;
+    height: 52px;
+    background: #353146;
+    border-radius: 15px;
+    font-size: 18px;
+    transition: all 170ms ease;
+}
+Button:hover { background: #514865; transform: translateY(-2px); }
+Button:active { transform: scale(0.94); }
+#add { background: var(--accent); color: #211624; }
+#add:hover { background: #ffd6b8; }
+.hint { margin-top: 12px; color: #bbb6cd; font-size: 13px; }

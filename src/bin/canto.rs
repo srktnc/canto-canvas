@@ -1,0 +1,239 @@
+//! Command line entry point for projects created with canto new.
+use canto_canvas::compiler;
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitCode, Stdio},
+    thread,
+    time::{Duration, SystemTime},
+};
+
+const HELP: &str = "Canto Canvas
+  canto new DIRECTORY
+  canto check [VIEW.ui STYLE.css]
+  canto compile VIEW.ui STYLE.css OUTPUT.rs
+  canto dev                   rebuild and relaunch on source changes
+  canto build                 release build
+  canto test                  run project tests
+  canto preview [OUTPUT.png]  render an offscreen preview
+  canto inspect               run with the inspector open
+";
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn new_project(dir: &Path) -> Result<()> {
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("expected a directory name")?;
+    if !name.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    {
+        return Err(
+            "project names start with a letter and contain letters, digits, '_' or '-'".into(),
+        );
+    }
+    // A developer checkout is used without publishing the engine. Installed
+    // copies may point to a relocated checkout with CANTO_PATH.
+    let local = env::var_os("CANTO_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    let dep = if local.join("src/lib.rs").is_file() {
+        format!(
+            "{{ path = {} }}",
+            serde_json::to_string(&local.canonicalize()?)?
+        )
+    } else {
+        format!("\"={}\"", env!("CARGO_PKG_VERSION"))
+    };
+    let manifest = format!(
+        r#"[package]
+name = "{name}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+canto-canvas = {dep}
+wgpu = "31.0.1"
+winit = "0.30.12"
+
+[build-dependencies]
+canto-canvas = {dep}
+
+[profile.dev]
+debug = 0
+"#
+    );
+    fs::create_dir(dir)?;
+    fs::create_dir(dir.join("src"))?;
+    // Seed resolution with the engine checkout's versions. Cargo prunes
+    // optional packages and adds the application's package ID on first build.
+    if local.join("Cargo.lock").is_file() {
+        fs::copy(local.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+    }
+    for (file, text) in [
+        ("Cargo.toml", manifest.as_str()),
+        (".gitignore", "/target\n/preview.png\n"),
+        ("build.rs", include_str!("templates/build.rs.in")),
+        ("src/main.rs", include_str!("templates/main.rs.in")),
+        ("app.ui", include_str!("templates/app.ui")),
+        ("style.css", include_str!("templates/style.css")),
+    ] {
+        fs::write(dir.join(file), text)?;
+    }
+    println!(
+        "Created {}. Run cargo run from the new directory.",
+        dir.display()
+    );
+    Ok(())
+}
+
+fn cargo() -> Command {
+    Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+}
+
+fn run(args: &[&str]) -> Result<()> {
+    let status = cargo().args(args).status()?;
+    if !status.success() {
+        return Err(format!("cargo {} failed ({status})", args[0]).into());
+    }
+    Ok(())
+}
+
+// Resolve the actual executable instead of assuming a target directory,
+// platform-specific binary name, or host architecture.
+fn build_dev() -> Result<PathBuf> {
+    let mut child = cargo()
+        .args(["build", "--message-format=json-render-diagnostics"])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut binary = None;
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let line = line?;
+        if let Ok(message) = serde_json::from_str::<serde_json::Value>(&line)
+            && message["reason"] == "compiler-artifact"
+            && message["target"]["kind"][0] == "bin"
+            && let Some(path) = message["executable"].as_str()
+        {
+            binary = Some(PathBuf::from(path));
+        }
+    }
+    if !child.wait()?.success() {
+        return Err("development build failed".into());
+    }
+    binary.ok_or_else(|| "no binary in this project".into())
+}
+
+fn sources(root: &Path, out: &mut Vec<(PathBuf, SystemTime)>) -> io::Result<()> {
+    for item in fs::read_dir(root)? {
+        let item = item?;
+        let path = item.path();
+        if item.file_type()?.is_dir() {
+            if !matches!(
+                item.file_name().to_str(),
+                Some("target" | ".git" | "node_modules")
+            ) {
+                sources(&path, out)?;
+            }
+        } else if matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("ui" | "css" | "rs" | "toml")
+        ) {
+            out.push((path, item.metadata()?.modified()?));
+        }
+    }
+    Ok(())
+}
+fn revision() -> io::Result<Vec<(PathBuf, SystemTime)>> {
+    let mut sources_list = vec![];
+    sources(Path::new("."), &mut sources_list)?;
+    sources_list.sort();
+    Ok(sources_list)
+}
+
+struct Running(Child);
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn dev() -> Result<()> {
+    let mut previous = revision()?;
+    let mut app = Running(Command::new(build_dev()?).spawn()?);
+    loop {
+        thread::sleep(Duration::from_millis(400));
+        if let Some(status) = app.0.try_wait()? {
+            if !status.success() {
+                return Err(format!("application exited with {status}").into());
+            }
+            return Ok(());
+        }
+        let current = revision()?;
+        if previous == current {
+            continue;
+        }
+        previous = current;
+        match build_dev() {
+            Ok(exe) => {
+                app = Running(Command::new(exe).spawn()?);
+            }
+            Err(e) => eprintln!("{e}. The last working build is still running."),
+        }
+    }
+}
+
+fn cli() -> Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        [] | ["--help" | "-h" | "help"] => println!("{HELP}"),
+        ["--version" | "-V"] => println!("canto {}", env!("CARGO_PKG_VERSION")),
+        ["new", path] => new_project(Path::new(path))?,
+        ["check"] | ["check", _, _] => {
+            let view = Path::new(args.get(1).copied().unwrap_or("app.ui"));
+            let css = Path::new(args.get(2).copied().unwrap_or("style.css"));
+            let generated = compiler::compile_file(view, css)?;
+            println!("Validated {} input files", generated.dependencies.len());
+        }
+        ["compile", view, css, out] => {
+            let output = Path::new(out);
+            if output.extension() != Some(std::ffi::OsStr::new("rs")) {
+                return Err("output must be a .rs file".into());
+            }
+            if output.exists()
+                && !fs::read_to_string(output)?.starts_with("// Generated by Canto Canvas.")
+            {
+                return Err("refusing to overwrite a non-generated Rust file".into());
+            }
+            compiler::compile_to(Path::new(view), Path::new(css), output)?;
+            println!("Generated {}", output.display());
+        }
+        ["test"] => run(&["test"])?,
+        ["build"] => run(&["build", "--release"])?,
+        ["inspect"] => run(&["run", "--", "--inspect"])?,
+        ["preview"] | ["preview", _] => run(&[
+            "run",
+            "--",
+            "--snapshot",
+            args.get(1).copied().unwrap_or("preview.png"),
+        ])?,
+        ["dev"] => dev()?,
+        _ => return Err(HELP.into()),
+    }
+    Ok(())
+}
+fn main() -> ExitCode {
+    match cli() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("canto: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
