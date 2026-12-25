@@ -1,0 +1,39 @@
+Window { padding: 22px 34px; gap: 18px; }
+Row { flex-direction: row; }
+.top { align-items: center; height: 42px; gap: 10px; }
+#logo { width: 32px; height: 32px; }
+.brand { width: 84px; height: 40px; font-size: 28px; font-weight: 740; }
+.line { width: 1px; height: 22px; background: var(--cc-edge); }
+.section { color: var(--cc-muted); width: 110px; text-align: center; height: 28px; font-weight: 550; }
+#goal, #theme { width: 122px; height: 38px; padding: 0; border: 1px solid var(--cc-edge); }
+.heading { height: 64px; align-items: center; gap: 16px; }
+.headline { width: 337px; height: 56px; font-size: clamp(32px, 3.7vw, 42px); font-weight: 660; }
+#date { width: 180px; height: 28px; }
+.period { height: 40px; padding: 4px; gap: 2px; border-radius:12px; background:var(--cc-raised); }
+.period-option { width: 56px; height: 32px; padding:0; border-radius:8px; }
+.period-option:checked {background: color-mix(in srgb, var(--cc-raised), var(--cc-accent) 40%);}
+.cards, .main { gap: 18px; }
+.cards { height: 130px; }
+.metric { padding: 0; flex: 1 1 0%; cursor: pointer; transition: transform var(--cc-duration) ease-out; }
+.metric:hover { transform: translateY(-3px); }
+.metric:checked { background:color-mix(in srgb, var(--cc-accent) 8%,var(--cc-panel)); }
+.plot-holder { flex: 1 1 0%; padding: 0; }
+#chart { cursor: crosshair; }
+.sources { width: clamp(250px,27vw,346px); padding: 20px 22px; gap: 3px; }
+.subhead { font-size: 17px; font-weight: 630; height: 24px; }
+.channel { height: 28px; border-radius: 6px; cursor: pointer; transition: background 130ms ease-out; }
+.channel:hover { background: var(--cc-raised); }
+.channel:checked { background:color-mix(in srgb, var(--cc-accent) 12%,var(--cc-raised)); }
+.foot { align-items: center; gap:8px; height:20px; }
+.indicator { width: 8px; height: 8px; fill: var(--cc-positive); cx: 50%; cy: 50%; r: 3px; }
+.fineprint, .guide { font-size: 12px; color: var(--cc-muted); height: 20px; }
+.fineprint { width: 140px; }
+.guide { width: 450px; text-align: right; }
+@media (width < 980px), (height < 700px) {
+    Window { padding: 16px 24px; gap: 14px; }
+    .cards { height: 114px; }
+    .heading { height: 56px; }
+    .cards, .main { gap: 12px; }
+    .sources { padding: 14px 16px; }
+    .headline {width:280px;}
+}

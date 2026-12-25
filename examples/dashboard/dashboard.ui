@@ -1,0 +1,45 @@
+<Window>
+  <Row class="top">
+    <Canvas id="logo"/>
+    <Text class="brand">Aster</Text>
+    <Box class="line"/>
+    <Text class="section">Commerce</Text>
+    <Box class="cc-fill"/>
+    <Button id="goal" class="cc-button"><Canvas id="goal-icon" class="cc-fill"/></Button>
+    <Button id="theme" class="cc-button"><Canvas id="theme-icon" class="cc-fill"/></Button>
+  </Row>
+  <Row class="heading">
+    <Text class="headline">Sales overview</Text>
+    <Box class="cc-fill"/>
+    <Canvas id="date"/>
+    <Row class="period">
+        <Button id="week" class="cc-button period-option">7D</Button>
+        <Button id="month" class="cc-button period-option">30D</Button>
+        <Button id="quarter" class="cc-button period-option">90D</Button>
+    </Row>
+  </Row>
+  <Row class="cards">
+    <Button class="cc-card metric" id="revenue"><Canvas id="revenue-plot" class="cc-fill"/></Button>
+    <Button class="cc-card metric" id="orders"><Canvas id="orders-plot" class="cc-fill"/></Button>
+    <Button class="cc-card metric" id="average"><Canvas id="average-plot" class="cc-fill"/></Button>
+  </Row>
+  <Row class="main cc-fill">
+    <Box class="cc-card plot-holder">
+      <Button id="chart" class="cc-fill"><Canvas id="line-plot" class="cc-fill"/></Button>
+    </Box>
+    <Box class="cc-card sources">
+      <Text class="subhead">Sales channels</Text>
+      <Canvas id="donut" class="cc-fill"/>
+      <Button class="channel" id="web"><Canvas id="web-row" class="cc-fill"/></Button>
+      <Button class="channel" id="social"><Canvas id="social-row" class="cc-fill"/></Button>
+      <Button class="channel" id="stores"><Canvas id="stores-row" class="cc-fill"/></Button>
+      <Button class="channel" id="partners"><Canvas id="partners-row" class="cc-fill"/></Button>
+    </Box>
+  </Row>
+  <Row class="foot">
+    <Circle class="indicator"/>
+    <Text class="fineprint">Sample dataset</Text>
+    <Box class="cc-fill"/>
+    <Text class="guide">Select a metric or channel   ·   Click chart to pin   ·   T for themes</Text>
+  </Row>
+</Window>
