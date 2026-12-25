@@ -17,6 +17,11 @@ APPS = {
     "examples/motion": "Canto Kinetic Bloom",
     "examples/desktop": "Canto Desktop",
     "examples/floating": "Canto Float",
+    "examples/launcher": "Canto Launch",
+    "examples/dashboard": "Canto Dashboard",
+    "examples/player": "Canto Wave Deck",
+    "examples/code": "Canto Code",
+    "examples/workbench": "Canto Workbench",
 }
 
 
@@ -24,7 +29,7 @@ def main():
     if sys.platform != "darwin":
         raise SystemExit("Requires macOS with codesign")
     subprocess.run(["cargo", "build", "--locked", "--release", "--bins", "--examples",
-                    "--features", "desktop", "--target-dir", str(TARGET)], cwd=ROOT, check=True)
+                    "--features", "desktop,code,audio", "--target-dir", str(TARGET)], cwd=ROOT, check=True)
     for binary, name in APPS.items():
         app = TARGET / (name + ".app")
         contents = app / "Contents"
