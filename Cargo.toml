@@ -5,7 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
-taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
+cssparser = "0.38"
+color = "0.3"
+taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "taffy_tree", "grid", "block_layout", "content_size", "parse"] }
 roxmltree = "0.21"
 png = "0.18"
 femtovg = { version = "0.29.1", default-features = false, features = ["wgpu", "textlayout"] }

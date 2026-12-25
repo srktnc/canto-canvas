@@ -151,15 +151,12 @@ fn number(s: &str) -> Result<f32, String> {
         .filter(|x| x.is_finite() && *x >= 0.)
         .ok_or_else(|| format!("invalid length {s}"))
 }
-fn color(s: &str) -> Result<Color, String> {
-    if s.starts_with('#')
-        && matches!(s.len(), 7 | 9)
-        && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        Ok(Color::hex(s))
-    } else {
-        Err(format!("invalid color {s}"))
-    }
+pub(crate) fn color(s: &str) -> Result<Color, String> {
+    let c = color::parse_color(s)
+        .map_err(|_| format!("invalid color {s}"))?
+        .to_alpha_color::<color::Srgb>()
+        .to_rgba8();
+    Ok(Color::rgba(c.r, c.g, c.b, c.a))
 }
 impl Patch {
     pub fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
