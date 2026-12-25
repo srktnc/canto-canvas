@@ -3,8 +3,10 @@
 //! `frame.resolution`, `frame.time`, `frame.scale`, `frame.pointer` and
 //! `frame.controls`. Pass trusted WGSL supplied by the application.
 
+mod tracks;
 use crate::{paint::Canvas, window::Gpu};
 use femtovg::{ImageFlags, ImageInfo, PixelFormat};
+pub use tracks::{Track, TrackLayer};
 
 const ENTRY: &str = r#"
 struct CantoFrame {
@@ -88,7 +90,7 @@ impl Shader {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        Self::pipeline(gpu, format, &module, Some(&pipeline_layout), &[])
+        Self::pipeline(gpu, format, &module, Some(&pipeline_layout), &[], false)
     }
 
     fn pipeline(
@@ -97,6 +99,7 @@ impl Shader {
         module: &wgpu::ShaderModule,
         layout: Option<&wgpu::PipelineLayout>,
         extra: &[wgpu::BindGroupEntry<'_>],
+        blend: bool,
     ) -> Result<Self, String> {
         let device = &gpu.device;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -112,7 +115,11 @@ impl Shader {
             fragment: Some(wgpu::FragmentState {
                 module,
                 entry_point: Some("canto_fragment"),
-                targets: &[Some(format.into())],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
                 compilation_options: Default::default(),
             }),
             primitive: Default::default(),
@@ -326,6 +333,7 @@ impl ProjectedPlane {
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
             ],
+            false,
         )?;
         Ok(Self { pass, source })
     }
