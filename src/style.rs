@@ -297,6 +297,25 @@ impl Patch {
     }
 }
 impl Style {
+    /// A static node can skip motion sampling until its style is recomputed.
+    pub fn is_dynamic(&self) -> bool {
+        self.layout_transition.seconds > 0.
+            || ["animation", "offset-path", "transition"]
+                .iter()
+                .any(|name| {
+                    self.computed
+                        .get(*name)
+                        .is_some_and(|value| value != "none")
+                })
+            || [self.hover, self.active, self.checked, self.focus]
+                .iter()
+                .any(|patch| {
+                    patch.bg.is_some()
+                        || patch.opacity.is_some()
+                        || patch.transform.is_some()
+                        || patch.distance.is_some()
+                })
+    }
     pub fn validate_projection(&self, projected: bool) -> Result<(), String> {
         if !projected && (self.base.transform.has_projection() || self.animation.has_projection()) {
             return Err("3D transforms require a ProjectedScene root".into());
