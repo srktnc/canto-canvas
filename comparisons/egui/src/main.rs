@@ -14,7 +14,7 @@ const W: u32 = 1280;
 const H: u32 = 800;
 const WARMUP: usize = 20;
 const N: usize = 120;
-const LABELS: [&str; 3] = ["canto-ui", "canto-canvas", "egui"];
+const LABELS: [&str; 4] = ["canto-ui", "canto-canvas", "egui", "canto-vector"];
 
 #[derive(Debug, Copy, Clone)]
 enum Scene {
@@ -281,18 +281,21 @@ fn main() {
     for count in [100, 1000] {
         for scene in [Scene::Static, Scene::Group, Scene::Tiles] {
             let mut ui = scene.ui(count);
-            let mut times = [[Duration::ZERO; N]; 3];
+            let mut reference = scene.ui(count);
+            let mut times = [[Duration::ZERO; N]; LABELS.len()];
             // Verify two motion endpoints, then warm the same pipelines before sampling.
             for frame in [0, 60].into_iter().chain(N - WARMUP..2 * N) {
-                for order in 0..3 {
-                    let path = (frame + order) % 3;
+                for order in 0..LABELS.len() {
+                    let path = (frame + order) % LABELS.len();
+                    canvas.set_batching(path != 3);
                     let start = Instant::now();
                     if path == 2 {
                         egui.draw(scene, count, frame);
                     } else {
                         canvas.frame(&gpu, &target, 1., |c, _| {
-                            if path == 0 {
-                                ui.draw_at(
+                            if path == 0 || path == 3 {
+                                let view = if path == 0 { &mut ui } else { &mut reference };
+                                view.draw_at(
                                     c,
                                     Duration::from_secs_f64(frame as f64 / 60.),
                                     |_, _| {},
@@ -312,6 +315,12 @@ fn main() {
                         times[path][frame - N] = elapsed;
                     }
                     if frame <= 60 {
+                        if path == 0 {
+                            let stats = canvas.batch_stats();
+                            assert_eq!((stats.instances, stats.draws), (count, 1));
+                        } else if path == 3 {
+                            assert_eq!(canvas.batch_stats().instances, 0)
+                        }
                         let image = if path == 2 {
                             pixels!(w30, egui.gpu, egui.queue, egui.target)
                         } else {
