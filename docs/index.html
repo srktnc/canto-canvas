@@ -29,7 +29,7 @@
 <main>
   <div class="wrap hero">
     <div>
-      <p class="eyebrow">Developer guide</p>
+      <p class="eyebrow">Developer guide · 1.0.0-rc.2</p>
       <h1>Native UI<br>in <em>Rust.</em></h1>
       <p class="lead">Describe a view in <code>.ui</code>, style it with CSS and connect it to Rust state. Canto Canvas draws your interface directly on the GPU.</p>
       <div class="actions"><a class="primary" href="#start">Get started <span aria-hidden="true">↓</span></a><a href="#examples">Run a demo <span aria-hidden="true">→</span></a></div>
@@ -155,6 +155,42 @@ let binding = count.bind_text(&amp;ui, "value").unwrap();</code></pre>
         <p>Scroll through 100,000 rows and inspect the <a href="../src/virtual_list.rs">virtualization logic</a>.</p>
         <pre><code>cargo run --release --example list</code></pre>
       </article>
+      <article>
+        <a href="launcher.png"><img loading="lazy" width="620" height="428" src="launcher.png" alt="Canto Launch application screenshot"></a>
+        <h3>Canto Launch</h3>
+        <p>Filter native applications and local demos in a floating glass panel.</p>
+        <pre><code>cargo run --release --features desktop --example launcher</code></pre>
+      </article>
+      <article>
+        <a href="studio-source.png"><img loading="lazy" width="1280" height="824" src="studio-source.png" alt="Studio source editor application screenshot"></a>
+        <h3>Studio source editor</h3>
+        <p>Edit the supported XML and CSS subset beside the running preview.</p>
+        <pre><code>cargo run --release --features desktop --bin canto-studio -- --source</code></pre>
+      </article>
+      <article>
+        <a href="dashboard.png"><img loading="lazy" width="1160" height="740" src="dashboard.png" alt="Aster dashboard application screenshot"></a>
+        <h3>Aster dashboard</h3>
+        <p>Explore metrics and change the theme with T. Press G to edit a goal.</p>
+        <pre><code>cargo run --release --example dashboard</code></pre>
+      </article>
+      <article>
+        <a href="wave-deck.png"><img loading="lazy" width="1160" height="740" src="wave-deck.png" alt="Wave Deck application screenshot"></a>
+        <h3>Wave Deck</h3>
+        <p>Select your own local audio. The artwork uses an animated GPU shader.</p>
+        <pre><code>cargo run --release --features audio --example player</code></pre>
+      </article>
+      <article>
+        <a href="code.png"><img loading="lazy" width="1160" height="740" src="code.png" alt="Canto Code application screenshot"></a>
+        <h3>Canto Code</h3>
+        <p>Open the sample editor and explore Rust and Markdown documents.</p>
+        <pre><code>cargo run --release --features code --example code</code></pre>
+      </article>
+      <article>
+        <a href="workbench.png"><img loading="lazy" width="1160" height="740" src="workbench.png" alt="Canto Forge application screenshot"></a>
+        <h3>Canto Forge</h3>
+        <p>Select an object, move it in the viewport and resize the inspector.</p>
+        <pre><code>cargo run --release --example workbench</code></pre>
+      </article>
     </div>
   </section>
 
@@ -167,6 +203,9 @@ let binding = count.bind_text(&amp;ui, "value").unwrap();</code></pre>
     </div>
     <div class="resources">
       <a href="../CSS_SUPPORT.md"><b>CSS support</b>Selectors, layout, motion and rendering limits</a>
+      <a href="desktop.md"><b>Desktop</b>Window materials, shortcuts and the local player</a>
+      <a href="styles.md"><b>Design system</b>Theme tokens, CSS and choreography</a>
+      <a href="studio.md"><b>Studio</b>Design, source editing and document round trips</a>
       <a href="components.md"><b>CLI and components</b>Commands, signals, includes and lifecycle</a>
       <a href="widgets.md"><b>Widgets and lists</b>Controls, keyboard input, text editing and scrolling</a>
       <a href="../examples/motion/main.rs"><b>Kinetic Bloom</b>Run <code>cargo run --release --example motion</code></a>
