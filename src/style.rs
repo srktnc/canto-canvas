@@ -1,4 +1,6 @@
 mod cascade;
+mod containment;
+use containment::Scope;
 mod colors;
 mod functions;
 mod timing;
@@ -39,6 +41,7 @@ pub(crate) struct Style {
     pub accent: Option<Color>,
     pub contain: [bool; 2],
     scroll: scroll::Scroll,
+    containment: containment::Containment,
     pub smooth: bool,
     scheme: Option<bool>,
     pub size: f32,
@@ -72,6 +75,7 @@ impl Default for Style {
             accent: None,
             contain: [false; 2],
             scroll: Default::default(),
+            containment: Default::default(),
             smooth: false,
             scheme: None,
             size: 14.,
@@ -162,7 +166,7 @@ impl Sheet {
             return Ok(None);
         }
         let Some((_, decl)) = self
-            .applicable(&rules, Context::default())
+            .applicable(&rules, Context::default(), None)
             .into_iter()
             .rev()
             .find(|(_, d)| d.name == "content")
@@ -217,7 +221,13 @@ impl Sheet {
                     .map(|(k, v)| (k.clone(), v.clone())),
             );
         }
-        let mut props = self.applicable(rules, ctx);
+        let ancestors = parent.and_then(|p| Scope::for_child(p, ctx.parent));
+        if let Some(scope) = ancestors.as_deref() {
+            let width = scope.size.0;
+            let height = Scope::nearest(Some(scope), None, 2).map_or(ctx.viewport.1, |v| v.1);
+            ctx.container = Some((width, height));
+        }
+        let mut props = self.applicable(rules, ctx, ancestors.as_deref());
         // CSS all preserves custom properties and the writing direction.
         if let Some(i) = props
             .iter()
@@ -246,6 +256,7 @@ impl Sheet {
                 keep
             });
         }
+        s.containment.ancestors = ancestors;
         for (state, d) in &props {
             if d.name.starts_with("--") {
                 if *state != State::Base {
@@ -397,27 +408,7 @@ impl Sheet {
         if let Some(v) = s.computed.get("offset-position") {
             s.path.set_position(v)?;
         }
-        if let Some(v) = s.computed.get("contain") {
-            let values = v.split_whitespace().collect::<Vec<_>>();
-            match values.as_slice() {
-                ["none"] => (),
-                ["paint"] | ["layout"] | ["layout", "paint"] | ["paint", "layout"] => {
-                    if values.contains(&"paint") {
-                        if s.layout.overflow.x == taffy::Overflow::Visible {
-                            s.layout.overflow.x = taffy::Overflow::Clip;
-                        }
-                        if s.layout.overflow.y == taffy::Overflow::Visible {
-                            s.layout.overflow.y = taffy::Overflow::Clip;
-                        }
-                    }
-                    if s.layout.position == taffy::Position::Static {
-                        s.layout.position = taffy::Position::Relative;
-                    }
-                    s.decoration.set("isolation", "isolate")?;
-                }
-                _ => return Err(format!("invalid containment {v}")),
-            }
-        }
+        s.finish_containment()?;
         if let Some(v) = s.computed.get("offset-rotate") {
             s.path.set_rotate(v)?;
         }
@@ -493,6 +484,10 @@ impl Style {
     }
 
     fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
+        if key == "contain" || key.starts_with("contain-intrinsic-") || key.starts_with("container")
+        {
+            return self.set_containment(key, v);
+        }
         if (key.starts_with("corner") || key.ends_with("-radius"))
             && self
                 .decoration
@@ -561,7 +556,7 @@ impl Style {
             }
             ("z-index", "auto") => self.z = 0,
             ("z-index", _) => self.z = v.parse().map_err(|_| "invalid z-index")?,
-            ("offset-position" | "offset-rotate" | "contain", _) => (),
+            ("offset-position" | "offset-rotate", _) => (),
             ("offset", _) => {
                 (self.path, self.base.distance) = crate::motion::MotionPath::offset(v)?
             }

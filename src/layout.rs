@@ -392,6 +392,28 @@ pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
         "box-sizing" => l.box_sizing = parse(v)?,
         "direction" => l.direction = parse(v)?,
         "position" => l.position = parse(v)?,
+        "float" | "clear" => {
+            let value = match v {
+                "inline-start" if l.direction.is_rtl() => "right",
+                "inline-end" if l.direction.is_rtl() => "left",
+                "inline-start" => "left",
+                "inline-end" => "right",
+                _ => v,
+            };
+            if key == "float" {
+                l.float = parse(value)?
+            } else {
+                l.clear = parse(value)?
+            }
+        }
+        "scrollbar-width" => {
+            l.scrollbar_width = match v {
+                "none" => 0.,
+                "thin" => 6.,
+                "auto" => 12.,
+                _ => return Err(format!("invalid scrollbar width {v}")),
+            }
+        }
         "inset" => l.inset = sides(v, offset)?,
         "top" => l.inset.top = offset(v)?,
         "right" => l.inset.right = offset(v)?,

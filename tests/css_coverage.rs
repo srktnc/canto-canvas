@@ -5,6 +5,13 @@ use std::collections::BTreeSet;
 
 const STANDARD: &[(&str, &str)] = &[
     (
+        "containers and floats",
+        "container: card / size; container-name: card; container-type:inline-size;
+         contain-intrinsic-size: 200px 90px; contain-intrinsic-width:210px;
+         contain-intrinsic-height:75px; contain-intrinsic-inline-size:240px;
+         contain-intrinsic-block-size:90px; float:right; clear:both; scrollbar-width: thin;",
+    ),
+    (
         "box",
         "
         color-scheme: light dark; box-sizing: border-box; direction: ltr; position: relative; z-index: 2;
@@ -311,7 +318,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (314, 42, 1)
+        (325, 42, 1)
     );
 }
 
@@ -375,4 +382,56 @@ fn initial_resets_width_and_paint_contains_hit_testing() {
     let b = ui.get("outside").unwrap().bounds;
     assert!(b.x < r.x);
     assert_eq!(ui.inspect_at(b.center().0, b.center().1), Some(0));
+}
+
+#[test]
+fn named_container_uses_eligible_ancestor_and_preserves_parent_math() {
+    let mut ui = Ui::parse(
+        "<Root><Card><Cell><Item/></Cell></Card></Root>",
+        "
+      Card { container: profile / size; width: 50%; height: 160px }
+      Cell { container-type: inline-size; width:100px; height: 60px }
+      Item { width: calc(50% + 10cqw); height:10cqh }
+      @container profile (width >= 300px) { Item { width: 80px } }
+      @container missing (width > 0px) { Item { width: 99px } }
+      @container (height > 100px) { Item { margin-top: 5px } }
+    ",
+    )
+    .unwrap();
+    for (viewport, width) in [(400., 60.), (800., 80.)] {
+        ui.try_layout(viewport, 300.).unwrap();
+        let b = ui.elements()[3].bounds;
+        assert_eq!((b.w, b.h, b.y), (width, 16., 5.));
+    }
+}
+
+#[test]
+fn contained_auto_dimensions_ignore_oversized_children_and_floats_clear() {
+    let mut ui = Ui::parse(
+        "<Root><A><Large/></A><B/><C/></Root>",
+        "
+        Root {display:block}
+        A {contain:strict; contain-intrinsic-size:80px 60px; contain-intrinsic-inline-size:100px}
+        Large {width:200px;height:500px}
+        B {float:right; width:80px;height:40px}
+        C {clear:both;height:20px}
+    ",
+    )
+    .unwrap();
+    ui.try_layout(400., 300.).unwrap();
+    let b = ui.elements()[1].bounds;
+    assert_eq!((b.w, b.h), (100., 60.));
+    assert_eq!(ui.elements()[3].bounds.x, 320.);
+    assert_eq!(ui.elements()[4].bounds.y, 100.);
+    for decl in [
+        "contain:size inline-size",
+        "container-type:wide",
+        "contain-intrinsic-size:-1px",
+        "container:card /",
+    ] {
+        assert!(
+            Ui::parse("<Root/>", &format!("Root{{{decl}}}")).is_err(),
+            "{decl}"
+        );
+    }
 }

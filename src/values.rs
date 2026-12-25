@@ -6,6 +6,7 @@ pub type Vars = HashMap<String, Vec<Part>>;
 pub struct Context {
     pub viewport: (f32, f32),
     pub parent: (f32, f32),
+    pub container: Option<(f32, f32)>,
     pub font: f32,
     pub root: f32,
     pub dark: bool,
@@ -16,6 +17,7 @@ impl Default for Context {
         Self {
             viewport: (1160., 740.),
             parent: (1160., 740.),
+            container: None,
             font: 14.,
             root: 14.,
             dark: true,
@@ -26,7 +28,7 @@ impl Default for Context {
 impl Context {
     fn relative(&self, s: &str) -> Option<f32> {
         let (w, h) = self.viewport;
-        let (cw, ch) = self.parent;
+        let (cw, ch) = self.container.unwrap_or(self.parent);
         let i = s.rfind(|c: char| !c.is_ascii_alphabetic())? + 1;
         let factor = match &s[i..] {
             "rem" => self.root,

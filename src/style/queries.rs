@@ -3,6 +3,7 @@ use super::{Part, Style, css, number, serialize, trim};
 
 #[derive(Clone)]
 pub(super) enum Query {
+    Named(String, Box<Self>),
     All(Vec<Self>),
     Any(Vec<Self>),
     Not(Box<Self>),
@@ -71,6 +72,41 @@ impl Comparison {
     }
 }
 impl Query {
+    pub(super) fn container(parts: &[Part]) -> Result<Self, String> {
+        let parts = trim(parts);
+        if let [first, rest @ ..] = parts
+            && !matches!(first.raw.as_str(), "(" | "not")
+        {
+            Ok(Self::Named(
+                first.raw.clone(),
+                Box::new(Self::parse(rest, false)?),
+            ))
+        } else {
+            Self::parse(parts, false)
+        }
+    }
+    fn axes(&self) -> u8 {
+        match self {
+            Self::All(list) | Self::Any(list) => list.iter().map(Self::axes).max().unwrap_or(1),
+            Self::Named(_, q) | Self::Not(q) => q.axes(),
+            Self::Portrait(_) | Self::Size(Feature::Height | Feature::Ratio, _, _) => 2,
+            _ => 1,
+        }
+    }
+    pub(super) fn in_container(&self, scopes: Option<&super::Scope>, ctx: super::Context) -> bool {
+        let name = match self {
+            Self::Named(n, _) => Some(n.as_str()),
+            _ => None,
+        };
+        // Existing sheets use the direct parent as an implicit query container.
+        let size = if scopes.is_none() && name.is_none() {
+            Some(ctx.parent)
+        } else {
+            super::Scope::nearest(scopes, name, self.axes())
+        };
+        size.is_some_and(|size| self.matches(size, ctx.dark))
+    }
+
     pub(super) fn parse(parts: &[Part], supports: bool) -> Result<Self, String> {
         let parts = trim(parts);
         let Some(first) = parts.first() else {
@@ -195,6 +231,7 @@ impl Query {
     pub(super) fn matches(&self, size: (f32, f32), dark: bool) -> bool {
         let (w, h) = size;
         match self {
+            Self::Named(_, q) => q.matches(size, dark),
             Self::All(list) => list.iter().all(|c| c.matches(size, dark)),
             Self::Any(list) => list.iter().any(|c| c.matches(size, dark)),
             Self::Not(c) => !c.matches(size, dark),

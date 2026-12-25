@@ -100,6 +100,7 @@ border-width
 bottom
 box-shadow
 box-sizing
+clear
 clip
 clip-path
 clip-rule
@@ -107,6 +108,14 @@ color
 color-scheme
 column-gap
 contain
+contain-intrinsic-block-size
+contain-intrinsic-height
+contain-intrinsic-inline-size
+contain-intrinsic-size
+contain-intrinsic-width
+container
+container-name
+container-type
 content
 corner
 corner-block-end
@@ -159,6 +168,7 @@ flex-flow
 flex-grow
 flex-shrink
 flex-wrap
+float
 font
 font-family
 font-optical-sizing
@@ -312,6 +322,7 @@ scroll-padding-top
 scroll-snap-align
 scroll-snap-stop
 scroll-snap-type
+scrollbar-width
 shape-rendering
 stroke
 stroke-dasharray

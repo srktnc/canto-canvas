@@ -63,6 +63,16 @@ pub(super) fn resolve(value: String, key: &str, parent: Option<&Style>) -> Resul
         | "offset-path"
         | "border"
         | "layout-transition" => "none",
+        "container-type" => "normal",
+        "float" | "clear" | "scrollbar-width" => "none",
+        "container"
+        | "container-name"
+        | "contain"
+        | "contain-intrinsic-size"
+        | "contain-intrinsic-width"
+        | "contain-intrinsic-height"
+        | "contain-intrinsic-inline-size"
+        | "contain-intrinsic-block-size" => "none",
         "transform-origin" => "center",
         "flex-direction" => "column",
         "flex-wrap" => "nowrap",

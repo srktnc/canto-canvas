@@ -165,7 +165,11 @@ impl Sheet {
                     let mut nested = guards.to_vec();
                     nested.push((
                         name == "@container",
-                        Query::parse(&head[1..], name == "@supports")?,
+                        if name == "@container" {
+                            Query::container(&head[1..])?
+                        } else {
+                            Query::parse(&head[1..], name == "@supports")?
+                        },
                     ));
                     self.collect(body, &nested, parents, layer)?;
                 }
@@ -181,12 +185,21 @@ impl Sheet {
 
     /// The layer order reverses for !important. Rule order already contains
     /// specificity and source order; the stable sort preserves both.
-    pub(super) fn applicable(&self, indices: &[usize], ctx: Context) -> Vec<(State, &Decl)> {
+    pub(super) fn applicable(
+        &self,
+        indices: &[usize],
+        ctx: Context,
+        scopes: Option<&Scope>,
+    ) -> Vec<(State, &Decl)> {
         let mut props = vec![];
         for &i in indices {
             let rule = &self.rules[i];
             if rule.guards.iter().all(|(container, q)| {
-                q.matches(if *container { ctx.parent } else { ctx.viewport }, ctx.dark)
+                if *container {
+                    q.in_container(scopes, ctx)
+                } else {
+                    q.matches(ctx.viewport, ctx.dark)
+                }
             }) {
                 for d in &rule.props {
                     props.push((rule.selector.state, d, rule.layer))
