@@ -1,7 +1,7 @@
 //! Run with cargo run --example shader, or add -- target/aurora.png for a still.
 use canto_canvas::{
     paint::Canvas,
-    shader::{Camera, ProjectedPlane, Shader, ShaderParams},
+    shader::{ProjectedPlane, Shader, ShaderParams},
     snapshot,
     ui::Ui,
     window::{self, Gpu, Scene},
@@ -26,7 +26,23 @@ struct Aurora {
 }
 
 impl Aurora {
-    fn new(gpu: &Gpu) -> Self {
+    fn update_label(&mut self) {
+        self.ui.get_mut("transport").unwrap().text = if self.paused {
+            "Space to resume"
+        } else {
+            "Space to pause"
+        }
+        .into()
+    }
+    fn scene(project: bool) -> Ui {
+        let css = if project {
+            concat!(include_str!("scene.css"), "\n", include_str!("plane.css"))
+        } else {
+            include_str!("scene.css")
+        };
+        Ui::parse(include_str!("scene.ui"), css).unwrap()
+    }
+    fn new(gpu: &Gpu, project: bool) -> Self {
         let mut canvas = Canvas::new(gpu);
         let shader = Shader::new(
             gpu,
@@ -35,7 +51,7 @@ impl Aurora {
         )
         .expect("compile aurora");
         let image = shader.image(gpu, &mut canvas, "sky", 1600, 1000).unwrap();
-        let ui = Ui::parse(include_str!("scene.ui"), include_str!("scene.css")).unwrap();
+        let ui = Self::scene(project);
         Self {
             canvas,
             ui,
@@ -44,7 +60,7 @@ impl Aurora {
             frame: ShaderParams::default(),
             last: None,
             paused: false,
-            project: false,
+            project,
             plane: None,
         }
     }
@@ -76,18 +92,15 @@ impl Scene for Aurora {
             self.ui.draw(c, |_, _| {});
         });
         if self.project {
-            let [x, y] = self.frame.pointer;
-            let camera = Camera {
-                rotation: [0.12 + (y - 0.5) * 0.42, -0.32 + (x - 0.5) * 0.75],
-                depth: 0.,
-                focal: target.width() as f32 * 1.9,
-                scale: 0.8,
-                clear: wgpu::Color {
-                    r: 0.026,
-                    g: 0.035,
-                    b: 0.078,
-                    a: 1.,
-                },
+            let mut camera = self
+                .ui
+                .projection(scale)
+                .expect("plane.css root projection");
+            camera.clear = wgpu::Color {
+                r: 0.026,
+                g: 0.035,
+                b: 0.078,
+                a: 1.,
             };
             self.plane
                 .as_ref()
@@ -113,7 +126,9 @@ impl Scene for Aurora {
                     && event.state == ElementState::Pressed
                     && matches!(event.logical_key.as_ref(), Key::Character("p" | "P")) =>
             {
-                self.project = !self.project
+                self.project = !self.project;
+                self.ui = Self::scene(self.project);
+                self.update_label();
             }
             WindowEvent::KeyboardInput { event, .. }
                 if !event.repeat
@@ -122,12 +137,7 @@ impl Scene for Aurora {
             {
                 self.paused = !self.paused;
                 self.last = None;
-                self.ui.get_mut("transport").unwrap().text = if self.paused {
-                    "Space to resume"
-                } else {
-                    "Space to pause"
-                }
-                .into();
+                self.update_label();
             }
             _ => return,
         }
@@ -145,11 +155,7 @@ fn main() {
             true
         }
     });
-    let init = |gpu: &Gpu| {
-        let mut scene = Aurora::new(gpu);
-        scene.project = project;
-        scene
-    };
+    let init = |gpu: &Gpu| Aurora::new(gpu, project);
     if let Some(path) = path {
         snapshot(path, 1160, 740, 1., init).unwrap()
     } else {

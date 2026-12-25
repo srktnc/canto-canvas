@@ -1,4 +1,4 @@
-<Scene>
+<ProjectedScene>
     <Text id="edition">CANTO CANVAS   /   SHADER STUDY  01</Text>
     <Text id="title">Aurora</Text>
     <Box id="space"/>
@@ -7,4 +7,4 @@
         <Text id="projection">P to toggle perspective</Text>
         <Text id="transport">Space to pause</Text>
     </Row>
-</Scene>
+</ProjectedScene>

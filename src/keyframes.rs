@@ -77,6 +77,16 @@ impl Keyframes {
 pub(crate) struct Animations(Vec<Animation>);
 
 impl Animations {
+    pub fn has_projection(&self) -> bool {
+        self.0.iter().any(|track| {
+            track
+                .frames
+                .0
+                .iter()
+                .any(|(_, stop)| stop.transform.is_some_and(|t| t.has_projection()))
+        })
+    }
+
     pub fn parse<K: Borrow<str> + Hash + Eq>(
         s: &str,
         frames: &HashMap<K, Keyframes>,

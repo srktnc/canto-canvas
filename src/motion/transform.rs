@@ -75,6 +75,8 @@ pub(crate) struct Transform {
     // rotations separate to interpolate a full turn rather than two identities.
     linear: [f32; 4],
     relative: [f32; 4],
+    // Root plane rotations (x,y), z and inverse perspective length.
+    projection: Option<[f32; 4]>,
 }
 impl Default for Transform {
     fn default() -> Self {
@@ -85,10 +87,17 @@ impl Default for Transform {
             scale: 1.,
             linear: [1., 0., 0., 1.],
             relative: [0.; 4],
+            projection: None,
         }
     }
 }
 impl Transform {
+    pub fn projection(self) -> Option<[f32; 4]> {
+        self.projection
+    }
+    pub fn has_projection(self) -> bool {
+        self.projection.is_some()
+    }
     pub fn parse(mut s: &str) -> Result<Self, String> {
         let mut out = Self::default();
         if s == "none" {
@@ -98,12 +107,45 @@ impl Transform {
             return Err("empty transform".into());
         }
         let mut m = Transform2D::identity();
+        let mut plane_order = 0;
         while !s.is_empty() {
             let (name, args) = s.split_once('(').ok_or("expected transform function")?;
             let (args, rest) = args.split_once(')').ok_or("unterminated transform")?;
             s = rest.trim_start();
             let [a, b, c, d, _, _] = m.0;
             let pair = |default| args.split_once(',').unwrap_or((args, default));
+            // The GPU pass implements one camera order. Reject lists whose
+            // CSS composition would require a different projection.
+            let order = match name {
+                "perspective" => 1,
+                "translateZ" => 2,
+                "rotateY" => 3,
+                "rotateX" => 4,
+                _ => 5,
+            };
+            if order < 5 {
+                if order <= plane_order {
+                    return Err(
+                        "expected perspective, translateZ, rotateY, rotateX in that order".into(),
+                    );
+                }
+                let projection = out.projection.get_or_insert([0.; 4]);
+                match name {
+                    "perspective" => {
+                        let px = dimension(args, "px")?;
+                        if px <= 0. {
+                            return Err("perspective requires a positive distance".into());
+                        }
+                        projection[3] = 1. / px.max(1.);
+                    }
+                    "translateZ" => projection[2] = dimension(args, "px")?,
+                    "rotateY" => projection[1] = angle(args)?,
+                    _ => projection[0] = angle(args)?,
+                }
+                plane_order = order;
+                continue;
+            }
+            plane_order = 5;
             match name {
                 "translateX" | "translateY" | "translate" => {
                     let (x, y) = match name {
@@ -207,6 +249,15 @@ impl Mix for Transform {
             scale: self.scale.mix(b.scale, t),
             linear: self.linear.mix(b.linear, t),
             relative: self.relative.mix(b.relative, t),
+            projection: if self.projection.is_none() && b.projection.is_none() {
+                None
+            } else {
+                Some(
+                    self.projection
+                        .unwrap_or_default()
+                        .mix(b.projection.unwrap_or_default(), t),
+                )
+            },
         }
     }
 }
@@ -216,6 +267,17 @@ mod tests {
     use super::*;
     fn check(p: (f32, f32), x: f32, y: f32) {
         assert!((p.0 - x).abs() < 0.001 && (p.1 - y).abs() < 0.001, "{p:?}")
+    }
+    #[test]
+    fn reject_unrepresentable_camera_order() {
+        for s in [
+            "rotateX(30deg) rotateY(20deg)",
+            "rotateY(10deg) rotateY(20deg)",
+            "perspective(-1px)",
+            "scale(2) translateZ(1px)",
+        ] {
+            assert!(Transform::parse(s).is_err(), "{s}")
+        }
     }
     #[test]
     fn compose_around_custom_origin() {

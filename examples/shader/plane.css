@@ -1,0 +1,4 @@
+/* This plane is opt-in. The host projects the sampled root after drawing it. */
+ProjectedScene {
+    transform: perspective(2100px) translateZ(-520px) rotateY(-19deg) rotateX(7deg);
+}
