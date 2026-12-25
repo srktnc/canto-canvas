@@ -20,7 +20,8 @@ Each run forces a full redraw onto an offscreen 1280 × 800 RGBA8Unorm texture a
 
 | Output label | Timed rendering path |
 | --- | --- |
-| `canto-ui` | Canto’s retained tree, CSS animation evaluation, drawing and FemtoVG submission |
+| `canto-ui` | Canto’s retained tree, CSS animation evaluation and an instanced wgpu box pass |
+| `canto-vector` | Same retained tree and animation clock with `Canvas::set_batching(false)` to force FemtoVG |
 | `canto-canvas` | Direct Canto `Canvas::rect` calls and FemtoVG submission |
 | `egui` | egui 0.38.1 `Context::run_pass`, `Painter::rect_filled`, tessellation, texture updates and egui-wgpu submission |
 
@@ -28,7 +29,7 @@ The two immediate drawing paths share the same Rust coordinates. The retained pa
 
 ## Measurement
 
-For each scene and count, all three paths first render at 0 and 1 seconds. The program reads pixels back to check every tile's center and four interior samples, its rounded corner, horizontal and vertical gaps, and total painted area. Small differences in edge coverage are expected.
+For each scene and count, all four paths first render at 0 and 1 seconds. The program reads pixels back to check every tile's center and four interior samples, its rounded corner, horizontal and vertical gaps, and total painted area. Small differences in edge coverage are expected.
 
 After 20 warm-up frames per path, each row reports nearest-rank p50 and p95 over 120 frames in milliseconds. The synthetic animation clock advances by 1/60 second per sample. Path order rotates each frame. Timing starts before command generation and ends after GPU completion via `Device::poll`. A single frame is in flight at a time.
 

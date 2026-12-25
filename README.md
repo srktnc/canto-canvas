@@ -1,6 +1,6 @@
 # Canto Canvas
 
-A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU drawing. Styles are tokenized by cssparser, layout is computed by Taffy and the canvas draws with FemtoVG on wgpu. No browser runtime is required.
+A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU drawing. Styles are tokenized by cssparser, layout is computed by Taffy and the canvas uses wgpu instancing and FemtoVG. No browser runtime is required.
 
 ![Motion Studio with animated curves, a transport bar and live style controls](docs/motion-studio.png)
 
@@ -62,6 +62,16 @@ The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The
 
 ![Aurora on a projected GPU surface](docs/aurora-plane.png)
 
+## Rendering and partial updates
+
+By default, runs of at least 16 adjacent, compatible leaf boxes share one instanced GPU draw. The shader supports solid fills, a uniform solid border and a uniform corner radius. Translation, rotation and uniform scaling are supported. Text, images, custom canvases, effects, clipped groups and more complex shapes retain the vector path. The first UI draw must precede mutable raw vector access in the frame. Direct `Canvas::rect` calls keep their existing arbitrary-paint behavior.
+
+Use `Canvas::set_batching(false)` for a vector reference. After a frame, `Canvas::batch_stats()` reports box draws, instances and uploaded instances. The canvas retains the latest batch in a reusable buffer and only uploads the span from the first changed instance through the last. A changed output format or a larger allocation invalidates this cache.
+
+For an initialized persistent texture, `Canvas::frame_region` accepts a logical damage rectangle. Include the old and new positions of moving elements plus effect margins. It clips rasterization to the damaged pixels while still running the draw callback for the full logical viewport. Custom vector callbacks must preserve that clip. Use `Canvas::frame` for swapchain images, first draws and resizes.
+
+The public `Canvas::vg` field now dereferences to the FemtoVG canvas through `Vectors`. Existing method calls work unchanged. Code taking ownership of the raw field needs adjustment.
+
 ## Verify and measure
 
 ```sh
@@ -72,6 +82,6 @@ cargo test --locked --lib -- --ignored
 cargo run --release --locked --example bench
 ```
 
-The ignored test needs a GPU. It verifies WGSL error recovery and native image reuse. See [benchmark results and reproduction steps](comparisons/README.md) for a separate matched workload.
+The ignored GPU tests cover WGSL error recovery, image reuse, batch ordering, partial updates and fallback rendering. See [benchmark results and reproduction steps](comparisons/README.md) for a separate matched workload.
 
 Inter and DM Serif Display are bundled under the SIL Open Font License. See [Inter](fonts/inter.txt) and [DM Serif Display](fonts/dmserifdisplay.txt).
