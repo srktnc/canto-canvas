@@ -1,0 +1,14 @@
+Window { background: #101118; color: #edecff; padding: 0 32px; }
+Row { flex-direction: row; gap: 10px; align-items: center; }
+.grow { flex-grow: 1; }
+.title { height: 72px; border-bottom: 1px solid #2c2e3a; }
+.brand { font-family: serif; font-size: 24px; }
+.label { font-size: 11px; font-weight: 600; color: #969aaf; letter-spacing: 1px; }
+Button { background: #222431; color: #dcdfff; width: 78px; height: 34px; text-align: center; border-radius: 8px; font-size: 13px; transition: background 120ms linear; }
+Button:hover { background: #393a51; }
+Button:active { background: #604da3; }
+.summary { gap: 20px; height: 90px; }
+.heading { font-size: 38px; font-family: serif; }
+.counter { color: #c4b6ff; background: #2c2644; border-radius: 14px; padding: 6px 13px; font-size: 13px; }
+.head { height: 38px; background: #1a1c27; border-radius: 6px; }
+#stats { height: 52px; border-top: 1px solid #292b37; }

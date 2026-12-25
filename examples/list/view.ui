@@ -1,0 +1,17 @@
+<Window>
+    <Row class="title">
+        <Text class="brand">Canto Canvas</Text>
+        <Text class="label">/     VIRTUAL LIST</Text>
+        <Box class="grow"/>
+        <Button id="start">First</Button>
+        <Button id="middle">50,000</Button>
+        <Button id="end">Last</Button>
+    </Row>
+    <Row class="summary">
+        <Text class="heading">Color atlas</Text>
+        <Text class="counter">100,000 swatches</Text>
+    </Row>
+    <Canvas class="head" id="head"/>
+    <Canvas class="grow" id="rows"/>
+    <Canvas id="stats"/>
+</Window>
