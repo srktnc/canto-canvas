@@ -152,6 +152,25 @@ impl Canvas {
             target,
             scale,
             [0, 0, target.width(), target.height()],
+            Color::black(),
+            draw,
+        )
+    }
+    /// Clear to transparent black for a window with `with_transparent(true)`.
+    /// Apply alpha to the background fill to keep controls opaque.
+    pub fn transparent_frame(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::Texture,
+        scale: f32,
+        draw: impl FnOnce(&mut Self, Rect),
+    ) {
+        self.render_region(
+            gpu,
+            target,
+            scale,
+            [0, 0, target.width(), target.height()],
+            Color::rgba(0, 0, 0, 0),
             draw,
         )
     }
@@ -174,7 +193,14 @@ impl Canvas {
             self.stats = BatchStats::default();
             return;
         }
-        self.render_region(gpu, target, scale, [x, y, right - x, bottom - y], draw)
+        self.render_region(
+            gpu,
+            target,
+            scale,
+            [x, y, right - x, bottom - y],
+            Color::black(),
+            draw,
+        )
     }
     fn render_region(
         &mut self,
@@ -182,6 +208,7 @@ impl Canvas {
         target: &wgpu::Texture,
         scale: f32,
         scissor: [u32; 4],
+        clear: Color,
         draw: impl FnOnce(&mut Self, Rect),
     ) {
         let (w, h) = (target.width(), target.height());
@@ -191,9 +218,9 @@ impl Canvas {
             self.vg.set_size(w, h, scale);
             self.size = Some(size);
         }
-        let full = scissor == [0, 0, w, h];
-        if !full {
-            self.vg.clear_rect(x, y, width, height, Color::black());
+        let defer_black = scissor == [0, 0, w, h] && clear == Color::black();
+        if !defer_black {
+            self.vg.clear_rect(x, y, width, height, clear);
         }
         self.vg.save();
         if scissor != [0, 0, w, h] {
@@ -204,7 +231,7 @@ impl Canvas {
         self.stats = BatchStats::default();
         // Give the first real render pass ownership of the clear. This skips
         // an empty vector pass in scenes drawn entirely by instancing.
-        self.vg.clear = full.then_some((w, h));
+        self.vg.clear = defer_black.then_some((w, h));
         self.vg.touched = false;
         self.frame = Some(Frame {
             target: target.clone(),

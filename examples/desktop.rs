@@ -9,7 +9,7 @@ use winit::{
     dpi::LogicalSize,
     event::WindowEvent,
     keyboard::{Key, NamedKey},
-    window::Window,
+    window::{Window, WindowLevel},
 };
 
 struct Pane {
@@ -84,14 +84,7 @@ impl Scene for Pane {
         None
     }
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32) {
-        self.canvas.frame(gpu, target, scale, |c, r| {
-            c.vg.clear_rect(
-                0,
-                0,
-                target.width(),
-                target.height(),
-                Color::rgba(0, 0, 0, 0),
-            );
+        self.canvas.transparent_frame(gpu, target, scale, |c, r| {
             c.rect(
                 r.inset(10.),
                 22.,
@@ -100,8 +93,8 @@ impl Scene for Pane {
                     0.,
                     r.w,
                     r.h,
-                    Color::hex("322052"),
-                    Color::hex("10111a"),
+                    Color::hex(if self.primary { "322052" } else { "32205288" }),
+                    Color::hex(if self.primary { "10111a" } else { "10111a88" }),
                 ),
             );
             c.text(
@@ -173,6 +166,7 @@ fn main() {
             main,
             palette
                 .with_transparent(true)
+                .with_window_level(WindowLevel::AlwaysOnTop)
                 .with_decorations(false)
                 .with_position(winit::dpi::LogicalPosition::new(80, 140)),
         ],
