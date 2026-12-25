@@ -1,5 +1,6 @@
 {
   "name": "Canto UI",
+  "fileTypes": ["ui"],
   "scopeName": "text.canto",
   "patterns": [
     {

@@ -13,3 +13,13 @@ code --extensionDevelopmentPath="$PWD/editors/vscode" /path/to/counter
 A trusted VS Code workspace is required. If VS Code cannot find the CLI on PATH, set the user setting `canto.executable` to the absolute executable path. To keep using another editor for Qt Designer files, associate those paths with XML or Qt in VS Code's file associations.
 
 The server validates XML and bindings in standalone buffers. It does not read files referenced by Includes. Run `canto check` in the project directory to follow imports and validate selectors against the actual tree. Property completion is a curated list, while CSS parsing follows the linked engine. There is no semantic rename, code formatting or go-to-definition support.
+
+## Build a local VSIX
+
+From a source checkout, run `sh editors/package.sh` with Node.js 22 or later and npm. The script checks the grammar, installs locked runtime dependencies into a temporary staging directory and runs [VS Code's packaging tool](https://code.visualstudio.com/api/working-with-extensions/publishing-extension). It leaves both editor artifacts under `target/editor-build`. Use **Extensions → Install from VSIX** with `canto-canvas.vsix` and then open a trusted Canto project. The local publisher ID is `canto-local`. Marketplace publication is a separate maintainer action.
+
+## JetBrains syntax highlighting
+
+The [JetBrains TextMate importer](https://www.jetbrains.com/help/idea/textmate.html) accepts a VS Code grammar directory. Enable the bundled **TextMate Bundles** plugin, open **Settings → Editor → TextMate Bundles**, choose **Add** and select `target/editor-build/canto-textmate`. You can also select the source directory `editors/vscode` directly. The importer uses the grammar only.
+
+Open a `.ui` file containing `<Text>{gain}</Text>` and a `<Style>` block to check XML, binding and embedded CSS highlighting. Check for conflicting file associations if your IDE already assigns `.ui` to a different language. Run `canto check` for project diagnostics.

@@ -3,6 +3,8 @@
   "displayName": "Canto Canvas",
   "description": "Canto view syntax, binding diagnostics and CSS completion",
   "publisher": "canto-local",
+  "license": "(MIT OR Apache-2.0)",
+  "repository": {"type":"git","url":"https://github.com/srktnc/canto-canvas.git","directory":"editors/vscode"},
   "version": "0.1.0",
   "engines": {"vscode": "^1.91.0"},
   "categories": ["Programming Languages"],
