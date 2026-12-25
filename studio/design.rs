@@ -104,6 +104,7 @@ impl Studio {
             }
             let mut next = self.project.layers[index].clone();
             next.name.push_str(" copy");
+            next.id = None;
             next.x += 12.;
             next.y += 12.;
             for p in next.keys.values_mut() {

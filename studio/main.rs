@@ -2,6 +2,7 @@
 mod design;
 mod panels;
 mod project;
+mod source;
 use canto_canvas::{
     desktop::FileDialog,
     editor::Editor,
@@ -141,9 +142,11 @@ impl Studio {
         };
     }
     fn load(&mut self, c: &mut Canvas, path: &Path) -> Result<(), String> {
-        let data = fs::read(path).map_err(|e| e.to_string())?;
-        if path.extension().is_some_and(|p| p == "canto") {
-            let project: Project = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+        if !matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("png" | "svg" | "PNG" | "SVG")
+        ) {
+            let project = Project::read(path)?;
             let view = project.view()?;
             let mut assets = vec![];
             if let Some(last) = project.layers.iter().filter_map(|l| l.asset).max() {
@@ -157,8 +160,24 @@ impl Studio {
                     assets.push(bytes)
                 }
             }
-            for (i, bytes) in assets.iter().enumerate() {
-                c.load_image(&format!("asset{i}"), bytes)?
+            // Validate all decodes before replacing a single live image.
+            let mut ready = vec![];
+            for bytes in &assets {
+                if let Err(e) = c.load_image("studio-pending", bytes) {
+                    for id in ready {
+                        c.vg.delete_image(id)
+                    }
+                    return Err(e);
+                }
+                ready.push(c.image("studio-pending").unwrap());
+            }
+            for i in 0..self.assets.len() {
+                if let Some(old) = c.image(&format!("asset{i}")) {
+                    c.vg.delete_image(old)
+                }
+            }
+            for (i, id) in ready.into_iter().enumerate() {
+                c.register_image(&format!("asset{i}"), id)
             }
             self.assets = assets;
             self.project = project;
@@ -178,6 +197,7 @@ impl Studio {
             if id >= 128 || self.project.layers.len() >= 128 {
                 return Err("Layer or asset limit reached".into());
             }
+            let data = fs::read(path).map_err(|e| e.to_string())?;
             c.load_image(&format!("asset{id}"), &data)?;
             self.checkpoint();
             self.assets.push(data);
@@ -296,7 +316,7 @@ impl Studio {
             }
             Tool::Open | Tool::Import => {
                 let ext = if matches!(tool, Tool::Open) {
-                    &["canto"][..]
+                    &["canto", "ui", "css"][..]
                 } else {
                     &["png", "svg"][..]
                 };

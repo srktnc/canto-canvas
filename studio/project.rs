@@ -13,6 +13,14 @@ pub const END: u16 = 300;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Layer {
     pub name: String,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub pixels: [bool; 4],
+    #[serde(default)]
+    pub serif: Option<bool>,
+    #[serde(default = "default_weight")]
+    pub weight: f32,
     pub text: Option<String>,
     pub asset: Option<usize>,
     pub x: f32,
@@ -32,6 +40,10 @@ impl Layer {
         let [x, y, w, h] = xy;
         Self {
             name: name.into(),
+            id: None,
+            pixels: [false; 4],
+            serif: None,
+            weight: default_weight(),
             text: None,
             asset: None,
             x,
@@ -90,6 +102,14 @@ impl Layer {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Project {
     pub layers: Vec<Layer>,
+    #[serde(default = "default_background")]
+    pub background: String,
+}
+fn default_weight() -> f32 {
+    520.
+}
+fn default_background() -> String {
+    "linear-gradient(160deg, #5b447f, #ef7878 34%, #ffbd76 55%, #e9847d)".into()
 }
 impl Default for Project {
     fn default() -> Self {
@@ -122,6 +142,7 @@ impl Default for Project {
         front.clip =
             Some("polygon(0 10%, 29% 32%, 51% 18%, 70% 33%, 100% 0, 100% 100%, 0 100%)".into());
         Self {
+            background: default_background(),
             layers: vec![
                 sun,
                 ridge,
@@ -148,64 +169,122 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 impl Project {
-    pub fn source(&self) -> (String, String) {
-        let mut xml = String::from("<Window>\n");
-        let mut css = String::from(
-            "Window { position: relative; overflow: hidden; background: linear-gradient(160deg, #5b447f, #ef7878 34%, #ffbd76 55%, #e9847d); }\n",
+    fn markup(&self, fragment: bool) -> (String, String) {
+        let (root, selector) = if fragment {
+            (
+                "<Component>\n<Box class=\"postcard\">",
+                ".postcard { width: 640px; height: 420px;",
+            )
+        } else {
+            ("<Window>", "Window {")
+        };
+        let mut xml = format!("{root}\n");
+        let mut css = format!(
+            "{selector}\n    position: relative;\n    overflow: hidden;\n    background: {};\n}}\n",
+            self.background
         );
+        let ids: std::collections::HashSet<_> =
+            self.layers.iter().filter_map(|l| l.id.as_deref()).collect();
         for (i, l) in self.layers.iter().enumerate() {
-            if l.hidden {
-                continue;
-            }
-            let id = format!("layer{i}");
-            let body = if let Some(text) = &l.text {
-                writeln!(xml, "    <Text id=\"{id}\">{}</Text>", escape(text)).unwrap();
-                format!(
-                    "color: {}; font-size: {}px; font-weight: 520; {}",
-                    l.color,
-                    l.size,
-                    if l.size > 32. {
-                        "font-family: serif;"
-                    } else {
-                        ""
-                    }
+            let id = l.id.clone().unwrap_or_else(|| {
+                let mut candidate = format!("layer{i}");
+                while ids.contains(candidate.as_str()) {
+                    candidate.push('_');
+                }
+                candidate
+            });
+            let (attr, selector, animation) = if fragment {
+                (
+                    format!("class=\"postcard-{id}\""),
+                    format!(".postcard-{id}"),
+                    format!("postcard-move{i}"),
                 )
-            } else if let Some(index) = l.asset {
-                writeln!(xml, "    <Image id=\"{id}\" src=\"asset{index}\"/>").unwrap();
-                "object-fit: cover;".into()
             } else {
-                writeln!(xml, "    <Box id=\"{id}\"/>").unwrap();
-                format!("background: {};", l.color)
+                (format!("id=\"{id}\""), format!("#{id}"), format!("move{i}"))
             };
-            write!(css,"#{id} {{ position: absolute; left: {}%; top: {}%; width: {}%; height: {}%; border-radius: {}px; opacity: {}; {body}",l.x*100./WIDTH,l.y*100./HEIGHT,l.w*100./WIDTH,l.h*100./HEIGHT,l.radius,l.opacity).unwrap();
-            if let Some(clip) = &l.clip {
-                write!(css, " clip-path: {clip};").unwrap();
+            let attr = format!("{attr} data-name=\"{}\"", escape(&l.name));
+            if let Some(text) = &l.text {
+                writeln!(xml, "    <Text {attr}>{}</Text>", escape(text)).unwrap()
+            } else if let Some(index) = l.asset {
+                writeln!(xml, "    <Image {attr} src=\"asset{index}\"/>").unwrap()
+            } else {
+                writeln!(xml, "    <Box {attr}/>").unwrap()
             }
-            if l.keys.is_empty() {
-                css.push_str(" }\n");
-                continue;
+            writeln!(css, "\n{selector} {{\n    position: absolute;").unwrap();
+            for (j, (key, n, basis)) in [
+                ("left", l.x, WIDTH),
+                ("top", l.y, HEIGHT),
+                ("width", l.w, WIDTH),
+                ("height", l.h, HEIGHT),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let (value, unit) = if l.pixels[j] {
+                    (n, "px")
+                } else {
+                    (n * 100. / basis, "%")
+                };
+                writeln!(css, "    {key}: {value}{unit};").unwrap();
             }
             writeln!(
                 css,
-                " animation: move{i} 3s linear infinite; }}\n@keyframes move{i} {{"
+                "    border-radius: {}px;\n    opacity: {};",
+                l.radius, l.opacity
             )
             .unwrap();
-            for (&time, &(x, y)) in &l.keys {
+            if l.hidden {
+                css.push_str("    display: none;\n");
+            }
+            if l.text.is_some() {
                 writeln!(
                     css,
-                    "    {}% {{ transform: translate({}px, {}px); }}",
-                    time as f32 / 3.,
-                    x - l.x,
-                    y - l.y
+                    "    color: {};\n    font-size: {}px;\n    font-weight: {};",
+                    l.color, l.size, l.weight
                 )
                 .unwrap();
+                if l.serif.unwrap_or(l.size > 32.) {
+                    css.push_str("    font-family: serif;\n");
+                }
+            } else if l.asset.is_some() {
+                css.push_str("    object-fit: cover;\n");
+            } else {
+                writeln!(css, "    background: {};", l.color).unwrap();
+            }
+            if let Some(clip) = &l.clip {
+                writeln!(css, "    clip-path: {clip};").unwrap();
+            }
+            if !l.keys.is_empty() {
+                writeln!(
+                    css,
+                    "    animation: {animation} 3s linear infinite;\n}}\n@keyframes {animation} {{"
+                )
+                .unwrap();
+                for (&time, &(x, y)) in &l.keys {
+                    writeln!(
+                        css,
+                        "    {}% {{ transform: translate({}px, {}px); }}",
+                        time as f32 / 3.,
+                        x - l.x,
+                        y - l.y
+                    )
+                    .unwrap();
+                }
             }
             css.push_str("}\n");
         }
-        xml.push_str("</Window>\n");
+        xml.push_str(if fragment {
+            "    <Slot/>\n</Box>\n</Component>\n"
+        } else {
+            "</Window>\n"
+        });
         (xml, css)
+    }
+    pub fn source(&self) -> (String, String) {
+        self.markup(false)
     }
     pub fn view(&self) -> Result<Ui, String> {
         if self.layers.is_empty() || self.layers.len() > 128 {
@@ -217,6 +296,10 @@ impl Project {
                 || l.h <= 0.
                 || l.size > 240.
                 || l.size < 1.
+                || !(0. ..=1.).contains(&l.opacity)
+                || !(1. ..=1000.).contains(&l.weight)
+                || (l.text.is_some() && l.asset.is_some())
+                || l.id.as_ref().is_some_and(|s| !crate::source::identifier(s))
         }) {
             return Err("Invalid layer or keyframe".into());
         }
@@ -227,20 +310,23 @@ impl Project {
     }
     pub fn export(&self, dir: &Path, assets: &[Vec<u8>]) -> Result<(), String> {
         self.view()?;
-        fs::create_dir(dir).map_err(|e| e.to_string())?;
         let (xml, css) = self.source();
+        let (fragment, external) = self.markup(true);
+        if self
+            .layers
+            .iter()
+            .filter_map(|l| l.asset)
+            .any(|a| a >= assets.len())
+        {
+            return Err("Missing image asset".into());
+        }
+        // A bundle must open in both runtime and compiled hosts.
+        canto_canvas::compiler::compile(&xml, &css)?;
+        canto_canvas::compiler::compile(&fragment, &external)?;
+        fs::create_dir(dir).map_err(|e| e.to_string())?;
         let write = |name: &str, b: &[u8]| fs::write(dir.join(name), b).map_err(|e| e.to_string());
         write("view.ui", xml.as_bytes())?;
         write("style.css", css.as_bytes())?;
-        // Class selectors let a parent import the same postcard more than once.
-        let fragment = xml
-            .replacen("<Window>", "<Component>\n<Box class=\"postcard\">", 1)
-            .replace("</Window>", "    <Slot/>\n</Box>\n</Component>")
-            .replace(" id=\"layer", " class=\"postcard-layer");
-        let external = css
-            .replacen("Window {", ".postcard { width: 640px; height: 420px;", 1)
-            .replace("#layer", ".postcard-layer")
-            .replace("move", "postcard-move");
         write("Postcard.ui", fragment.as_bytes())?;
         write("Postcard.css", external.as_bytes())?;
         for (i, data) in assets.iter().enumerate() {

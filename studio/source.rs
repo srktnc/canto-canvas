@@ -1,0 +1,351 @@
+//! Studio's editable source subset. Reject unrepresented structure or rules
+//! instead of flattening an arbitrary runtime stylesheet on the next export.
+use super::*;
+use cssparser::{Delimiter, ParseError, Parser};
+use std::collections::BTreeMap;
+
+pub fn identifier(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+}
+
+type Rules<'a> = BTreeMap<&'a str, &'a str>;
+
+fn contents<'a>(p: &mut Parser<'a>) -> Result<&'a str, ParseError<()>> {
+    let start = p.position();
+    p.expect_no_error_token()?;
+    Ok(p.slice_from(start).trim())
+}
+fn blocks(s: &str) -> Result<Rules<'_>, String> {
+    let mut p = Parser::new(s);
+    let mut out = Rules::new();
+    while !p.is_exhausted() {
+        let start = p.position();
+        let head = p
+            .parse_until_before(Delimiter::CurlyBracketBlock, contents)
+            .map_err(|_| "Invalid CSS selector")?;
+        p.expect_curly_bracket_block()
+            .map_err(|_| format!("Expected block after {head}"))?;
+        let body = p
+            .parse_nested_block(contents)
+            .map_err(|_| format!("Invalid block {head}"))?;
+        if !p.slice_from(start).ends_with('}') {
+            return Err(format!("Unclosed block {head}"));
+        }
+        if head.is_empty() || out.insert(head, body).is_some() {
+            return Err(format!("Empty or duplicate CSS block {head}"));
+        }
+    }
+    Ok(out)
+}
+fn declarations(s: &str) -> Result<Rules<'_>, String> {
+    let mut p = Parser::new(s);
+    let mut out = Rules::new();
+    while !p.is_exhausted() {
+        let start = p.position();
+        p.expect_ident().map_err(|_| "Expected a CSS property")?;
+        let key = p.slice_from(start).trim();
+        p.expect_colon()
+            .map_err(|_| format!("Expected ':' after {key}"))?;
+        let value = p
+            .parse_until_after(Delimiter::Semicolon, contents)
+            .map_err(|_| format!("Invalid {key} value"))?;
+        if value.is_empty() || value.contains("!important") || out.insert(key, value).is_some() {
+            return Err(format!("Invalid or duplicate property {key}"));
+        }
+    }
+    Ok(out)
+}
+fn finish(rules: &Rules<'_>) -> Result<(), String> {
+    if let Some((key, _)) = rules.first_key_value() {
+        Err(format!("Unsupported or unused CSS: {key}"))
+    } else {
+        Ok(())
+    }
+}
+fn number(s: &str) -> Result<f32, String> {
+    s.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| format!("Expected a number, got {s}"))
+}
+fn px(v: &str) -> Result<f32, String> {
+    if v.trim() == "0" {
+        return Ok(0.);
+    }
+    number(
+        v.trim()
+            .strip_suffix("px")
+            .ok_or_else(|| format!("Expected px, got {v}"))?,
+    )
+}
+fn keys(layer: &mut Layer, animation: &str, css: &mut Rules<'_>) -> Result<(), String> {
+    let fields = animation.split_whitespace().collect::<Vec<_>>();
+    let [name, "3s", "linear", "infinite"] = fields.as_slice() else {
+        return Err("Only 3s linear infinite position tracks are editable".into());
+    };
+    if !identifier(name) {
+        return Err("Invalid keyframe name".into());
+    }
+    let body = css
+        .remove(format!("@keyframes {name}").as_str())
+        .ok_or_else(|| format!("Missing or shared @keyframes {name}"))?;
+    let stops = blocks(body)?;
+    if stops.is_empty() {
+        return Err("Empty keyframes".into());
+    }
+    for (position, decl) in stops {
+        let frame = match position {
+            "from" => 0.,
+            "to" => END as f32,
+            _ => {
+                number(
+                    position
+                        .strip_suffix('%')
+                        .ok_or("Expected keyframe percentage")?,
+                )? * 3.
+            }
+        };
+        if !(0. ..=END as f32).contains(&frame) || (frame.round() - frame).abs() > 0.001 {
+            return Err("Keyframe times must map to whole centiseconds".into());
+        }
+        let mut props = declarations(decl)?;
+        let (x, y) = props
+            .remove("transform")
+            .and_then(|s| s.strip_prefix("translate("))
+            .and_then(|s| s.strip_suffix(')'))
+            .and_then(|s| s.split_once(','))
+            .ok_or("Keyframe requires translate(x, y)")?;
+        finish(&props)?;
+        let point = (layer.x + px(x)?, layer.y + px(y)?);
+        if layer.keys.insert(frame.round() as u16, point).is_some() {
+            return Err(format!("Duplicate stop at {position}"));
+        }
+    }
+    Ok(())
+}
+fn layer(n: roxmltree::Node<'_, '_>, css: &mut Rules<'_>) -> Result<Layer, String> {
+    let tag = n.tag_name().name();
+    if n.tag_name().namespace().is_some() || !matches!(tag, "Text" | "Image" | "Box") {
+        return Err(format!("Unsupported layer <{tag}>"));
+    }
+    if n.children().any(|child| !child.is_text()) {
+        return Err("Only flat layers are editable".into());
+    }
+    if n.attributes().any(|a| {
+        a.namespace().is_some()
+            || !(matches!(a.name(), "id" | "data-name") || a.name() == "src" && tag == "Image")
+    }) {
+        return Err(format!("Unsupported attribute on <{tag}>"));
+    }
+    let text = n.text().unwrap_or_default();
+    if tag != "Text" && !text.trim().is_empty() {
+        return Err("Only Text can contain a string".into());
+    }
+    if text.contains(['{', '}']) || text.trim() != text && tag == "Text" {
+        return Err("Layer text must be literal and trimmed".into());
+    }
+    let id = n
+        .attribute("id")
+        .filter(|id| identifier(id))
+        .ok_or("Expected a simple layer ID")?;
+    let body = css
+        .remove(format!("#{id}").as_str())
+        .ok_or_else(|| format!("Missing rule for #{id}"))?;
+    let mut p = declarations(body)?;
+    if p.remove("position") != Some("absolute") {
+        return Err(format!("#{id} needs position: absolute"));
+    }
+    let mut rect = [0.; 4];
+    let mut pixels = [false; 4];
+    for (i, (key, basis)) in [
+        ("left", WIDTH),
+        ("top", HEIGHT),
+        ("width", WIDTH),
+        ("height", HEIGHT),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let v = p
+            .remove(key)
+            .ok_or_else(|| format!("Missing {key} on #{id}"))?;
+        rect[i] = if let Some(n) = v.strip_suffix('%') {
+            number(n)? * basis / 100.
+        } else {
+            pixels[i] = true;
+            px(v)?
+        };
+    }
+    let mut l = Layer::new(n.attribute("data-name").unwrap_or(id), rect, "transparent");
+    l.id = Some(id.into());
+    l.pixels = pixels;
+    l.hidden = match p.remove("display") {
+        Some("none") => true,
+        None => false,
+        _ => return Err("Only display: none can hide a layer".into()),
+    };
+    l.radius = px(p.remove("border-radius").unwrap_or("0"))?;
+    l.opacity = number(p.remove("opacity").unwrap_or("1"))?;
+    l.clip = p.remove("clip-path").map(String::from);
+    match tag {
+        "Box" => {
+            l.color = p.remove("background").unwrap_or("transparent").into();
+        }
+        "Text" => {
+            l.text = Some(text.into());
+            l.color = p.remove("color").unwrap_or("#ffffff").into();
+            l.size = px(p.remove("font-size").unwrap_or("14px"))?;
+            l.weight = number(p.remove("font-weight").unwrap_or("450"))?;
+            l.serif = Some(match p.remove("font-family") {
+                Some("serif") => true,
+                None | Some("sans-serif") => false,
+                _ => return Err("Only serif and sans-serif are editable".into()),
+            });
+        }
+        "Image" => {
+            if p.remove("object-fit") != Some("cover") {
+                return Err("Images need object-fit: cover".into());
+            }
+            let src = n.attribute("src").unwrap_or("");
+            let index = src
+                .strip_prefix("asset")
+                .and_then(|s| s.parse::<usize>().ok())
+                .filter(|n| *n < 128)
+                .ok_or("Image src must be asset0 to asset127")?;
+            if src != format!("asset{index}") {
+                return Err("Non-canonical asset index".into());
+            }
+            l.asset = Some(index);
+        }
+        _ => unreachable!(),
+    }
+    if let Some(animation) = p.remove("animation") {
+        keys(&mut l, animation, css)?;
+    }
+    finish(&p)?;
+    Ok(l)
+}
+impl Project {
+    pub fn from_sources(xml: &str, stylesheet: &str) -> Result<Self, String> {
+        let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
+        let root = doc.root_element();
+        if !root.has_tag_name("Window")
+            || root.tag_name().namespace().is_some()
+            || root.attributes().next().is_some()
+        {
+            return Err("Expected a plain <Window> root".into());
+        }
+        if root
+            .children()
+            .any(|n| n.is_text() && !n.text().unwrap_or_default().trim().is_empty())
+        {
+            return Err("Place root text inside a Text layer".into());
+        }
+        let mut css = blocks(stylesheet)?;
+        let mut window = declarations(css.remove("Window").unwrap_or(""))?;
+        if window.remove("position").is_some_and(|v| v != "relative")
+            || window.remove("overflow").is_some_and(|v| v != "hidden")
+        {
+            return Err("Window supports only relative position and hidden overflow".into());
+        }
+        let background = window.remove("background").unwrap_or("transparent").into();
+        finish(&window)?;
+        let mut layers = vec![];
+        for n in root.children().filter(|n| n.is_element()) {
+            if layers.len() >= 128 {
+                return Err("128 layer limit".into());
+            }
+            layers.push(layer(n, &mut css)?);
+        }
+        finish(&css)?;
+        let project = Project { layers, background };
+        project.view()?;
+        Ok(project)
+    }
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let read = |p: &Path| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        match ext {
+            "canto" => serde_json::from_str(&read(path)?).map_err(|e| e.to_string()),
+            "ui" | "css" => {
+                let (xml, css) = if ext == "ui" {
+                    let pair = path.with_extension("css");
+                    (
+                        path.to_owned(),
+                        if pair.is_file() {
+                            pair
+                        } else {
+                            path.with_file_name("style.css")
+                        },
+                    )
+                } else {
+                    let pair = path.with_extension("ui");
+                    (
+                        if pair.is_file() {
+                            pair
+                        } else {
+                            path.with_file_name("view.ui")
+                        },
+                        path.to_owned(),
+                    )
+                };
+                Self::from_sources(&read(&xml)?, &read(&css)?)
+            }
+            _ => Err("Open a .canto, .ui or .css file".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn source_round_trip_preserves_identity_visibility_and_motion() {
+        let mut p = Project::default();
+        p.layers[5].text = Some("A < B & C".into());
+        p.layers[5].id = Some("headline".into());
+        p.layers[5].name = "Headline \"Title\"".into();
+        p.layers[3].hidden = true;
+        let (xml, css) = p.source();
+        let restored = Project::from_sources(&xml, &css).unwrap();
+        assert_eq!(restored.layers.len(), 7);
+        assert!(restored.layers[3].hidden);
+        assert_eq!(restored.layers[5].name, p.layers[5].name);
+        assert_eq!(restored.layers[5].text, p.layers[5].text);
+        assert_eq!(restored.layers[5].id.as_deref(), Some("headline"));
+        assert_eq!(restored.layers[0].bounds(75).y, 46.);
+        assert_eq!(restored.layers[1].clip, p.layers[1].clip);
+        assert_eq!(restored.background, p.background);
+    }
+    #[test]
+    fn preserve_pixel_and_percentage_dimensions() {
+        let xml = "<Window><Box id='card'/></Window>";
+        let css = "#card { position:absolute; left:10%; top:20px; width:50%; height:200px; background:#ffffff; }";
+        let p = Project::from_sources(xml, css).unwrap();
+        let mut view = p.view().unwrap();
+        view.try_layout(480., 420.).unwrap();
+        let b = view.get("card").unwrap().bounds;
+        assert_eq!((b.x, b.y, b.w, b.h), (48., 20., 240., 200.));
+        for extra in [
+            "padding:1px",
+            "animation:bounce 2s ease-out",
+            "transform:scale(2)",
+            "opacity:2",
+            "width:60%",
+        ] {
+            assert!(
+                Project::from_sources(xml, &css.replace('}', &format!("{extra}; }}"))).is_err(),
+                "{extra}"
+            );
+        }
+        assert!(Project::from_sources(xml, &format!("{css} .extra{{color:blue}}")).is_err());
+        assert!(Project::from_sources(&xml.replace("id=", "class="), css).is_err());
+        assert!(Project::from_sources("<Window><Box><Text/></Box></Window>", css).is_err());
+    }
+}
