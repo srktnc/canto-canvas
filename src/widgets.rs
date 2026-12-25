@@ -107,6 +107,10 @@ impl Widgets {
     pub fn focused(&self) -> Option<u64> {
         self.focus.map(|v| v.0)
     }
+    /// Value changes may require a second paint for controls drawn earlier.
+    pub fn has_pending_input(&self) -> bool {
+        self.click.is_some() || self.drag.is_some() || self.step != 0
+    }
     pub fn is_open(&self) -> bool {
         self.popup.is_some()
     }
