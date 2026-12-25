@@ -1,14 +1,27 @@
 use crate::{
-    paint::{Canvas, Paint, Rect},
+    paint::{Canvas, Color, Paint, Rect},
     style::{Sheet, Style},
 };
 use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree, length};
 
+#[derive(PartialEq, Debug)]
+pub enum Action {
+    Click(String),
+    Slide(String, f32),
+}
+#[derive(PartialEq, Debug)]
+pub enum Pointer {
+    Move,
+    Down,
+    Up,
+}
 pub struct Element {
     pub tag: String,
     pub id: String,
     pub text: String,
     pub bounds: Rect,
+    pub checked: bool,
+    pub value: f32,
     parent: Option<usize>,
     node: NodeId,
     style: Style,
@@ -17,6 +30,8 @@ pub struct Ui {
     tree: TaffyTree<()>,
     elements: Vec<Element>,
     size: Option<(f32, f32)>,
+    hover: Option<usize>,
+    pressed: Option<usize>,
 }
 impl Ui {
     pub fn parse(xml: &str, css: &str) -> Result<Self, String> {
@@ -25,6 +40,8 @@ impl Ui {
             tree: TaffyTree::new(),
             elements: vec![],
             size: None,
+            hover: None,
+            pressed: None,
         };
         ui.build(doc.root_element(), None, &Sheet::parse(css)?)?;
         Ok(ui)
@@ -37,6 +54,9 @@ impl Ui {
     ) -> Result<NodeId, String> {
         let tag = el.tag_name().name();
         let id = el.attribute("id").unwrap_or("");
+        if matches!(tag, "Button" | "Slider") && id.is_empty() {
+            return Err(format!("{tag} needs an id"));
+        }
         if !id.is_empty() && self.elements.iter().any(|e| e.id == id) {
             return Err(format!("duplicate id {id}"));
         }
@@ -48,6 +68,8 @@ impl Ui {
             id: id.into(),
             text: el.text().unwrap_or("").trim().into(),
             bounds: Rect::default(),
+            checked: false,
+            value: 0.,
             parent,
             node,
             style,
@@ -95,14 +117,55 @@ impl Ui {
         }
         self.size = Some((w, h));
     }
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Element> {
+        self.elements.iter_mut().find(|el| el.id == id)
+    }
+    pub fn hovering(&self) -> bool {
+        self.hover.is_some()
+    }
+    pub fn cancel(&mut self) {
+        self.pressed = None;
+        self.hover = None;
+    }
+    pub fn pointer(&mut self, x: f32, y: f32, phase: Pointer) -> Option<Action> {
+        self.hover = self.elements.iter().rposition(|el| {
+            let r = el.bounds;
+            matches!(el.tag.as_str(), "Button" | "Slider")
+                && x >= r.x
+                && x < r.x + r.w
+                && y >= r.y
+                && y < r.y + r.h
+        });
+        if phase == Pointer::Down {
+            self.pressed = self.hover;
+        }
+        let index = self.pressed?;
+        if phase == Pointer::Up {
+            self.pressed = None;
+        }
+        let el = &mut self.elements[index];
+        if el.tag == "Slider" {
+            el.value = ((x - el.bounds.x - 7.) / (el.bounds.w - 14.).max(1.)).clamp(0., 1.);
+            return Some(Action::Slide(el.id.clone(), el.value));
+        }
+        (phase == Pointer::Up && self.hover == Some(index)).then(|| Action::Click(el.id.clone()))
+    }
     pub fn elements(&self) -> &[Element] {
         &self.elements
     }
     pub fn draw(&self, c: &mut Canvas, mut custom: impl FnMut(&mut Canvas, &Element)) {
-        for el in &self.elements {
+        for (index, el) in self.elements.iter().enumerate() {
             let s = &el.style;
             let r = el.bounds;
-            if let Some(bg) = s.bg {
+            let hover = Some(index) == self.hover;
+            let bg = if el.checked {
+                s.checked
+            } else if hover {
+                s.hover
+            } else {
+                None
+            };
+            if let Some(bg) = bg.or(s.bg) {
                 c.rect(r, s.radius, &Paint::color(bg));
             }
             if let Some(border) = s.border {
@@ -118,6 +181,20 @@ impl Ui {
                     c.font(s.color, s.size, s.weight, s.serif),
                     s.align,
                 );
+            }
+            if el.tag == "Slider" {
+                let (x, y) = (r.x + 7., r.center().1);
+                let width = (r.w - 14.).max(0.);
+                let fill = width * el.value.clamp(0., 1.);
+                c.rect(
+                    Rect::new(x, y - 2., width, 4.),
+                    2.,
+                    &Paint::color(Color::hex("353541")),
+                );
+                if fill > 0. {
+                    c.rect(Rect::new(x, y - 2., fill, 4.), 2., &Paint::color(s.color));
+                }
+                c.dot(x + fill, y, if hover { 7. } else { 5.5 }, Color::white());
             }
             if el.tag == "Canvas" {
                 custom(c, el);
@@ -138,6 +215,30 @@ mod tests {
             assert_eq!(ui.elements[3].bounds.x, 58.);
             assert_eq!(ui.elements[3].bounds.w, w - 68.);
         }
+    }
+    #[test]
+    fn drag_stays_captured_and_click_requires_release_inside() {
+        let mut ui = Ui::parse(
+            "<Box><Slider id='s'/><Button id='b'/></Box>",
+            "Slider{height:20px} Button{height:30px}",
+        )
+        .unwrap();
+        ui.layout(100., 100.);
+        assert_eq!(
+            ui.pointer(50., 10., Pointer::Down),
+            Some(Action::Slide("s".into(), 0.5))
+        );
+        assert_eq!(
+            ui.pointer(200., 40., Pointer::Up),
+            Some(Action::Slide("s".into(), 1.))
+        );
+        ui.pointer(10., 35., Pointer::Down);
+        assert_eq!(ui.pointer(200., 35., Pointer::Up), None);
+        ui.pointer(10., 35., Pointer::Down);
+        assert_eq!(
+            ui.pointer(10., 35., Pointer::Up),
+            Some(Action::Click("b".into()))
+        );
     }
     #[test]
     fn reject_invalid_documents() {

@@ -4,6 +4,8 @@ use taffy::prelude::*;
 pub(crate) struct Style {
     pub layout: taffy::Style,
     pub bg: Option<Color>,
+    pub hover: Option<Color>,
+    pub checked: Option<Color>,
     pub border: Option<Color>,
     pub radius: f32,
     pub size: f32,
@@ -21,6 +23,8 @@ impl Default for Style {
                 ..Default::default()
             },
             bg: None,
+            hover: None,
+            checked: None,
             border: None,
             radius: 0.,
             size: 14.,
@@ -46,7 +50,14 @@ impl<'a> Sheet<'a> {
             let (selector, rest) = css.split_once('{').ok_or("expected {")?;
             let (body, rest) = rest.split_once('}').ok_or("expected }")?;
             let selector = selector.trim();
-            if selector.is_empty() || selector.contains([' ', ',', ':', '{']) {
+            let base = selector.split_once(':').map_or(selector, |(s, _)| s);
+            if selector.contains(':')
+                && !selector.ends_with(":hover")
+                && !selector.ends_with(":checked")
+            {
+                return Err(format!("unsupported selector {selector}"));
+            }
+            if base.is_empty() || base.contains([' ', ',', ':', '{']) {
                 return Err(format!("invalid selector {selector}"));
             }
             let mut props = vec![];
@@ -55,6 +66,9 @@ impl<'a> Sheet<'a> {
                 let (k, v) = entry
                     .split_once(':')
                     .ok_or_else(|| format!("bad declaration {entry}"))?;
+                if selector != base && k.trim() != "background" {
+                    return Err("only background can change with state".into());
+                }
                 check.set(k.trim(), v.trim())?;
                 props.push((k.trim(), v.trim()));
             }
@@ -76,14 +90,19 @@ impl<'a> Sheet<'a> {
     pub fn resolve(&self, tag: &str, id: &str, classes: &str) -> Result<Style, String> {
         let mut style = Style::default();
         for (selector, props) in &self.0 {
-            if selector == &tag
+            let (selector, state) = selector.split_once(':').unwrap_or((selector, ""));
+            if selector == tag
                 || selector.strip_prefix('#') == Some(id)
                 || classes
                     .split_whitespace()
                     .any(|class| selector.strip_prefix('.') == Some(class))
             {
                 for &(k, v) in props {
-                    style.set(k, v)?;
+                    match state {
+                        "hover" => style.hover = Some(color(v)?),
+                        "checked" => style.checked = Some(color(v)?),
+                        _ => style.set(k, v)?,
+                    }
                 }
             }
         }
