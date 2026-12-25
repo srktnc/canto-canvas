@@ -1,0 +1,87 @@
+Window { padding: 0 4vw 46px; background: #121217; color: #f8f6ff; }
+Row { flex-direction: row; }
+.grow { flex-grow: 1; }
+.brand { height: 76px; gap: 12px; align-items: center; }
+Image { width: 36px; height: 34px; object-fit: contain; }
+.name { width: 170px; height: 40px; font-family: serif; font-size: 25px; }
+.edition { color: #a09eae; font-size: 11px; font-weight: 630; width: 210px; height: 34px; text-align: right; }
+.divider { background: #ffffff21; height: 1px; }
+.title { font-family: serif; font-size: 54px; height: 68px; margin-top: 28px; }
+.subtitle { color: #b2afc2; font-size: 16px; height: 24px; }
+.gallery { gap: 24px; flex-grow: 1; margin-top: 34px; }
+.panel { flex: 1; }
+.poster {
+    position: relative;
+    flex-grow: 1;
+    border-radius: 18px;
+    clip-path: inset(0 round 18px);
+}
+.caption { margin-top: 14px; font-size: 26px; height: 38px; font-family: serif; }
+.tools { height: 22px; font-size: 14px; color: #b2afc2; }
+.counter {
+    position: absolute;
+    left: 22px;
+    top: 18px;
+    font-size: 13px;
+    height: 24px;
+    width: 36px;
+    font-weight: 600;
+    text-shadow: 0 1px 4px #00000080;
+}
+
+/* The screen behind this strip is sampled before the glass is painted. */
+#solar { background: linear-gradient(160deg, #370c50, #ed346d 42%, #ff7348 64%, #ffbf78); }
+.sun {
+    position: absolute; left: 16%; top: 17%; width: 68%; aspect-ratio: 1;
+    border-radius: 50%;
+    background: linear-gradient(160deg, #ffffff, #ffff91 35%, #ffae50);
+    box-shadow: 0 0 45px #ffab42aa;
+}
+.ridge {
+    position: absolute; top: 38%; width: 100%; bottom: 0;
+    background: linear-gradient(145deg, #ff6761, #de1c40, #430937);
+    clip-path: polygon(0 55%, 100% 0, 100% 100%, 0 100%);
+}
+.glass {
+    position: absolute; left: 44%; top: 0; bottom: 0; width: 32%;
+    backdrop-filter: blur(14px);
+    background: linear-gradient(to right, #ffffff3a, #ffe9ee0e);
+    border-left: 1px solid #ffffff57;
+}
+.steps {
+    position: absolute; left: 53%; width: 47%; bottom: 0; height: 60%;
+    background: repeating-linear-gradient(to right, #ffcab900 0, #fff4c74f 9px, #67145933 10px);
+    clip-path: polygon(0 62%, 100% 0, 100% 100%, 0 100%);
+}
+
+#iris { background: radial-gradient(ellipse at 40% 60%, #7042ad, #332962 62%, #15162b); justify-content: center; align-items: center; }
+.disc {
+    position: relative;
+    width: 80%; aspect-ratio: 1; border-radius: 50%;
+    background: conic-gradient(from 36deg, #fdb5ff, #8052ff, #5364ff, #8fe3ff, #6040c8, #fdb5ff);
+    box-shadow: inset 0 1px 4px #ffffff99, 0 18px 42px #0d0625a8;
+    align-items: center; justify-content: center;
+}
+.lines {
+    mask-image: url("aperture");
+    position: absolute; inset: 0; border-radius: 50%;
+    background: repeating-conic-gradient(#0f022611 0deg, #ffffff55 2deg, #1d0a3011 3deg);
+}
+.hole {
+    background: radial-gradient(circle at 70% 90%, #775fc7, #211741 67%);
+    width: 42%; aspect-ratio: 1; border-radius: 50%;
+    border: 1px solid #ffffff70;
+    box-shadow: inset 0 14px 30px #160b3a9a;
+}
+
+#halo { background: #0c1721; isolation: isolate; }
+.orb { position: absolute; width: 62%; aspect-ratio: 1; border-radius: 50%; mix-blend-mode: screen; filter: blur(9px); }
+.teal { top: 21%; left: 10%; background: linear-gradient(175deg, #0c968c, #29fff4); }
+.violet { top: 5%; left: 43%; background: linear-gradient(145deg, #201563, #6375ff); }
+.amber { top: 51%; left: 32%; background: linear-gradient(155deg, #ffac54, #f33776); }
+.ring {
+    position: absolute; width: 79%; left: 10%; top: 19%; aspect-ratio: 1;
+    border: 1px solid #ffffffc4; border-radius: 50%;
+    background: radial-gradient(circle at 80% 10%, #ffffff33, #ffffff00 60%);
+    box-shadow: inset 0 -4px 15px #fff5ec47;
+}

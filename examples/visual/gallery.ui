@@ -1,0 +1,46 @@
+<Window>
+    <Row class="brand">
+        <Image src="mark"/>
+        <Text class="name">Canto Canvas</Text>
+        <Box class="grow"/>
+        <Text class="edition">RENDER EXAMPLES     /     03</Text>
+    </Row>
+    <Box class="divider"/>
+    <Text class="title">Color studies</Text>
+    <Text class="subtitle">Three compositions built with CSS gradients, masks and light.</Text>
+    <Row class="gallery">
+        <Box class="panel">
+            <Box class="poster" id="solar">
+                <Box id="sun" class="sun"/>
+                <Box class="ridge"/>
+                <Box class="glass"/>
+                <Box class="steps"/>
+                <Text class="counter">01</Text>
+            </Box>
+            <Text class="caption">Refraction</Text>
+            <Text class="tools">Backdrop blur  /  Clip path</Text>
+        </Box>
+        <Box class="panel">
+            <Box class="poster" id="iris">
+                <Box id="disc" class="disc">
+                    <Box class="lines"/>
+                    <Box class="hole"/>
+                </Box>
+                <Text class="counter">02</Text>
+            </Box>
+            <Text class="caption">Afterimage</Text>
+            <Text class="tools">Conic gradient  /  Inset shadow</Text>
+        </Box>
+        <Box class="panel">
+            <Box class="poster" id="halo">
+                <Box class="orb teal"/>
+                <Box class="orb violet"/>
+                <Box class="orb amber"/>
+                <Box id="ring" class="ring"/>
+                <Text class="counter">03</Text>
+            </Box>
+            <Text class="caption">Interference</Text>
+            <Text class="tools">Screen blend  /  Gaussian blur</Text>
+        </Box>
+    </Row>
+</Window>

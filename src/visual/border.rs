@@ -153,9 +153,7 @@ impl Border {
         let directions = ["-top", "-right", "-bottom", "-left"];
         let index = directions.iter().position(|&side| prop.starts_with(side));
         let tail = index.map_or(prop, |i| &prop[directions[i].len()..]);
-        let values = if tail.is_empty() {
-            [v; 4]
-        } else if index.is_some() {
+        let values = if tail.is_empty() || index.is_some() {
             [v; 4]
         } else {
             quad(&parts(v)?)?
