@@ -114,6 +114,57 @@ pub(super) struct Border {
     sides: [Side; 4],
     radii: [Option<Length>; 4],
 }
+impl Decoration {
+    /// Resolve logical border sides before applying the existing physical
+    /// longhands, so mixed rules retain their CSS cascade order.
+    pub fn logical_border(&mut self, key: &str, v: &str, rtl: bool) -> Result<bool, String> {
+        let (start, end) = if rtl {
+            ("right", "left")
+        } else {
+            ("left", "right")
+        };
+        let Some(suffix) = key.strip_prefix("border-") else {
+            return Ok(false);
+        };
+        let (a, b, tail) = if let Some(t) = suffix.strip_prefix("inline") {
+            (start, end, t)
+        } else if let Some(t) = suffix.strip_prefix("block") {
+            ("top", "bottom", t)
+        } else {
+            let corner = match suffix {
+                "start-start-radius" => ("top", start),
+                "start-end-radius" => ("top", end),
+                "end-start-radius" => ("bottom", start),
+                "end-end-radius" => ("bottom", end),
+                _ => return Ok(false),
+            };
+            return self
+                .border
+                .set(&format!("border-{}-{}-radius", corner.0, corner.1), v);
+        };
+        if let Some(t) = tail.strip_prefix("-start") {
+            return self.border.set(&format!("border-{a}{t}"), v);
+        }
+        if let Some(t) = tail.strip_prefix("-end") {
+            return self.border.set(&format!("border-{b}{t}"), v);
+        }
+        let (x, y) = if tail.is_empty() {
+            (v, v)
+        } else {
+            if !matches!(tail, "-width" | "-style" | "-color") {
+                return Ok(false);
+            }
+            match parts(v)?.as_slice() {
+                [x] => (*x, *x),
+                [x, y] => (*x, *y),
+                _ => return Err(format!("invalid {key}")),
+            }
+        };
+        self.border.set(&format!("border-{a}{tail}"), x)?;
+        self.border.set(&format!("border-{b}{tail}"), y)
+    }
+}
+
 impl Border {
     pub fn uniform(&self, r: Rect) -> Option<(f32, f32, Color)> {
         let side = self.sides[0];

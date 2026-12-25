@@ -43,7 +43,8 @@ impl Context {
         let expanded = expand(parts, vars, &mut vec![], &mut budget)?;
         let basis = match key {
             "font-size" | "line-height" => self.font,
-            "height" | "min-height" | "max-height" | "top" | "bottom" => self.parent.1,
+            "height" | "min-height" | "max-height" | "top" | "bottom" | "block-size"
+            | "min-block-size" | "max-block-size" => self.parent.1,
             _ => self.parent.0,
         };
         self.render(&expanded, basis)

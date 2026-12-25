@@ -1,6 +1,7 @@
 mod cascade;
 mod colors;
 mod functions;
+mod wide;
 pub(crate) use colors::color;
 mod scroll;
 use crate::{
@@ -164,6 +165,12 @@ impl Sheet {
             s.align = p.align;
             s.layout.direction = p.layout.direction;
             s.text = p.text.inherit();
+            s.computed.extend(
+                p.computed
+                    .iter()
+                    .filter(|(k, _)| wide::inherited(k))
+                    .map(|(k, v)| (k.clone(), v.clone())),
+            );
         }
         let props = self.applicable(rules, ctx);
         for (state, d) in &props {
@@ -171,13 +178,31 @@ impl Sheet {
                 if *state != State::Base {
                     return Err("state variables unsupported".into());
                 }
-                s.vars.insert(d.name.clone(), d.value.clone());
+                match d.value.as_slice() {
+                    [val] if val.raw == "initial" => {
+                        s.vars.remove(&d.name);
+                    }
+                    [val] if matches!(val.raw.as_str(), "inherit" | "unset" | "revert") => {
+                        if let Some(value) = parent.and_then(|p| p.vars.get(&d.name)) {
+                            s.vars.insert(d.name.clone(), value.clone());
+                        } else {
+                            s.vars.remove(&d.name);
+                        }
+                    }
+                    _ => {
+                        s.vars.insert(d.name.clone(), d.value.clone());
+                    }
+                }
             }
         }
         // Relative lengths use the computed font size, independent of source order.
         ctx.font = s.size;
         if let Some((_, d)) = props.iter().rev().find(|(_, d)| d.name == "font-size") {
-            let v = ctx.value(&d.value, &s.vars, "font-size")?;
+            let v = wide::resolve(
+                ctx.value(&d.value, &s.vars, "font-size")?,
+                "font-size",
+                parent,
+            )?;
             s.size = if let Some(n) = v.strip_suffix('%') {
                 ctx.font * number(n)? / 100.
             } else {
@@ -194,7 +219,11 @@ impl Sheet {
             .rev()
             .find(|(state, d)| *state == State::Base && d.name == "direction")
         {
-            let value = ctx.value(&d.value, &s.vars, "direction")?;
+            let value = wide::resolve(
+                ctx.value(&d.value, &s.vars, "direction")?,
+                "direction",
+                parent,
+            )?;
             s.set("direction", &value)?;
             s.computed.insert("direction".into(), value);
         }
@@ -205,7 +234,7 @@ impl Sheet {
             {
                 continue;
             }
-            let value = ctx.value(&d.value, &s.vars, k)?;
+            let value = wide::resolve(ctx.value(&d.value, &s.vars, k)?, k, parent)?;
             let v = value.trim();
             match state {
                 State::Hover => s.hover.set(k, v)?,
@@ -289,6 +318,13 @@ impl Style {
     }
 
     fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
+        if key.starts_with("border-")
+            && self
+                .decoration
+                .logical_border(key, v, self.layout.direction.is_rtl())?
+        {
+            return Ok(());
+        }
         if key.starts_with("scroll-") && self.set_scroll(key, v)? {
             return Ok(());
         }

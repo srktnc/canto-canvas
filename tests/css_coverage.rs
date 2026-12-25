@@ -102,6 +102,27 @@ const STANDARD: &[(&str, &str)] = &[
     ",
     ),
     (
+        "logical dimensions and borders",
+        "
+        inline-size: 220px; block-size: 120px; min-inline-size: 80px; max-inline-size: 45vw;
+        min-block-size: 60px; max-block-size: 40vh;
+        border-inline: 2px solid red; border-inline-width: 2px;
+        border-inline-style: dashed; border-inline-color: blue;
+        border-inline-start: 2px solid red; border-inline-start-width: 2px;
+        border-inline-start-style: dashed; border-inline-start-color: blue;
+        border-inline-end: 2px solid red; border-inline-end-width: 2px;
+        border-inline-end-style: dashed; border-inline-end-color: blue;
+        border-block: 2px solid red; border-block-width: 2px;
+        border-block-style: dashed; border-block-color: blue;
+        border-block-start: 2px solid red; border-block-start-width: 2px;
+        border-block-start-style: dashed; border-block-start-color: blue;
+        border-block-end: 2px solid red; border-block-end-width: 2px;
+        border-block-end-style: dashed; border-block-end-color: blue;
+        border-start-start-radius:5px; border-start-end-radius:6px;
+        border-end-start-radius:8px; border-end-end-radius:10px;
+    ",
+    ),
+    (
         "typography",
         r#"
         font-family: "Inter", sans-serif; font-size: 16px; font-weight: 540;
@@ -167,7 +188,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (178, 1));
+    assert_eq!((standard.len(), extensions.len()), (212, 1));
 }
 
 #[test]

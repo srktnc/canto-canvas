@@ -1,0 +1,101 @@
+//! CSS-wide keywords. The initial values here follow Canto's flex-column
+//! defaults. Resolved parent declarations retain px values when inherited.
+use super::Style;
+pub(super) fn inherited(k: &str) -> bool {
+    matches!(
+        k,
+        "font-size"
+            | "font-family"
+            | "font-style"
+            | "font-weight"
+            | "font-variation-settings"
+            | "line-height"
+            | "letter-spacing"
+            | "color"
+            | "text-align"
+            | "white-space"
+            | "overflow-wrap"
+            | "direction"
+            | "user-select"
+    )
+}
+pub(super) fn resolve(value: String, key: &str, parent: Option<&Style>) -> Result<String, String> {
+    match value.as_str() {
+        "inherit" | "unset" | "revert" if value == "inherit" || inherited(key) => {
+            if let Some(v) = parent.and_then(|p| p.computed.get(key)) {
+                return Ok(v.clone());
+            }
+        }
+        "initial" | "unset" | "revert" => (),
+        _ => return Ok(value),
+    }
+    let initial = match key {
+        "font-family" => "sans-serif",
+        "font-size" => "14px",
+        "font-weight" => "450",
+        "font-style"
+        | "font-variation-settings"
+        | "letter-spacing"
+        | "white-space"
+        | "line-height"
+        | "overflow-wrap"
+        | "mix-blend-mode" => "normal",
+        "text-align" => "left",
+        "color" => "#ffffff",
+        "direction" => "ltr",
+        "opacity" => "1",
+        "display" => "flex",
+        "box-sizing" => "border-box",
+        "position" => "static",
+        "background" | "background-color" => "transparent",
+        "transform"
+        | "filter"
+        | "clip-path"
+        | "box-shadow"
+        | "text-shadow"
+        | "animation"
+        | "transition"
+        | "text-decoration"
+        | "text-decoration-line"
+        | "mask-image"
+        | "background-image"
+        | "backdrop-filter"
+        | "offset-path"
+        | "border"
+        | "layout-transition" => "none",
+        "transform-origin" => "center",
+        "flex-direction" => "column",
+        "flex-wrap" => "nowrap",
+        "overflow" | "overflow-x" | "overflow-y" => "visible",
+        "max-width" | "max-height" => "none",
+        "width" | "height" | "min-width" | "min-height" | "z-index" | "inset" | "top" | "left"
+        | "bottom" | "right" | "flex-basis" | "user-select" | "isolation" => "auto",
+        "text-overflow" => "clip",
+        "gap" | "row-gap" | "column-gap" | "flex-grow" | "flex-shrink" | "border-radius"
+        | "offset-distance" => "0",
+        _ if key.starts_with("margin") || key.starts_with("padding") => "0",
+        _ => return Err(format!("unspecified Canto initial value for {key}")),
+    };
+    Ok(initial.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ui::Ui;
+    #[test]
+    fn explicit_and_implicit_inheritance() {
+        let mut ui = Ui::parse(
+            "<Box><Row><Text/></Row></Box>",
+            "
+        Box {font-size:24px; color:green; direction:rtl}
+        Row { width:100px; color: red; color: unset }
+        Text {font-size: initial; color: inherit; width:inherit; height:1em; direction:initial}",
+        )
+        .unwrap();
+        ui.try_layout(400., 200.).unwrap();
+        let r = ui.elements()[2].bounds;
+        assert_eq!((r.w, r.h), (100., 14.));
+        assert_eq!(ui.computed(2)["color"], "green");
+        assert_eq!(ui.computed(2)["direction"], "ltr");
+    }
+}
