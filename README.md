@@ -10,3 +10,5 @@ The bundled Inter and DM Serif Display fonts retain their SIL Open Font Licenses
 Pass a PNG path to the paint example to render offscreen, e.g. `cargo run --example paint -- target/title.png`.
 
 - `cargo run --example layout` — parse a .ui tree and a CSS subset, then lay it out with Taffy.
+
+Run `cargo run` for the live animation or `cargo run -- --snapshot target/orbit.png orbit` for a GPU still. Forms: wave, orbit, bloom.

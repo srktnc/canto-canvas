@@ -15,3 +15,7 @@ pollster = "0.4"
 
 [profile.dev]
 debug = 0
+
+[[bin]]
+name = "canto-canvas"
+path = "demo/main.rs"
