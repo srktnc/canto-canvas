@@ -6,10 +6,11 @@ use crate::{
 use cssparser::{Parser, Token};
 
 mod border;
+mod corners;
 mod effects;
 mod gradient;
 mod shadow;
-use border::{Border, rounded};
+use border::Border;
 use femtovg::{Align, FillRule, ImageFilter, LayerEffects};
 use gradient::Gradient;
 use shadow::Shadow;
@@ -392,7 +393,7 @@ impl Decoration {
     }
     fn shape(&self, r: Rect) -> Path {
         let mut p = Path::new();
-        rounded(&mut p, r, self.border.radii(r));
+        corners::outline(&mut p, r, self.border.radii(r), self.border.shapes);
         p
     }
     pub fn image(&self, c: &mut Canvas, r: Rect, name: &str) {
@@ -437,7 +438,7 @@ impl Decoration {
         }
         let radii = self.border.radii(r);
         for shadow in self.box_shadows.iter().rev().filter(|s| !s.inset) {
-            shadow.paint(c, r, radii)
+            shadow.paint(c, r, radii, self.border.shapes)
         }
         if bg.a > 0. || !self.backgrounds.is_empty() {
             let blend = !self.backgrounds.is_empty() && self.bg_blends.iter().any(Option::is_some);
@@ -479,7 +480,7 @@ impl Decoration {
             }
         }
         for shadow in self.box_shadows.iter().rev().filter(|s| s.inset) {
-            shadow.paint(c, r, radii)
+            shadow.paint(c, r, radii, self.border.shapes)
         }
         self.border.draw(c, r);
         if let Some(outline) = &self.outline {

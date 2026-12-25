@@ -379,3 +379,49 @@ mod tests {
         assert!(Style::default().set_vector("r", "-1px").is_err());
     }
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn render_vector_paths_clips_and_corners() {
+    use crate::{ui::Ui, window::Gpu};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Shape checks"),
+        size: wgpu::Extent3d {
+            width: 160,
+            height: 40,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let mut ui=Ui::parse("<Window><Circle/><Path/><Box/><Rect/></Window>",r#"
+        Window{flex-direction:row}
+        Window > *{width:40px;height:40px}
+        Circle{cx:50%;cy:50%;r:14px;fill:currentColor;color:#ff0000}
+        Path{d:path("M4 4 L36 4 L36 36 L4 36 Z");fill:blue;clip-path:path("M0 0 L20 0 L20 40 L0 40 Z")}
+        Box{background:#00ff00;corner:12px notch}
+        Rect{x:4px;y:4px;rx:4px;ry:8px;fill:yellow}
+    "#).unwrap();
+    let mut c = Canvas::new(&gpu);
+    ui.try_layout(160., 40.).unwrap();
+    c.frame(&gpu, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+    let bytes = crate::snapshot::read_rgba(&gpu, &target).unwrap();
+    for (x, y, expected) in [
+        (20, 20, [255, 0, 0]),
+        (1, 1, [0, 0, 0]),
+        (50, 20, [0, 0, 255]),
+        (70, 20, [0, 0, 0]),
+        (88, 8, [0, 0, 0]),
+        (100, 20, [0, 255, 0]),
+        (140, 20, [255, 255, 0]),
+    ] {
+        let i = (x + y * 160) * 4;
+        assert_eq!(&bytes[i..i + 3], expected, "at {x},{y}");
+    }
+}

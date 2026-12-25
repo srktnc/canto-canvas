@@ -1,3 +1,4 @@
+use super::corners::{Shape, outline};
 use super::*;
 use femtovg::{FillRule, LineCap};
 
@@ -73,7 +74,7 @@ impl Side {
             self.width.unwrap_or(0.)
         }
     }
-    fn draw(self, c: &mut Canvas, r: Rect, radii: [f32; 4]) {
+    fn draw(self, c: &mut Canvas, r: Rect, radii: [f32; 4], shapes: [Shape; 4]) {
         // Preserve the original one-pixel paint-only border when only a color is set.
         let w = if self.width.is_none() && self.color.is_some() && self.style != Stroke::None {
             1.
@@ -88,7 +89,7 @@ impl Side {
         ink.set_line_width(w);
         let line = |c: &mut Canvas, d: f32, ink: &Paint| {
             let mut p = Path::new();
-            rounded(&mut p, r.inset(d), radii.map(|v| (v - d).max(0.)));
+            outline(&mut p, r.inset(d), radii.map(|v| (v - d).max(0.)), shapes);
             c.vg.stroke_path(&p, ink)
         };
         match self.style {
@@ -112,9 +113,13 @@ impl Side {
 #[derive(Default)]
 pub(super) struct Border {
     sides: [Side; 4],
-    radii: [Option<Length>; 4],
+    pub(super) radii: [Option<Length>; 4],
+    pub(super) shapes: [Shape; 4],
 }
 impl Decoration {
+    pub fn corner(&mut self, key: &str, v: &str, rtl: bool) -> Result<bool, String> {
+        self.border.corners(key, v, rtl)
+    }
     /// Resolve logical border sides before applying the existing physical
     /// longhands, so mixed rules retain their CSS cascade order.
     pub fn logical_border(&mut self, key: &str, v: &str, rtl: bool) -> Result<bool, String> {
@@ -167,6 +172,9 @@ impl Decoration {
 
 impl Border {
     pub fn uniform(&self, r: Rect) -> Option<(f32, f32, Color)> {
+        if self.shapes != [Shape::Round; 4] {
+            return None;
+        }
         let side = self.sides[0];
         let radii = self.radii(r);
         if !self.sides.iter().all(|&s| s == side)
@@ -242,7 +250,7 @@ impl Border {
     pub fn draw(&self, c: &mut Canvas, r: Rect) {
         let radii = self.radii(r);
         if self.sides.iter().all(|s| *s == self.sides[0]) {
-            self.sides[0].draw(c, r, radii);
+            self.sides[0].draw(c, r, radii, self.shapes);
             return;
         }
         let points = [
@@ -262,14 +270,10 @@ impl Border {
             wedge.close();
             c.vg.save();
             c.vg.clip_path(&wedge, FillRule::NonZero);
-            side.draw(c, r, radii);
+            side.draw(c, r, radii, self.shapes);
             c.vg.restore();
         }
     }
-}
-
-pub(super) fn rounded(p: &mut Path, r: Rect, q: [f32; 4]) {
-    p.rounded_rect_varying(r.x, r.y, r.w, r.h, q[0], q[1], q[2], q[3]);
 }
 
 #[cfg(test)]

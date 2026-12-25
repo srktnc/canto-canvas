@@ -437,6 +437,13 @@ impl Style {
     }
 
     fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
+        if (key.starts_with("corner") || key.ends_with("-radius"))
+            && self
+                .decoration
+                .corner(key, v, self.layout.direction.is_rtl())?
+        {
+            return Ok(());
+        }
         if key.starts_with("border-")
             && self
                 .decoration

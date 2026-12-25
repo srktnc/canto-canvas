@@ -40,7 +40,7 @@ impl Shadow {
     }
 
     // Box gradients approximate the penumbra while avoiding a layer per shadow.
-    pub fn paint(self, c: &mut Canvas, r: Rect, radii: [f32; 4]) {
+    pub fn paint(self, c: &mut Canvas, r: Rect, radii: [f32; 4], shapes: [corners::Shape; 4]) {
         let spread = if self.inset {
             -self.spread
         } else {
@@ -50,7 +50,7 @@ impl Shadow {
         b.x += self.x;
         b.y += self.y;
         let mut path = Path::new();
-        rounded(&mut path, r, radii);
+        corners::outline(&mut path, r, radii, shapes);
         if b.w <= 0. || b.h <= 0. {
             if self.inset {
                 c.vg.fill_path(&path, &Paint::color(self.ink))

@@ -184,6 +184,55 @@ const STANDARD: &[(&str, &str)] = &[
     ),
 ];
 
+// CSS Borders Level 4 draft, separate from the established property catalog.
+const DRAFT: &[(&str, &str)] = &[(
+    "corner shorthands",
+    "
+        corner: 10px squircle;
+        corner-shape: round bevel notch scoop;
+        corner-top-left: 12px bevel;
+        corner-top-left-shape: superellipse(1.5);
+        corner-top-right: 12px bevel;
+        corner-top-right-shape: superellipse(1.5);
+        corner-bottom-left: 12px bevel;
+        corner-bottom-left-shape: superellipse(1.5);
+        corner-bottom-right: 12px bevel;
+        corner-bottom-right-shape: superellipse(1.5);
+        corner-start-start: 12px bevel;
+        corner-start-start-shape: superellipse(1.5);
+        corner-start-end: 12px bevel;
+        corner-start-end-shape: superellipse(1.5);
+        corner-end-start: 12px bevel;
+        corner-end-start-shape: superellipse(1.5);
+        corner-end-end: 12px bevel;
+        corner-end-end-shape: superellipse(1.5);
+        corner-top: 10px 15px round squircle;
+        corner-top-shape: round bevel;
+        border-top-radius: 12px 8px;
+        corner-left: 10px 15px round squircle;
+        corner-left-shape: round bevel;
+        border-left-radius: 12px 8px;
+        corner-bottom: 10px 15px round squircle;
+        corner-bottom-shape: round bevel;
+        border-bottom-radius: 12px 8px;
+        corner-right: 10px 15px round squircle;
+        corner-right-shape: round bevel;
+        border-right-radius: 12px 8px;
+        corner-block-start: 10px 15px round squircle;
+        corner-block-start-shape: round bevel;
+        border-block-start-radius: 12px 8px;
+        corner-block-end: 10px 15px round squircle;
+        corner-block-end-shape: round bevel;
+        border-block-end-radius: 12px 8px;
+        corner-inline-start: 10px 15px round squircle;
+        corner-inline-start-shape: round bevel;
+        border-inline-start-radius: 12px 8px;
+        corner-inline-end: 10px 15px round squircle;
+        corner-inline-end-shape: round bevel;
+        border-inline-end-radius: 12px 8px;
+    ",
+)];
+
 const EXTENSIONS: &[(&str, &str)] = &[("Canto motion", "layout-transition: 220ms ease-out;")];
 
 fn check(groups: &[(&str, &str)]) -> BTreeSet<String> {
@@ -218,7 +267,9 @@ fn check(groups: &[(&str, &str)]) -> BTreeSet<String> {
 #[test]
 fn property_smoke_catalog() {
     let standard = check(STANDARD);
+    let draft = check(DRAFT);
     let extensions = check(EXTENSIONS);
+    assert!(draft.is_disjoint(&standard) && draft.is_disjoint(&extensions));
     assert!(standard.is_disjoint(&extensions));
     let completions = include_str!("../src/bin/canto/properties.txt")
         .lines()
@@ -228,16 +279,21 @@ fn property_smoke_catalog() {
         completions,
         standard
             .union(&extensions)
+            .chain(draft.iter())
             .cloned()
             .chain(["content".into()])
             .collect()
     );
     println!(
-        "Standard CSS names = {}, Canto extensions = {}",
+        "Standard CSS names = {}, draft names = {}, Canto extensions = {}",
         standard.len(),
+        draft.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (285, 1));
+    assert_eq!(
+        (standard.len(), draft.len(), extensions.len()),
+        (285, 42, 1)
+    );
 }
 
 #[test]
