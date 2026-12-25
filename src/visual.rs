@@ -5,7 +5,19 @@ use crate::{
 };
 use cssparser::{Parser, Token};
 
+mod border;
 mod gradient;
+mod shadow;
+use border::{Border, rounded};
+use femtovg::{Align, FillRule, ImageFilter, LayerEffects};
+use shadow::Shadow;
+fn non_negative(n: f32) -> Result<f32, String> {
+    if n >= 0. {
+        Ok(n)
+    } else {
+        Err(format!("expected nonnegative value: {n}"))
+    }
+}
 use gradient::Gradient;
 
 // Keep commas and whitespace inside functions (e.g. rgba()) and quoted URLs intact.
@@ -97,10 +109,14 @@ impl Length {
 
 enum Background {
     Color(Color),
+    Image(String),
     Gradient(Gradient),
 }
 impl Background {
     fn parse(s: &str) -> Result<Self, String> {
+        if s.starts_with("url(") {
+            return url(s).map(Self::Image);
+        }
         if let Ok(c) = color(s) {
             return Ok(Self::Color(c));
         }
@@ -108,11 +124,78 @@ impl Background {
     }
 }
 
+fn url(s: &str) -> Result<String, String> {
+    let ("url", v) = function(s)? else {
+        return Err(format!("expected url() in {s}"));
+    };
+    let path = v.trim_matches(['\'', '"']);
+    if path.is_empty() {
+        return Err("empty image URL".into());
+    }
+    Ok(path.into())
+}
+#[derive(Clone, Copy, Default)]
+enum Fit {
+    #[default]
+    Fill,
+    Contain,
+    Cover,
+    None,
+    ScaleDown,
+}
+impl Fit {
+    fn parse(v: &str) -> Result<Self, String> {
+        match v {
+            "fill" | "100% 100%" => Ok(Self::Fill),
+            "contain" => Ok(Self::Contain),
+            "cover" => Ok(Self::Cover),
+            "none" | "auto" => Ok(Self::None),
+            "scale-down" => Ok(Self::ScaleDown),
+            _ => Err(format!("invalid image fit {v}")),
+        }
+    }
+    fn draw(self, c: &mut Canvas, r: Rect, name: &str, path: &Path) {
+        let Some(id) = c.image(name) else { return };
+        let Ok(size) = c.vg.image_size(id) else {
+            return;
+        };
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        if w <= 0. || h <= 0. || r.w <= 0. || r.h <= 0. {
+            return;
+        }
+        let (sx, sy) = (r.w / w, r.h / h);
+        let factor = match self {
+            Self::Fill | Self::None => 1.,
+            Self::Contain => sx.min(sy),
+            Self::Cover => sx.max(sy),
+            Self::ScaleDown => sx.min(sy).min(1.),
+        };
+        let (w, h) = if matches!(self, Self::Fill) {
+            (r.w, r.h)
+        } else {
+            (w * factor, h * factor)
+        };
+        let (x, y) = (r.x + (r.w - w) * 0.5, r.y + (r.h - h) * 0.5);
+        c.vg.save();
+        c.vg.intersect_scissor(x, y, w, h);
+        c.vg.fill_path(path, &Paint::image(id, x, y, w, h, 0., 1.));
+        c.vg.restore();
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Decoration {
     backgrounds: Vec<Background>,
+    border: Border,
+    box_shadows: Vec<Shadow>,
+    text_shadows: Vec<Shadow>,
+    object_fit: Fit,
+    bg_fit: Fit,
 }
 impl Decoration {
+    pub fn border_widths(&self) -> [f32; 4] {
+        self.border.widths()
+    }
     pub fn set(&mut self, key: &str, v: &str) -> Result<bool, String> {
         match key {
             "background" | "background-image" => {
@@ -125,31 +208,104 @@ impl Decoration {
                         .collect::<Result<_, _>>()?
                 }
             }
-            _ => return Ok(false),
+            "background-size" => self.bg_fit = Fit::parse(v)?,
+            "object-fit" => self.object_fit = Fit::parse(v)?,
+            "box-shadow" | "text-shadow" => {
+                let shadows = if v == "none" {
+                    vec![]
+                } else {
+                    list(v)?
+                        .into_iter()
+                        .map(|s| Shadow::parse(s, key == "box-shadow"))
+                        .collect::<Result<_, _>>()?
+                };
+                if key == "text-shadow" {
+                    self.text_shadows = shadows
+                } else {
+                    self.box_shadows = shadows
+                }
+            }
+            _ => return self.border.set(key, v),
         }
         Ok(true)
     }
-    pub fn paint(&self, c: &mut Canvas, r: Rect, bg: Color, border: Option<Color>, radius: f32) {
+    fn shape(&self, r: Rect) -> Path {
+        let mut p = Path::new();
+        rounded(&mut p, r, self.border.radii(r));
+        p
+    }
+    pub fn image(&self, c: &mut Canvas, r: Rect, name: &str) {
+        let [t, right, b, l] = self.border.widths();
+        c.vg.save();
+        c.vg.clip_path(&self.shape(r), FillRule::NonZero);
+        let rect = Rect::new(r.x + l, r.y + t, r.w - l - right, r.h - t - b);
+        let mut p = Path::new();
+        p.rect(rect.x, rect.y, rect.w, rect.h);
+        self.object_fit.draw(c, rect, name, &p);
+        c.vg.restore();
+    }
+    pub fn text_shadows(&self, c: &mut Canvas, r: Rect, text: &str, p: &Paint, align: Align) {
+        for s in self.text_shadows.iter().rev() {
+            let mut shadow = p.clone();
+            shadow.set_color(s.ink);
+            let mut pos = r;
+            pos.x += s.x;
+            pos.y += s.y;
+            if s.blur > 0. {
+                let sigma = s.blur * 0.5 * c.vg.transform().average_scale();
+                let _ = c.vg.begin_layer(
+                    &LayerEffects::new().with_filters(&[ImageFilter::gaussian_blur(sigma)]),
+                );
+            }
+            c.text(pos, text, shadow, align);
+            if s.blur > 0. {
+                c.vg.end_layer();
+            }
+        }
+    }
+    pub fn paint(&self, c: &mut Canvas, r: Rect, bg: Color) {
         if r.w <= 0. || r.h <= 0. {
             return;
         }
-        let mut path = Path::new();
-        path.rounded_rect(r.x, r.y, r.w, r.h, radius);
-        if bg.a > 0. {
-            c.vg.fill_path(&path, &Paint::color(bg))
+        let radii = self.border.radii(r);
+        for shadow in self.box_shadows.iter().rev().filter(|s| !s.inset) {
+            shadow.paint(c, r, radii)
         }
-        for layer in self.backgrounds.iter().rev() {
-            let paint = match layer {
-                Background::Color(value) => Paint::color(*value),
-                Background::Gradient(g) => g.paint(r),
-            };
-            c.vg.fill_path(&path, &paint)
+        if bg.a > 0. || !self.backgrounds.is_empty() {
+            let path = self.shape(r);
+            if bg.a > 0. {
+                c.vg.fill_path(&path, &Paint::color(bg))
+            }
+            for layer in self.backgrounds.iter().rev() {
+                match layer {
+                    Background::Color(value) => c.vg.fill_path(&path, &Paint::color(*value)),
+                    Background::Gradient(g) => c.vg.fill_path(&path, &g.paint(r)),
+                    Background::Image(name) => self.bg_fit.draw(c, r, name, &path),
+                }
+            }
         }
-        if let Some(border) = border {
-            let mut edge = Path::new();
-            let b = r.inset(0.5);
-            edge.rounded_rect(b.x, b.y, b.w, b.h, radius);
-            c.vg.stroke_path(&edge, &Paint::color(border));
+        for shadow in self.box_shadows.iter().rev().filter(|s| s.inset) {
+            shadow.paint(c, r, radii)
         }
+        self.border.draw(c, r);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shadow_layers_and_assets() {
+        let mut d = Decoration::default();
+        d.set(
+            "box-shadow",
+            "0 3px 4px -1px #00000080, inset 0 1px #ffffff",
+        )
+        .unwrap();
+        assert_eq!(d.box_shadows.len(), 2);
+        assert!(d.box_shadows[1].inset);
+        assert!(d.set("text-shadow", "1px 1px -1px #000000").is_err());
+        d.set("background-image", r#"url("art, main")"#).unwrap();
+        assert!(matches!(&d.backgrounds[0],Background::Image(s) if s=="art, main"));
     }
 }

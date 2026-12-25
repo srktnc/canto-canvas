@@ -1,0 +1,223 @@
+use super::*;
+use femtovg::{FillRule, LineCap};
+
+pub(super) fn quad<T: Copy>(vals: &[T]) -> Result<[T; 4], String> {
+    match vals {
+        [a] => Ok([*a; 4]),
+        [a, b] => Ok([*a, *b, *a, *b]),
+        [a, b, c] => Ok([*a, *b, *c, *b]),
+        [a, b, c, d] => Ok([*a, *b, *c, *d]),
+        _ => Err("expected one to four values".into()),
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Stroke {
+    None,
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+    Double,
+}
+impl Stroke {
+    fn parse(v: &str) -> Result<Self, String> {
+        match v {
+            "solid" => Ok(Self::Solid),
+            "none" | "hidden" => Ok(Self::None),
+            "dashed" => Ok(Self::Dashed),
+            "dotted" => Ok(Self::Dotted),
+            "double" => Ok(Self::Double),
+            _ => Err(format!("unknown border style {v}")),
+        }
+    }
+}
+
+fn width(v: &str) -> Result<f32, String> {
+    match v {
+        "thin" => Ok(1.),
+        "medium" => Ok(3.),
+        "thick" => Ok(5.),
+        _ => non_negative(px(v)?),
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Side {
+    width: Option<f32>,
+    color: Option<Color>,
+    style: Stroke,
+}
+impl Side {
+    fn parse(v: &str) -> Result<Self, String> {
+        let mut side = Side {
+            width: Some(3.),
+            style: Stroke::None,
+            color: None,
+        };
+        for arg in parts(v)? {
+            if let Ok(value) = width(arg) {
+                side.width = Some(value)
+            } else if let Ok(style) = Stroke::parse(arg) {
+                side.style = style
+            } else {
+                side.color = Some(color(arg)?)
+            }
+        }
+        Ok(side)
+    }
+    fn thickness(self) -> f32 {
+        if self.style == Stroke::None {
+            0.
+        } else {
+            self.width.unwrap_or(0.)
+        }
+    }
+    fn draw(self, c: &mut Canvas, r: Rect, radii: [f32; 4]) {
+        // Preserve the original one-pixel paint-only border when only a color is set.
+        let w = if self.width.is_none() && self.color.is_some() && self.style != Stroke::None {
+            1.
+        } else {
+            self.thickness()
+        };
+        let w = w.min(r.w.min(r.h) * 0.5);
+        if w <= 0. {
+            return;
+        }
+        let mut ink = Paint::color(self.color.unwrap_or_else(Color::white));
+        ink.set_line_width(w);
+        let line = |c: &mut Canvas, d: f32, ink: &Paint| {
+            let mut p = Path::new();
+            rounded(&mut p, r.inset(d), radii.map(|v| (v - d).max(0.)));
+            c.vg.stroke_path(&p, ink)
+        };
+        match self.style {
+            Stroke::Dotted => {
+                ink.set_line_dash(&[0.01, w * 2.]);
+                ink.set_line_cap(LineCap::Round);
+            }
+            Stroke::Dashed => ink.set_line_dash(&[w * 3., w * 2.]),
+            Stroke::Double if w >= 3. => {
+                ink.set_line_width(w / 3.);
+                line(c, w / 6., &ink);
+                line(c, w * 5. / 6., &ink);
+                return;
+            }
+            _ => (),
+        }
+        line(c, w / 2., &ink)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Border {
+    sides: [Side; 4],
+    radii: [Option<Length>; 4],
+}
+impl Border {
+    pub fn widths(&self) -> [f32; 4] {
+        self.sides.map(Side::thickness)
+    }
+    pub fn radii(&self, r: Rect) -> [f32; 4] {
+        self.radii
+            .map(|v| v.map_or(0., |length| length.resolve(r.w.min(r.h))))
+    }
+    pub fn set(&mut self, key: &str, v: &str) -> Result<bool, String> {
+        let Some(prop) = key.strip_prefix("border") else {
+            return Ok(false);
+        };
+        let corners = [
+            "-top-left-radius",
+            "-top-right-radius",
+            "-bottom-right-radius",
+            "-bottom-left-radius",
+        ];
+        let radius = |s: &str| -> Result<Option<Length>, String> {
+            let n = Length::parse(s)?;
+            non_negative(n.resolve(1.))?;
+            Ok(Some(n))
+        };
+        if let Some(i) = corners.iter().position(|s| *s == prop) {
+            self.radii[i] = radius(v)?;
+            return Ok(true);
+        }
+        if prop == "-radius" {
+            self.radii = quad(
+                &parts(v)?
+                    .into_iter()
+                    .map(radius)
+                    .collect::<Result<Vec<_>, _>>()?,
+            )?;
+            return Ok(true);
+        }
+        let directions = ["-top", "-right", "-bottom", "-left"];
+        let index = directions.iter().position(|&side| prop.starts_with(side));
+        let tail = index.map_or(prop, |i| &prop[directions[i].len()..]);
+        let values = if tail.is_empty() {
+            [v; 4]
+        } else if index.is_some() {
+            [v; 4]
+        } else {
+            quad(&parts(v)?)?
+        };
+        for (i, (side, field)) in self.sides.iter_mut().zip(values).enumerate() {
+            if index.is_some_and(|idx| idx != i) {
+                continue;
+            }
+            match tail {
+                "" => *side = Side::parse(field)?,
+                "-width" => side.width = Some(width(field)?),
+                "-color" => side.color = Some(color(field)?),
+                "-style" => side.style = Stroke::parse(field)?,
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+    pub fn draw(&self, c: &mut Canvas, r: Rect) {
+        let radii = self.radii(r);
+        if self.sides.iter().all(|s| *s == self.sides[0]) {
+            self.sides[0].draw(c, r, radii);
+            return;
+        }
+        let points = [
+            (r.x, r.y),
+            (r.x + r.w, r.y),
+            (r.x + r.w, r.y + r.h),
+            (r.x, r.y + r.h),
+        ];
+        let (cx, cy) = r.center();
+        for (i, side) in self.sides.iter().enumerate() {
+            let mut wedge = Path::new();
+            wedge.move_to(cx, cy);
+            let (x, y) = points[i];
+            wedge.line_to(x, y);
+            let (x, y) = points[(i + 1) % 4];
+            wedge.line_to(x, y);
+            wedge.close();
+            c.vg.save();
+            c.vg.clip_path(&wedge, FillRule::NonZero);
+            side.draw(c, r, radii);
+            c.vg.restore();
+        }
+    }
+}
+
+pub(super) fn rounded(p: &mut Path, r: Rect, q: [f32; 4]) {
+    p.rounded_rect_varying(r.x, r.y, r.w, r.h, q[0], q[1], q[2], q[3]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn widths_and_radii() {
+        let mut b = Border::default();
+        b.set("border", "2px dashed #FFFFFF").unwrap();
+        b.set("border-width", "1px 2px 4px").unwrap();
+        b.set("border-bottom-style", "none").unwrap();
+        b.set("border-radius", "4px 50%").unwrap();
+        assert_eq!(b.widths(), [1., 2., 0., 2.]);
+        assert_eq!(b.radii(Rect::new(0., 0., 100., 60.)), [4., 30., 4., 30.]);
+    }
+}
