@@ -1,6 +1,6 @@
 # Canto Canvas CSS support
 
-This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `01077df` accepted 20 property names.
+This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `01077df` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 152 standard property names and the Canto `layout-transition` extension through parsing and layout. It does not verify every value or rendered pixel.
 
 ## 1. Rules and values
 
@@ -23,7 +23,7 @@ Canto uses `cssparser` for tokenization. Invalid syntax and unsupported matched 
 
 - Containers default to flex columns with `flex-shrink: 0`. Supported `display` modes include flex, grid, block and none. `box-sizing` and `direction` pass through to Taffy.
 - Use `width`, `height`, their min/max forms and `aspect-ratio`. Dimensions accept lengths, percentages and selected intrinsic sizes such as `min-content` and `max-content`. The root fills the viewport.
-- `margin`, `padding` and `inset` accept one to four values. Physical side longhands are supported. Use `position: relative` to contain absolutely positioned children. `z-index` orders siblings. Full browser stacking contexts are outside this subset.
+- `margin`, `padding` and `inset` accept one to four values. Physical sides and horizontal-writing logical edges are supported. For margin, padding and inset use `-inline`, `-block`, and their `-start` and `-end` longhands. Inline edges follow inherited LTR or RTL direction. Use `position: relative` to contain absolutely positioned children. `z-index` orders siblings. Full browser stacking contexts are outside this subset.
 - Flex properties include `flex`, `flex-flow`, `flex-direction`, `flex-wrap`, `flex-grow`, `flex-shrink` and `flex-basis`. Both flex and grid accept `gap`, `row-gap`, `column-gap` and `align-*`, `justify-*`, `place-*` for items, content and self where applicable.
 - Grid supports `grid-template-columns`, `grid-template-rows`, quoted `grid-template-areas`, auto tracks, `grid-auto-flow`, `grid-column`, `grid-row`, their start/end longhands and `grid-area`. One track-list example is `repeat(3, minmax(0, 1fr))`.
 - `overflow`, `overflow-x` and `overflow-y` accept visible, clip, hidden, scroll and auto. Taffy uses scroll sizing for auto. Use `Ui::scroll` to route deltas to a container and bubble past its limits. Sticky insets clamp to the direct parent. Fixed children ignore their direct parent’s scroll displacement. Nested behavior is limited. There are no native scrollbars.
@@ -70,7 +70,7 @@ Canto uses `cssparser` for tokenization. Invalid syntax and unsupported matched 
 - Animate `opacity`, solid `background` or `background-color`, `transform` and `offset-distance`. `transition` takes comma-separated property, duration, easing and optional delay entries. `all` targets these properties. Times use ms or s.
 - `@keyframes` accepts from, to and percentage stops. `animation` starts one or more named tracks with positive durations. Set duration, delay, timing-function, direction, fill-mode, iteration-count and play-state longhands after the shorthand. Iteration counts are positive integers or infinite.
 - Easing includes linear, ease, ease-in, ease-out, ease-in-out, cubic-bezier, steps, step-start and step-end. Canto adds `spring(mass, stiffness, damping)` and `layout-transition` for animated position and size changes.
-- 2D transforms include translate, rotate, scale, skew and matrix, with `transform-origin`. `offset-path: path("M0 0 L100 50")` accepts a single continuous SVG subpath and aligns to its tangent. Use pixels or percentages for `offset-distance`. The CSS transform list has no general 3D scene graph.
+- 2D transforms include translate, rotate, scale, skew and matrix, with `transform-origin`. `offset-path: path("M0 0 L100 50")` accepts a single continuous SVG subpath and aligns to its tangent. Use pixels or percentages for `offset-distance`. A [ProjectedScene root](examples/shader/plane.css) supports perspective(), translateZ(), rotateY() and rotateX() in that order. Render to a `ProjectedPlane`, sample `Ui::projection(scale)` and render the plane to the target. This projects one centered surface. Nested 3D scenes, 3D state selectors and inverse pointer mapping on the tilted surface are unsupported.
 - Set `animation-timeline: scroll()` after the animation shorthand to use ancestor scroll progress. Vertical progress takes priority when both axes scroll. Use `auto` for the clock.
 
 ## 7. Responsive rules and inspection
@@ -80,9 +80,11 @@ Canto uses `cssparser` for tokenization. Invalid syntax and unsupported matched 
 
 Motion Studio handles wheel events. Press **I** or **F1** for the [inspector](src/inspector.rs), **T** to change color scheme and **R** to replay keyframes. The inspector samples CPU times and does not measure GPU completion.
 
+Use `cargo run -- --live` for file reloading. [LiveView](src/live.rs) checks the two files from the window loop, validates a replacement, then swaps trees. Studio retains the Rust model. Focus, selection and animation clocks belong to the replaced tree. An invalid save leaves the existing view on screen.
+
 ## Verification
 
-Run `cargo test --all-targets` to exercise the implementation. Test names below are useful filters for narrower runs. GPU snapshots need a compatible device.
+Run `cargo test --test css_coverage -- --nocapture` for the count. Run `cargo test --all-targets` to exercise the implementation. Test names below are useful filters for narrower runs. GPU snapshots need a compatible device.
 
 | Area | Checks |
 | --- | --- |

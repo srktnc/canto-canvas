@@ -1,65 +1,77 @@
 # Canto Canvas
 
-A small native Rust UI engine with XML-style `.ui` files, CSS styling and custom vector drawing. Motion Studio is the first interactive example. It runs directly on wgpu with no browser, WebView or JavaScript runtime.
+A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU drawing. Styles are tokenized by cssparser, layout is computed by Taffy and the canvas draws with FemtoVG on wgpu. No browser runtime is required.
 
-![Motion Studio showing the Silk Wave preset and a live parameter inspector](docs/motion-studio.png)
+![Motion Studio with animated curves, a transport bar and live style controls](docs/motion-studio.png)
 
-## Run Motion Studio
+## Try Motion Studio
 
-Use a current stable Rust toolchain and a desktop with a wgpu-compatible graphics device. Tested on Apple silicon macOS.
+Use stable Rust and a wgpu-compatible graphics adapter. Development and GPU verification used Apple silicon macOS.
 
 ```sh
-cargo run --locked
+cargo run --release --locked -- --live
 ```
 
-Switch between Wave, Orbit and Bloom. Pick a palette or use Shuffle, then adjust speed, amplitude and line count. Drag the timeline to scrub, press Space to pause or resume, and use the loop icon to switch between repeating and stopping at 12 seconds. Reset restores the initial scene. Press **R** to replay the CSS entrance without changing the artwork. This works while playback is paused.
+Edit [studio.ui](demo/studio.ui) or [studio.css](demo/studio.css) and save. Live mode checks the two files every 300 ms in the window event loop, including during paused playback. A failed edit keeps the last working view and reports the error in the terminal. A valid replacement keeps the application model and restarts the CSS entrance. Omit `--live` for a build that uses the embedded files.
 
-## Follow the engine from the first frame
-
-| Command | What it shows |
+| Control | Action |
 | --- | --- |
-| `cargo run --example clear` | Window creation, resize handling and a wgpu render pass |
-| `cargo run --example paint` | A gradient and text drawn with FemtoVG |
-| `cargo run --example layout` | A small [.ui file](examples/layout/view.ui) and its [stylesheet](examples/layout/style.css) |
-| `cargo run -- --snapshot target/bloom.png bloom` | Offscreen GPU rendering to PNG. Available forms are wave, orbit and bloom. |
+| Space | Pause or resume the artwork |
+| R | Replay the CSS entrance |
+| T | Switch between the dark and light themes |
+| I or F1 | Inspect element bounds, styles, motion and CPU draw history |
+| Drag the timeline | Scrub the 12-second loop |
+| Scroll wheel | Scroll content in an overflowing container |
 
-The engine lives in [src](src). The demo combines a [view](demo/studio.ui), [styles](demo/studio.css), [Rust event handlers](demo/main.rs) and [procedural animation](demo/art.rs). The demo embeds the two text files with `include_str!` and parses them on startup. Rebuild after editing them.
+## Draw with CSS and Rust
 
-## CSS motion
-
-The logo, inspector and transport bar in [studio.css](demo/studio.css) use the same animation clock. For example, this rule moves a panel and fades its entire subtree as a group.
+```xml
+<Window>
+    <Button id="play" class="control">Play</Button>
+</Window>
+```
 
 ```css
-#inspector { animation: enter 760ms ease-out; }
-@keyframes enter {
-    from { transform: translateX(100px); opacity: 0; }
-    75%  { transform: translateX(-4px); opacity: 1; }
-    to   { transform: none; }
+:root { --accent: oklch(77% 0.13 290); }
+Window { align-items: center; justify-content: center; }
+.control {
+    padding: 12px 24px;
+    background: var(--accent);
+    color: #181626;
+    border-radius: 12px;
+    transition: transform 180ms ease-out;
 }
-
-Button { transition: transform 160ms ease-out, background 180ms linear; }
-Button:hover { transform: translateY(-2px); }
-Button:active { transform: scale(0.95); }
+.control:hover { transform: translateY(-3px); }
+.control:active { transform: scale(0.96); }
 ```
 
-- Animate `opacity`, hex `background` and centered 2D `transform`. Use `translateX`, `translateY` or `translate(x, y)` in pixels, uniform `scale`, and `rotate` in degrees. Pointer coordinates follow the transform. Layout boxes stay in place.
-- Use a single `animation: name duration [easing] [count] [alternate] [forwards]` per element. Stops accept `from`, percentages and `to`. Counts are positive integers or `infinite`. Omitted endpoints use the underlying style.
-- Transitions take a comma-separated list of property, duration and optional easing. Use `all` for all three properties. Durations accept `ms` or `s`. Easing supports `linear`, `ease`, `ease-in`, `ease-out` and `ease-in-out`.
-- Call `Ui::draw` with a mutable UI and include `ui.animating()` in `Scene::animating` to keep requesting frames. Call `ui.restart_animations()` and request a redraw to replay. For deterministic rendering use `Ui::draw_at` with elapsed time instead.
-- To capture the demo 200 ms after launch, run `cargo run -- --snapshot target/entrance.png wave 200`. Omitting the time shows the settled interface with the preset's original position.
+Parse with `Ui::parse`, call `try_layout` in logical pixels and draw inside `Canvas::frame`. Forward pointer events to `Ui::pointer` and handle `Action::Click` and `Action::Slide`. Include `ui.animating()` in the scene redraw decision. [Motion Studio](demo/main.rs) shows the wiring.
 
-## Current scope
+The [CSS reference](CSS_SUPPORT.md) documents all seven areas of the engine. The [test catalog](tests/css_coverage.rs) checks one accepted declaration for each of 152 standard property names and one Canto extension. This is a deliberately limited CSS implementation. It does not guarantee browser-compatible behavior for every value.
 
-- The UI keeps an element tree and caches Taffy flex layouts until the viewport size changes. Containers default to columns. Text needs explicit space. There is no intrinsic text sizing or wrapping yet.
-- Selectors are single tags, classes or IDs. The CSS subset covers pixel sizes, padding, gaps, flex direction and growth, centering, space-between, hex colors, corner radii, one-pixel borders and basic typography. See [the parser](src/style.rs) for exact values. The `:hover`, `:checked` and `:active` states override animated properties in that order.
-- Buttons and sliders route pointer actions by ID. Canvas elements call Rust drawing code each frame. The artwork has a separate playback clock. CSS delays, multiple animations per element and hot reload are outside this prototype.
+## Explore the rendering stages
 
-## Check
+| Command | Demonstration |
+| --- | --- |
+| `cargo run --example clear` | Window, resizing and a wgpu clear pass |
+| `cargo run --example paint` | Gradients and embedded fonts |
+| `cargo run --example layout` | A minimal [view](examples/layout/view.ui) and [stylesheet](examples/layout/style.css) |
+| `cargo run --example visual` | [Three CSS posters](docs/color-studies.png) using gradients, blur, masks and blending |
+| `cargo run --release --example shader` | Aurora, a live WGSL texture. Move the pointer, press P for perspective or Space to pause |
+| `cargo run -- --snapshot target/entrance.png wave 200` | Deterministic GPU still at 200 ms. Use wave, orbit or bloom. Append inspect or light for those modes |
+
+![Aurora on a projected GPU surface](docs/aurora-plane.png)
+
+## Verify and measure
 
 ```sh
 cargo fmt --check
-cargo test --all-targets
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+cargo test --locked --lib -- --ignored
+cargo run --release --locked --example bench
 ```
+
+The ignored test needs a GPU. It verifies WGSL error recovery and native image reuse. See [benchmark results and reproduction steps](comparisons/README.md) for a separate matched workload.
 
 Inter and DM Serif Display are bundled under the SIL Open Font License. See [Inter](fonts/inter.txt) and [DM Serif Display](fonts/dmserifdisplay.txt).
