@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Canto Canvas · Developer guide</title>
+  <meta name="description" content="Build a native Rust desktop interface with Canto Canvas. Run the examples, compile a typed counter and explore the CSS and GPU APIs.">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+<a href="#start" class="skip">Skip to quickstart</a>
+<header>
+  <div class="wrap mast">
+    <a class="brand" href="#top" aria-label="Canto Canvas home">
+      <svg width="42" height="32" viewBox="0 0 42 32" fill="none" stroke-linecap="round" stroke-width="2" aria-hidden="true">
+        <path d="M2 18C13 -9 27 42 40 11" stroke="#ffbe81"/>
+        <path d="M2 21C13 -13 28 45 40 8" stroke="#fd8f8d"/>
+        <path d="M2 15C14 -5 26 38 40 14" stroke="#df88ee"/>
+        <path d="M2 12C15 0 26 34 40 17" stroke="#aa9aff"/>
+        <path d="M2 9C15 4 26 30 40 20" stroke="#928dff"/>
+      </svg>Canto Canvas
+    </a>
+    <nav aria-label="Guide"><a href="#start">Quickstart</a><a href="#views">Views</a><a href="#examples">Examples</a><a href="#reference">Reference</a></nav>
+    <a class="source" href="../README.md">Repository guide <span aria-hidden="true">↗</span></a>
+  </div>
+</header>
+<main>
+  <div class="wrap hero">
+    <div>
+      <p class="eyebrow">Developer guide</p>
+      <h1>Native UI<br>in <em>Rust.</em></h1>
+      <p class="lead">Describe a view in <code>.ui</code>, style it with CSS and connect it to Rust state. Canto Canvas draws your interface directly on the GPU.</p>
+      <div class="actions"><a class="primary" href="#start">Get started <span aria-hidden="true">↓</span></a><a href="#examples">Run a demo <span aria-hidden="true">→</span></a></div>
+    </div>
+    <figure>
+      <a href="studio.png" aria-label="Open the Canto Studio screenshot at full resolution"><img src="studio.png" alt="Canto Studio editing the sun in a layered mountain postcard, with geometry controls and a keyframe timeline." width="1280" height="824"></a>
+      <figcaption><span>Canto Studio</span> Visual editor · <a href="#studio">Launch instructions ↘</a></figcaption>
+    </figure>
+  </div>
+
+  <section class="wrap split" id="start" aria-labelledby="start-title">
+    <div>
+      <p class="eyebrow">01 / Quickstart</p>
+      <h2 id="start-title">Your first window</h2>
+      <p>Use a current stable Rust toolchain and a desktop with a wgpu-compatible adapter. Run the first command from the repository root.</p>
+      <p>The first build downloads Cargo dependencies unless they are already cached. This guide and its screenshots work offline.</p>
+    </div>
+    <div>
+      <h3>Open Motion Studio</h3>
+      <pre><code>cargo run --release --locked -- --live</code></pre>
+      <p>Save a change to <a href="../demo/studio.css">studio.css</a> or <a href="../demo/studio.ui">studio.ui</a>. The Rust model stays in memory. Press <kbd>I</kbd> to inspect a control, <kbd>T</kbd> to switch themes or <kbd>R</kbd> to replay the entrance.</p>
+      <h3>Create a standalone counter</h3>
+      <pre><code>cargo install --path . --bin canto --locked
+canto new counter
+cd counter
+canto check
+canto test
+canto dev</code></pre>
+      <p>Use an unused project directory. The CLI rebuilds and relaunches the app on edits. Closing its window ends the development loop.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" id="views" aria-labelledby="views-title">
+    <div>
+      <p class="eyebrow">02 / Views</p>
+      <h2 id="views-title">From file to frame</h2>
+      <p>The starter's build script turns the view into Rust code. Each property becomes a field on <code>Props</code> and button actions map to typed events.</p>
+      <figure class="small">
+        <a href="counter-preview.png"><img loading="lazy" src="counter-preview.png" alt="Generated counter window with subtract, reset and add buttons." width="960" height="680"></a>
+        <figcaption><a href="components.md">Components and signals ↗</a></figcaption>
+      </figure>
+    </div>
+    <div>
+      <h3>1. Declare the controls</h3>
+      <p>This compact <a href="../src/bin/templates/app.ui">app.ui</a> preserves the IDs and events used by the starter.</p>
+      <pre><code><span>&lt;Component name="Counter"&gt;</span>
+  &lt;Prop name="count" type="i32"/&gt;
+  &lt;Window&gt;
+    &lt;Text id="value"&gt;{count}&lt;/Text&gt;
+    &lt;Row&gt;
+      &lt;Button id="subtract" on-click="Subtract"&gt;−&lt;/Button&gt;
+      &lt;Button id="reset" on-click="Reset"&gt;Reset&lt;/Button&gt;
+      &lt;Button id="add" on-click="Add"&gt;+&lt;/Button&gt;
+    &lt;/Row&gt;
+  &lt;/Window&gt;
+<span>&lt;/Component&gt;</span></code></pre>
+      <h3>2. Style the layout</h3>
+      <p>Replace <a href="../src/bin/templates/style.css">style.css</a> with the rules below. Containers start as flex columns.</p>
+      <pre><code><span>Window</span> {
+  background: #121218;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+<span>#value</span> { font-size: 72px; }
+<span>Row</span> { flex-direction: row; gap: 12px; }
+<span>Button</span> {
+  padding: 14px 24px;
+  color: #20172c;
+  background: #c6adff;
+  border-radius: 12px;
+  transition: transform 160ms ease-out;
+}
+<span>Button:hover</span> { transform: translateY(-3px); }</code></pre>
+      <h3>3. Connect the model</h3>
+      <p>The generated <a href="../src/bin/templates/main.rs.in">Rust host</a> keeps a binding alive while the window is open. Its <code>Add</code> event updates the signal and the binding writes to <code>#value</code>.</p>
+      <pre><code>let count = signal(props.count);
+let binding = count.bind_text(&amp;ui, "value").unwrap();</code></pre>
+      <p>To render a PNG from the project directory, run <code>canto preview counter.png</code>.</p>
+    </div>
+  </section>
+
+  <section class="wrap" id="examples" aria-labelledby="examples-title">
+    <p class="eyebrow">03 / Examples</p>
+    <h2 id="examples-title">The rendering gallery</h2>
+    <p>Open a screenshot for the full-size image. Run each command from the repository root.</p>
+    <div class="grid">
+      <article id="studio">
+        <a href="studio.png"><img loading="lazy" width="1280" height="824" src="studio.png" alt="Studio postcard editor and its layer list."></a>
+        <h3>Canto Studio</h3>
+        <p>Drag layers, edit fills and set keyframes. Export a project to a new folder.</p>
+        <pre><code>cargo run --release --features desktop --bin canto-studio</code></pre>
+      </article>
+      <article>
+        <a href="motion-studio.png"><img loading="lazy" width="1160" height="740" src="motion-studio.png" alt="Motion Studio drawing a multicolored waveform."></a>
+        <h3>Motion Studio</h3>
+        <p>Scrub a procedural animation and inspect the CSS that controls its interface.</p>
+        <pre><code>cargo run --release --bin canto-canvas</code></pre>
+      </article>
+      <article>
+        <a href="color-studies.png"><img loading="lazy" width="1160" height="740" src="color-studies.png" alt="Three posters using gradients, glass effects and masks."></a>
+        <h3>Color Studies</h3>
+        <p>Explore the <a href="../examples/visual/gallery.css">CSS compositions</a> behind blur, conic gradients and blending.</p>
+        <pre><code>cargo run --release --example visual</code></pre>
+      </article>
+      <article>
+        <a href="aurora-plane.png"><img loading="lazy" width="1160" height="740" src="aurora-plane.png" alt="Projected aurora scene rendered on a tilted GPU plane."></a>
+        <h3>Aurora</h3>
+        <p>Move the pointer to bend the <a href="../examples/shader/aurora.wgsl">WGSL sky</a>. Press <kbd>P</kbd> to toggle projection.</p>
+        <pre><code>cargo run --release --example shader</code></pre>
+      </article>
+      <article>
+        <a href="gallery.png"><img loading="lazy" width="1160" height="740" src="gallery.png" alt="Widget Gallery controls for a live orbital drawing."></a>
+        <h3>Widget Gallery</h3>
+        <p>Adjust a live drawing, edit text and explore a docked workspace. See the <a href="widgets.md">widget guide</a>.</p>
+        <pre><code>cargo run --release --example gallery</code></pre>
+      </article>
+      <article>
+        <a href="atlas.png"><img loading="lazy" width="1160" height="740" src="atlas.png" alt="Color Atlas displaying the visible portion of a virtual list."></a>
+        <h3>Color Atlas</h3>
+        <p>Scroll through 100,000 rows and inspect the <a href="../src/virtual_list.rs">virtualization logic</a>.</p>
+        <pre><code>cargo run --release --example list</code></pre>
+      </article>
+    </div>
+  </section>
+
+  <section class="wrap split" id="reference" aria-labelledby="ref-title">
+    <div>
+      <p class="eyebrow">04 / Reference</p>
+      <h2 id="ref-title">Keep exploring</h2>
+      <p>Read the implementation notes or generate a searchable local Rust API reference.</p>
+      <pre><code>cargo doc --no-deps --open</code></pre>
+    </div>
+    <div class="resources">
+      <a href="../CSS_SUPPORT.md"><b>CSS support</b>Selectors, layout, motion and rendering limits</a>
+      <a href="components.md"><b>CLI and components</b>Commands, signals, includes and lifecycle</a>
+      <a href="widgets.md"><b>Widgets and lists</b>Controls, keyboard input, text editing and scrolling</a>
+      <a href="../examples/motion/main.rs"><b>Kinetic Bloom</b>Run <code>cargo run --release --example motion</code></a>
+      <a href="../editors/vscode/README.md"><b>VS Code and LSP</b>Syntax, diagnostics and property completion</a>
+      <a href="../comparisons/README.md"><b>Performance</b>Matched workloads, timings and reproduction steps</a>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap"><span>Canto Canvas · Rust UI engine</span><a href="#top">Back to top ↑</a></div></footer>
+</body>
+</html>
