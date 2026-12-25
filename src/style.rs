@@ -1,4 +1,7 @@
 mod cascade;
+mod colors;
+mod functions;
+pub(crate) use colors::color;
 mod scroll;
 use crate::{
     css::{self, Decl, Part, Selector, State, serialize, trim},
@@ -131,7 +134,11 @@ impl Sheet {
                 .any(|s| css.contains(s)),
             ..Default::default()
         };
-        s.collect(&css::tokens(css)?, &[], &[], usize::MAX)?;
+        let mut parts = css::tokens(css)?;
+        if css.contains("@function") {
+            parts = functions::expand(&parts)?
+        }
+        s.collect(&parts, &[], &[], usize::MAX)?;
         s.rules.sort_by_key(|rule| rule.selector.specificity);
         Ok(s)
     }
@@ -235,13 +242,6 @@ fn number(s: &str) -> Result<f32, String> {
         .ok()
         .filter(|x| x.is_finite() && *x >= 0.)
         .ok_or_else(|| format!("invalid length {s}"))
-}
-pub(crate) fn color(s: &str) -> Result<Color, String> {
-    let c = color::parse_color(s)
-        .map_err(|_| format!("invalid color {s}"))?
-        .to_alpha_color::<color::Srgb>()
-        .to_rgba8();
-    Ok(Color::rgba(c.r, c.g, c.b, c.a))
 }
 impl Patch {
     pub fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
