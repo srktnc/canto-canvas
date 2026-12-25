@@ -117,8 +117,11 @@ impl Studio {
         c.vg.translate(b.x, b.y);
         c.vg.scale(scale, scale);
         self.view.layout(vw, vh);
-        self.view
-            .draw_at(c, Duration::from_millis(self.time as u64 * 10), |_, _| {});
+        self.view.draw_at(
+            c,
+            Duration::from_nanos((self.time as u64 * 10_000_000).min(2_999_999_999)),
+            |_, _| {},
+        );
         c.vg.restore();
         if !self.preview && !self.compact {
             self.targets.push((b, Tool::Move));
@@ -523,7 +526,25 @@ impl Studio {
         fill(c, Rect::new(0., bottom, w, 1.), 0., LINE);
         self.button(
             c,
-            Rect::new(17., bottom + 19., 60., 30.),
+            Rect::new(17., bottom + 12., 35., 30.),
+            "‹",
+            Tool::Step(false),
+        );
+        self.button(
+            c,
+            Rect::new(123., bottom + 12., 35., 30.),
+            "›",
+            Tool::Step(true),
+        );
+        self.button(
+            c,
+            Rect::new(163., bottom + 12., 34., 30.),
+            &format!("{}×", self.rate),
+            Tool::Rate,
+        );
+        self.button(
+            c,
+            Rect::new(57., bottom + 12., 61., 30.),
             if self.playing.is_some() {
                 "Pause"
             } else {
@@ -533,15 +554,15 @@ impl Studio {
         );
         label(
             c,
-            91.,
-            bottom + 34.,
+            18.,
+            bottom + 58.,
             13.,
             &format!("{:.2} / 3.00 s", self.time as f32 / 100.),
             ACCENT,
         );
         self.button(
             c,
-            Rect::new(17., bottom + 63., 176., 34.),
+            Rect::new(17., bottom + 76., 180., 28.),
             if layer.keys.contains_key(&self.time) {
                 "Remove keyframe"
             } else {
@@ -576,7 +597,13 @@ impl Studio {
             );
         }
         for k in layer.keys.keys() {
-            diamond(c, t.x + t.w * (*k as f32 / END as f32), bottom + 78.);
+            let x = t.x + t.w * (*k as f32 / END as f32);
+            let hit = Rect::new(x - 10., bottom + 64., 20., 28.);
+            if inside(hit, self.pointer) {
+                c.dot(x, bottom + 78., 10., Color::hex("54486c"));
+            }
+            diamond(c, x, bottom + 78.);
+            self.targets.push((hit, Tool::KeyAt(*k)));
         }
         let tick = t.x + t.w * self.time as f32 / END as f32;
         fill(c, Rect::new(tick - 1., bottom + 37., 2., 66.), 1., "ff916c");
@@ -591,10 +618,10 @@ impl Studio {
         );
         label(
             c,
-            w - 212.,
+            w - 272.,
             h - 16.,
             11.,
-            "Space   Play      P   Preview",
+            "K   Keyframe      Space   Play      P   Preview",
             MUTED,
         );
     }

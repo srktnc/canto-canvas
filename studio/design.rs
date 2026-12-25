@@ -220,6 +220,46 @@ impl Studio {
         self.rebuild()
     }
 
+    pub fn step_key(&mut self, forward: bool) {
+        self.playing = None;
+        let keys = &self.project.layers[self.selected].keys;
+        self.time = if forward {
+            keys.range(self.time + 1..).next().map_or(END, |(&t, _)| t)
+        } else {
+            keys.range(..self.time).next_back().map_or(0, |(&t, _)| t)
+        };
+    }
+    pub fn begin_key(&mut self, t: u16) {
+        self.time = t;
+        self.playing = None;
+        self.dragged = false;
+        self.drag = Some(Drag {
+            tool: Tool::KeyAt(t),
+            origin: self.pointer,
+            initial: Rect::default(),
+            value: 0.,
+        });
+    }
+    pub fn retime(&mut self, t: u16) {
+        if t == self.time {
+            return;
+        }
+        if self.project.layers[self.selected].keys.contains_key(&t) {
+            self.message = "That time already has a keyframe".into();
+            return;
+        }
+        if !self.dragged {
+            self.checkpoint();
+            self.dragged = true;
+        }
+        let keys = &mut self.project.layers[self.selected].keys;
+        if let Some(value) = keys.remove(&self.time) {
+            keys.insert(t, value);
+            self.time = t;
+            self.message = format!("Position key moved to {:.2} s", t as f32 / 100.);
+            self.rebuild()
+        }
+    }
     pub fn fit(&mut self) {
         self.pan = (0., 0.);
         self.magnification = 1.;
@@ -265,6 +305,25 @@ mod tests {
         assert_eq!(s.selection.len(), 3);
         s.restore(false);
         assert_eq!(s.project.layers.len(), 7);
+    }
+    #[test]
+    fn retiming_preserves_keys_and_records_one_undo() {
+        let mut s = Studio::new();
+        s.step_key(true);
+        assert_eq!(s.time, 150);
+        s.begin_key(150);
+        s.retime(160);
+        s.retime(175);
+        s.retime(300);
+        assert_eq!(s.time, 175);
+        assert_eq!(s.undo.len(), 1);
+        assert_eq!(s.project.layers[0].keys[&175], (376., 25.));
+        assert_eq!(s.project.layers[0].keys[&300], (376., 67.));
+        s.restore(true);
+        assert_eq!(s.time, 150);
+        assert!(s.project.layers[0].keys.contains_key(&150));
+        s.step_key(false);
+        assert_eq!(s.time, 0);
     }
     #[test]
     fn zoom_keeps_pointer_anchor() {

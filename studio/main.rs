@@ -46,6 +46,9 @@ enum Tool {
     Undo,
     Redo,
     Keyframe,
+    KeyAt(u16),
+    Step(bool),
+    Rate,
     Import,
     Reorder(bool),
     Size,
@@ -79,6 +82,7 @@ struct Studio {
     timeline: Rect,
     time: u16,
     playing: Option<Instant>,
+    rate: f32,
     preview: bool,
     compact: bool,
     editor: Editor,
@@ -114,6 +118,7 @@ impl Studio {
             timeline: Rect::default(),
             time: 0,
             playing: None,
+            rate: 1.,
             preview: false,
             compact: false,
             editor: Editor::new("", false),
@@ -132,7 +137,7 @@ impl Studio {
         self.playing = if self.playing.is_some() {
             None
         } else {
-            Some(Instant::now() - Duration::from_millis(self.time as u64 * 10))
+            Some(Instant::now() - Duration::from_secs_f32(self.time as f32 / (100. * self.rate)))
         };
     }
     fn load(&mut self, c: &mut Canvas, path: &Path) -> Result<(), String> {
@@ -254,6 +259,27 @@ impl Studio {
                 });
                 return;
             }
+            Tool::Rate => {
+                self.rate = if self.rate == 1. {
+                    2.
+                } else if self.rate == 2. {
+                    0.5
+                } else {
+                    1.
+                };
+                if self.playing.take().is_some() {
+                    self.start()
+                }
+                return;
+            }
+            Tool::KeyAt(t) => {
+                self.begin_key(t);
+                return;
+            }
+            Tool::Step(forward) => {
+                self.step_key(forward);
+                return;
+            }
             Tool::Play => {
                 self.start();
                 return;
@@ -347,8 +373,15 @@ impl Studio {
                 }
             }
             Tool::Keyframe => {
-                if l.keys.remove(&self.time).is_none() {
-                    l.keys.insert(self.time, (bounds.x, bounds.y));
+                let remove = l.keys.contains_key(&self.time);
+                for &id in &self.selection {
+                    let layer = &mut self.project.layers[id];
+                    if remove {
+                        layer.keys.remove(&self.time);
+                    } else {
+                        let r = layer.bounds(self.time);
+                        layer.keys.insert(self.time, (r.x, r.y));
+                    }
                 }
             }
             Tool::Field(_) | Tool::Seek | Tool::Move | Tool::Resize | Tool::Gap => {
@@ -387,6 +420,13 @@ impl Studio {
         let dy = self.pointer.1 - d.origin.1;
         let (x, y) = (dx / self.zoom, dy / self.zoom);
         let r = d.initial;
+        if let Tool::KeyAt(original) = d.tool {
+            let t = (original as f32 + dx / self.timeline.w * END as f32)
+                .round()
+                .clamp(0., END as f32) as u16;
+            self.retime(t);
+            return;
+        }
         if !self.dragged && !matches!(d.tool, Tool::Pan | Tool::Gap | Tool::Seek) {
             if dx.abs() < 0.5 && dy.abs() < 0.5 {
                 return;
@@ -459,7 +499,8 @@ impl App {
 impl Scene for App {
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32) {
         if let Some(start) = self.studio.playing {
-            self.studio.time = ((start.elapsed().as_millis() / 10) % END as u128) as u16;
+            self.studio.time = ((start.elapsed().as_secs_f64() * self.studio.rate as f64 * 100.)
+                % END as f64) as u16;
         }
         self.canvas
             .frame(gpu, target, scale, |c, r| self.studio.paint(c, r));
@@ -492,7 +533,9 @@ impl Scene for App {
                             || inside(s.viewport, s.pointer))
                 });
                 w.set_cursor(match hot.map(|x| x.1) {
-                    Some(Tool::Field(_)) => winit::window::CursorIcon::EwResize,
+                    Some(Tool::Field(_) | Tool::Gap | Tool::KeyAt(_)) => {
+                        winit::window::CursorIcon::EwResize
+                    }
                     Some(Tool::Move) => winit::window::CursorIcon::Grab,
                     Some(Tool::Resize) => winit::window::CursorIcon::SeResize,
                     Some(_) => winit::window::CursorIcon::Pointer,
@@ -558,6 +601,19 @@ impl Scene for App {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
                     Key::Character("0") => s.fit(),
+                    Key::Character("[") => s.step_key(false),
+                    Key::Character("]") => s.step_key(true),
+                    Key::Character("k" | "K") if !s.preview => {
+                        s.click(&mut self.canvas, Tool::Keyframe)
+                    }
+                    Key::Named(NamedKey::Home) => {
+                        s.playing = None;
+                        s.time = 0
+                    }
+                    Key::Named(NamedKey::End) => {
+                        s.playing = None;
+                        s.time = END
+                    }
                     Key::Character("+" | "=") => s.zoom_at(s.viewport.center(), 1.2),
                     Key::Character("-") => s.zoom_at(s.viewport.center(), 1. / 1.2),
                     Key::Named(NamedKey::ArrowLeft) if !s.preview => s.nudge(-step, 0.),
