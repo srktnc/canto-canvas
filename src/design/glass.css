@@ -1,0 +1,2 @@
+:root { color-scheme: dark; --cc-radius: 20px; --cc-shadow: 0 12px 24px #01091424; }
+.cc-card { backdrop-filter: blur(18px); }

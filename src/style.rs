@@ -510,10 +510,7 @@ impl Style {
             ("text-align", "left") => self.align = Align::Left,
             _ if self.text.set(key, v)?
                 || self.decoration.set(key, v)?
-                || self.set_vector(key, v)? =>
-            {
-                ()
-            }
+                || self.set_vector(key, v)? => {}
             _ => return Err(format!("unsupported CSS: {key}: {v}")),
         }
         Ok(())

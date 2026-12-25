@@ -1,0 +1,2 @@
+:root { color-scheme: light; --cc-radius: 3px; --cc-control-radius: 3px; --cc-duration: 90ms; }
+.cc-card { border-width: 0 0 1px; }

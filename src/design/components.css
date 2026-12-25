@@ -1,0 +1,47 @@
+:root {
+    --cc-space: 8px;
+    --cc-radius: 18px;
+    --cc-control-radius: 10px;
+    --cc-duration: 160ms;
+    --cc-motion: cubic-bezier(0.22, 1, 0.36, 1);
+    --cc-shadow: none;
+    background: var(--cc-ground);
+    color: var(--cc-ink);
+    font-family: Inter, sans-serif;
+    font-size: 14px;
+}
+.cc-row { flex-direction: row; align-items: center; gap: var(--cc-space); }
+.cc-fill { flex-grow: 1; }
+.cc-heading { font-size: 26px; font-weight: 690; }
+.cc-subtle { color: var(--cc-muted); font-size: 13px; }
+.cc-card {
+    background: var(--cc-panel);
+    border: 1px solid var(--cc-edge);
+    padding: calc(var(--cc-space) * 2);
+    border-radius: var(--cc-radius);
+    box-shadow: var(--cc-shadow);
+}
+.cc-button {
+    background: var(--cc-raised);
+    color: var(--cc-ink);
+    border-radius: var(--cc-control-radius);
+    font-size: 13px; font-weight: 590;
+    height: 36px; padding: 0 14px; text-align: center;
+    cursor: pointer;
+    transition: transform var(--cc-duration) var(--cc-motion), background var(--cc-duration) linear;
+    &:hover { background: color-mix(in srgb, var(--cc-raised), var(--cc-accent) 14%); }
+    &:active { transform: scale(0.97); }
+    &:focus { background: color-mix(in srgb, var(--cc-raised), var(--cc-accent) 22%); }
+    &:checked { background: color-mix(in srgb, var(--cc-raised), var(--cc-accent) 30%); }
+    &:disabled { opacity: 0.5; cursor: default; }
+}
+.cc-primary { background: var(--cc-accent); color: var(--cc-ground); }
+.cc-primary:hover { background: color-mix(in srgb, var(--cc-accent), var(--cc-ink) 15%); }
+.cc-primary:focus { background: var(--cc-accent); }
+.cc-input { background: var(--cc-raised); border: 1px solid var(--cc-edge); padding: 8px 12px; border-radius: var(--cc-control-radius); }
+.cc-invalid { border-color: var(--cc-negative); }
+.cc-error { color: var(--cc-negative); font-size: 13px; }
+.cc-success { color: var(--cc-positive); }
+.cc-slider { accent-color: var(--cc-accent); height: 24px; }
+.cc-enter { animation: cc-enter 240ms var(--cc-motion); }
+@keyframes cc-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
