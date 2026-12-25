@@ -2,7 +2,7 @@
   <uses-sdk android:minSdkVersion="28"/>
   <application android:label="Canto Orbit" android:hasCode="false">
     <activity android:name="android.app.NativeActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
-      <meta-data android:name="android.app.lib_name" android:value="android"/>
+      <meta-data android:name="android.app.lib_name" android:value="orbit_android"/>
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>

@@ -22,6 +22,9 @@ APPS = {
     "examples/player": "Canto Wave Deck",
     "examples/code": "Canto Code",
     "examples/workbench": "Canto Workbench",
+    "examples/app": "Canto Journal",
+    "examples/materials": "Canto Liquid Light",
+    "examples/portable": "Canto Orbit",
 }
 
 

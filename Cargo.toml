@@ -107,6 +107,6 @@ path = "examples/player/main.rs"
 required-features = ["audio"]
 
 [[example]]
-name = "android"
+name = "orbit_android"
 path = "examples/portable/android.rs"
 crate-type = ["cdylib"]

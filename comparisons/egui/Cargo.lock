@@ -269,6 +269,10 @@ dependencies = [
  "taffy",
  "unicode-bidi",
  "unicode-segmentation",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
  "wgpu 31.0.1",
  "winit",
 ]

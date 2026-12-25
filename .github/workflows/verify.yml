@@ -31,3 +31,14 @@ jobs:
       - name: Verify the source package locally
         if: runner.os == 'macOS'
         run: cargo package --all-features --locked
+  portable:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: rustup target add wasm32-unknown-unknown aarch64-linux-android aarch64-apple-ios-sim
+      - run: cargo check --locked --example orbit_android --target aarch64-linux-android
+      - run: cargo build --locked --example portable --target aarch64-apple-ios-sim
+      - run: cargo build --locked --example portable --target wasm32-unknown-unknown

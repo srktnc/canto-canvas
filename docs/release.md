@@ -32,7 +32,7 @@ Use the [benchmark instructions](../comparisons/README.md) to reproduce the meas
 
 ## Local applications and profiling
 
-On macOS, `python3 tools/macos-bundles.py` builds fourteen applications and places ad-hoc signed bundles under `target/`. The bundles are for the build machine and have no Developer ID signature or Apple notarization. Widget Gallery's workspace tab lists files in the source checkout.
+On macOS, `python3 tools/macos-bundles.py` builds seventeen applications and places ad-hoc signed bundles under `target/`. The bundles are for the build machine and have no Developer ID signature or Apple notarization. Widget Gallery's workspace tab lists files in the source checkout.
 
 Use `cargo run --release --features profiling --example profile` for synchronized frame timing and the wgpu resource counters available on this adapter. Run `/usr/bin/time -l target/release/examples/profile` on macOS to record peak resident memory for the process. The optional `--timestamps` mode requests two device timestamps around the box render pass. Invalid or missing timestamp pairs prevent GPU-only percentiles from being reported. Metal on the test machine did not return reliable pairs, and HAL byte counters were unavailable. Only synchronized end-to-end CPU plus GPU frame times were used in the comparison.
 
