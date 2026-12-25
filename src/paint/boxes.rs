@@ -69,6 +69,9 @@ struct Pipeline {
     pipeline: wgpu::RenderPipeline,
     buffer: wgpu::Buffer,
     uploaded: Vec<Instance>,
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    offset: [f32; 2],
 }
 impl Pipeline {
     fn buffer(device: &Device, count: usize) -> wgpu::Buffer {
@@ -119,7 +122,24 @@ impl Pipeline {
             multiview_mask: None,
             cache: None,
         });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Canto group translation"),
+            size: 8,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
         Self {
+            uniform,
+            group,
+            offset: [0.; 2],
             format,
             pipeline,
             buffer: Self::buffer(device, count),
@@ -164,8 +184,14 @@ impl Boxes {
         queue: &Queue,
         target: &Texture,
         scissor: [u32; 4],
+        offset: [f32; 2],
+        reuse: bool,
     ) -> usize {
-        let n = self.data.len();
+        let n = if reuse {
+            self.pipeline.as_ref().unwrap().uploaded.len()
+        } else {
+            self.data.len()
+        };
         if self
             .pipeline
             .as_ref()
@@ -178,7 +204,15 @@ impl Boxes {
             p.buffer = Pipeline::buffer(device, n);
             p.uploaded.clear();
         }
-        let dirty = changed_range(&p.uploaded, &self.data);
+        if p.offset != offset {
+            queue.write_buffer(&p.uniform, 0, offset.map(f32::to_ne_bytes).as_flattened());
+            p.offset = offset;
+        }
+        let dirty = if reuse {
+            0..0
+        } else {
+            changed_range(&p.uploaded, &self.data)
+        };
         let uploaded = dirty.len();
         if !dirty.is_empty() {
             queue.write_buffer(
@@ -205,11 +239,14 @@ impl Boxes {
             let [x, y, w, h] = scissor;
             pass.set_scissor_rect(x, y, w, h);
             pass.set_pipeline(&p.pipeline);
+            pass.set_bind_group(0, &p.group, &[]);
             pass.set_vertex_buffer(0, p.buffer.slice(..));
             pass.draw(0..4, 0..n as u32);
         }
         queue.submit([encoder.finish()]);
-        std::mem::swap(&mut p.uploaded, &mut self.data);
+        if !reuse {
+            std::mem::swap(&mut p.uploaded, &mut self.data);
+        }
         self.data.clear();
         uploaded
     }
@@ -296,6 +333,34 @@ mod gpu_tests {
         assert_eq!(pixel(&full, 18, 16), [0, 255, 0, 255]);
     }
 
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn retained_parent_moves_without_rebuilding_children() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let target = surface(&gpu);
+        let mut canvas = Canvas::new(&gpu);
+        let mut ui = Ui::parse(
+            &format!("<Window><Row>{}</Row></Window>", "<Box/>".repeat(16)),
+            "Row{height:16px;flex-direction:row;animation:slide 1s linear forwards}
+             Box{width:16px;height:16px;background:red}
+             @keyframes slide{from{transform:none} to{transform:translateY(30px)}}",
+        )
+        .unwrap();
+        ui.layout(256., 64.);
+        for i in 0..2 {
+            canvas.frame(&gpu, &target, 2., |c, _| {
+                ui.draw_at(c, Duration::from_secs(i), |_, _| {})
+            });
+        }
+        assert_eq!(canvas.batch_stats().reused, 16);
+        assert_eq!(canvas.batch_stats().uploaded_instances, 0);
+        assert_eq!(ui.scene_stats().sampled, 1);
+        assert_eq!(ui.scene_stats().transforms, 1);
+        assert_eq!(ui.inspect_at(4., 36.), Some(2));
+        let moved = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&moved, 8, 72), [255, 0, 0, 255]);
+        assert_eq!(pixel(&moved, 8, 12), [0, 0, 0, 255]);
+    }
     #[test]
     #[ignore = "requires a GPU"]
     fn mixed_order_transform_and_vector_fallback() {

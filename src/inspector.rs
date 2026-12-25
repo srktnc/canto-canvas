@@ -73,7 +73,7 @@ fn outlines(c: &mut Canvas, ui: &Ui, picked: Option<usize>) {
         } else {
             &mut layout
         };
-        let corner = |x, y| el.world.transform_point(x, y);
+        let corner = |x, y| ui.world(index).transform_point(x, y);
         let (x, y) = corner(r.x, r.y);
         path.move_to(x, y);
         for (x, y) in [(r.x + r.w, r.y), (r.x + r.w, r.y + r.h), (r.x, r.y + r.h)] {

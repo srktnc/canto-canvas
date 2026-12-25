@@ -1,5 +1,7 @@
 // Local coordinates are physical pixels. Inflate by one pixel so that
 // subpixel edges and the outside half of the AA fringe are rasterized.
+@group(0) @binding(0) var<uniform> translation: vec2f;
+
 struct Vertex {
     @builtin(position) pos: vec4f,
     @location(0) local: vec2f,
@@ -19,7 +21,7 @@ struct Vertex {
     let signs = vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.;
     let p = signs * (rect.zw + 1.);
     let xy = rect.xy + axes.xy * p.x + axes.zw * p.y;
-    return Vertex(vec4f(xy, 0., 1.), p, vec4f(rect.zw, params), fill, stroke);
+    return Vertex(vec4f(xy + translation, 0., 1.), p, vec4f(rect.zw, params), fill, stroke);
 }
 
 fn distance_to_box(p: vec2f, half_size: vec2f, radius: f32) -> f32 {

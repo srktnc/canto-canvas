@@ -52,6 +52,7 @@ struct Frame {
 #[derive(Default, Debug, Clone, Copy)]
 pub struct BatchStats {
     pub draws: usize,
+    pub reused: usize,
     pub instances: usize,
     pub uploaded_instances: usize,
 }
@@ -64,6 +65,7 @@ pub struct Canvas {
     boxes: boxes::Boxes,
     stats: BatchStats,
     batch_enabled: bool,
+    retained: Option<(u64, usize, u32, u32, u32, wgpu::TextureFormat)>,
     pub sans: FontId,
     pub serif: FontId,
     pub(crate) fonts: std::collections::HashMap<u64, FontId>,
@@ -90,6 +92,7 @@ impl Canvas {
             boxes: Default::default(),
             stats: Default::default(),
             batch_enabled: true,
+            retained: None,
             sans,
             serif,
             images: Default::default(),
@@ -230,8 +233,40 @@ impl Canvas {
             self.boxes.clear();
             return false;
         }
+        self.retained = None;
+        self.flush_group(self.boxes.len(), [0., 0.], false);
+        true
+    }
+    pub(crate) fn retained_group(
+        &mut self,
+        key: (u64, usize),
+        count: usize,
+        position: [f32; 2],
+        build: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let f = self.frame.as_ref().unwrap();
+        let w = f.target.width();
+        let h = f.target.height();
+        let id = (key.0, key.1, w, h, f.scale.to_bits(), f.target.format());
+        let offset = [
+            2. * position[0] * f.scale / w as f32,
+            -2. * position[1] * f.scale / h as f32,
+        ];
+        let reused = self.retained == Some(id);
+        if !reused && !build(self) {
+            self.boxes.clear();
+            return false;
+        }
+        self.retained = Some(id);
+        self.flush_group(count, offset, reused);
+        true
+    }
+    fn flush_group(&mut self, count: usize, offset: [f32; 2], reused: bool) {
         let target = &self.frame.as_ref().unwrap().target;
-        self.stats.instances += self.boxes.len();
+        if reused {
+            self.stats.reused += count;
+        }
+        self.stats.instances += count;
         self.stats.draws += 1;
         self.queue.submit(self.vg.flush_to_output(target));
         self.stats.uploaded_instances += self.boxes.draw(
@@ -239,8 +274,9 @@ impl Canvas {
             &self.queue,
             target,
             self.frame.as_ref().unwrap().scissor,
+            offset,
+            reused,
         );
-        true
     }
     pub fn rect(&mut self, r: Rect, radius: f32, paint: &Paint) {
         let mut path = Path::new();

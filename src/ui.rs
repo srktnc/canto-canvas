@@ -70,15 +70,23 @@ impl Element {
         }
         self.style.decoration.solid_box(self.bounds, self.visual.bg)
     }
-    fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
-        let [a, b, c, d, _, _] = self.world.0;
-        ((a * d - b * c).abs() >= 1e-6).then(|| self.world.inverse().transform_point(x, y))
+    fn local(&self, world: Transform2D, x: f32, y: f32) -> Option<(f32, f32)> {
+        let [a, b, c, d, _, _] = world.0;
+        ((a * d - b * c).abs() >= 1e-6).then(|| world.inverse().transform_point(x, y))
     }
 }
+struct ScrollTween {
+    index: usize,
+    from: (f32, f32),
+    to: (f32, f32),
+    start: Option<f64>,
+}
 pub struct Ui {
+    scrolling: Option<ScrollTween>,
     tree: TaffyTree<usize>,
     index: HashMap<String, usize>,
     active: Vec<usize>,
+    groups: Vec<bool>,
     revision: u64,
     stats: SceneStats,
     fonts: crate::typography::Fonts,
@@ -105,8 +113,10 @@ impl Ui {
     }
     fn empty(sheet: Sheet) -> Self {
         Self {
+            scrolling: None,
             index: HashMap::new(),
             active: vec![],
+            groups: vec![],
             revision: revision(),
             stats: SceneStats::default(),
             tree: TaffyTree::new(),
@@ -133,6 +143,18 @@ impl Ui {
                 .enumerate()
                 .filter_map(|(i, e)| e.style.is_dynamic().then_some(i)),
         );
+        self.groups.clear();
+        self.groups.extend(self.elements.iter().map(|e| {
+            e.children.len() >= 16
+                && e.style.layout.overflow.x == taffy::Overflow::Visible
+                && e.style.layout.overflow.y == taffy::Overflow::Visible
+                && e.children.iter().all(|&j| {
+                    let child = &self.elements[j];
+                    !child.style.is_dynamic()
+                        && child.batch_box().is_some()
+                        && child.style.layout.position != taffy::Position::Sticky
+                })
+        }));
         self.revision = revision();
     }
     pub fn scene_stats(&self) -> SceneStats {
@@ -420,23 +442,59 @@ impl Ui {
     pub fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
         let mut at = self.inspect_at(x, y);
         while let Some(i) = at {
-            let el = &mut self.elements[i];
+            let el = &self.elements[i];
             let overflow = el.style.layout.overflow;
-            let old = el.scroll;
+            let old = self
+                .scrolling
+                .as_ref()
+                .filter(|t| t.index == i)
+                .map_or(el.scroll, |t| t.to);
+            let mut next = old;
             if overflow.x == taffy::Overflow::Scroll {
-                el.scroll.0 = (old.0 + dx).clamp(0., el.limit.0)
+                next.0 = (next.0 + dx).clamp(0., el.limit.0);
             }
             if overflow.y == taffy::Overflow::Scroll {
-                el.scroll.1 = (old.1 + dy).clamp(0., el.limit.1)
+                next.1 = (next.1 + dy).clamp(0., el.limit.1);
             }
-            if old != el.scroll {
-                self.update_transforms();
-                self.pointer(x, y, Pointer::Move);
+            next = el.style.snap(
+                el.bounds,
+                old,
+                next,
+                el.limit,
+                el.children
+                    .iter()
+                    .map(|&j| (&self.elements[j].style, self.elements[j].bounds)),
+            );
+            if next != old {
+                if el.style.smooth {
+                    self.scrolling = Some(ScrollTween {
+                        index: i,
+                        from: el.scroll,
+                        to: next,
+                        start: None,
+                    });
+                    self.running = true;
+                } else {
+                    self.elements[i].scroll = next;
+                    self.update_transforms();
+                    self.pointer(x, y, Pointer::Move);
+                }
                 return true;
             }
             at = el.parent;
         }
         false
+    }
+    // Static leaves keep their parent's transform separate on the GPU.
+    // Resolve that same transform lazily for picking and inspection.
+    pub(crate) fn world(&self, index: usize) -> Transform2D {
+        let e = &self.elements[index];
+        if let Some(p) = e.parent
+            && self.groups[p]
+        {
+            return e.local_matrix * self.elements[p].world;
+        }
+        e.world
     }
     pub fn inspect_at(&self, x: f32, y: f32) -> Option<usize> {
         self.hit(0, x, y, |_| true)
@@ -447,7 +505,7 @@ impl Ui {
     pub fn motion_info(&self, index: usize) -> String {
         let el = &self.elements[index];
         let (x, y) = el.bounds.center();
-        let (u, v) = el.world.transform_point(x, y);
+        let (u, v) = self.world(index).transform_point(x, y);
         format!(
             "Opacity {:.2}   Δx {:.1}   Δy {:.1}",
             el.visual.opacity,
@@ -474,7 +532,7 @@ impl Ui {
         if el.style.layout.display == taffy::Display::None {
             return None;
         }
-        let (a, b) = el.local(x, y)?;
+        let (a, b) = el.local(self.world(i), x, y)?;
         let r = el.bounds;
         let clip = el.style.layout.overflow;
         if (clip.x != taffy::Overflow::Visible && (a < r.x || a >= r.x + r.w))
@@ -491,7 +549,7 @@ impl Ui {
     }
     fn text_index(&self, i: usize, x: f32, y: f32) -> usize {
         let el = &self.elements[i];
-        let (x, y) = el.local(x, y).unwrap_or_default();
+        let (x, y) = el.local(self.world(i), x, y).unwrap_or_default();
         el.style
             .text
             .index_at(&self.fonts, el.content, &el.text, &el.style, x, y)
@@ -532,9 +590,10 @@ impl Ui {
         if phase == Pointer::Up {
             self.pressed = None;
         }
+        let world = self.world(index);
         let el = &mut self.elements[index];
         if el.tag == "Slider" {
-            let (x, _) = el.local(x, y)?;
+            let (x, _) = el.local(world, x, y)?;
             el.value = ((x - el.bounds.x - 7.) / (el.bounds.w - 14.).max(1.)).clamp(0., 1.);
             return Some(Action::Slide(el.id.clone(), el.value));
         }
@@ -559,6 +618,20 @@ impl Ui {
             sampled: self.active.len(),
             transforms: 0,
         };
+        if let Some(t) = &mut self.scrolling {
+            let u = ((now - *t.start.get_or_insert(now)) / 0.22).clamp(0., 1.) as f32;
+            let progress = 1. - (1. - u).powi(3);
+            let el = &mut self.elements[t.index];
+            el.scroll = (
+                (t.from.0 + (t.to.0 - t.from.0) * progress).clamp(0., el.limit.0),
+                (t.from.1 + (t.to.1 - t.from.1) * progress).clamp(0., el.limit.1),
+            );
+            self.running = u < 1.;
+            if !self.running {
+                self.scrolling = None
+            }
+            self.update_transforms();
+        }
         for &i in &self.active {
             let el = &mut self.elements[i];
             let old = el.visual;
@@ -600,7 +673,12 @@ impl Ui {
         for j in 0..self.active.len() {
             let i = self.active[j];
             if self.elements[i].dirty {
-                self.refresh_range(i..self.elements[i].subtree_end);
+                let end = if self.groups[i] {
+                    i + 1
+                } else {
+                    self.elements[i].subtree_end
+                };
+                self.refresh_range(i..end);
             }
         }
     }
@@ -697,6 +775,19 @@ impl Ui {
             && clip.x == taffy::Overflow::Visible
             && clip.y == taffy::Overflow::Visible;
         let mut children = el.children.as_slice();
+        if batch
+            && self.groups[index]
+            && let [1., 0., 0., 1., x, y] = el.world.0
+            && c.retained_group((self.revision, index), children.len(), [x, y], |canvas| {
+                children.iter().all(|&i| {
+                    let item = &self.elements[i];
+                    item.batch_box()
+                        .is_some_and(|shape| canvas.push_box(shape, item.local_matrix))
+                })
+            })
+        {
+            children = &[];
+        }
         while let Some((&first, rest)) = children.split_first() {
             if batch && children.len() >= 16 {
                 let count = children
@@ -705,7 +796,7 @@ impl Ui {
                         let child = &self.elements[i];
                         child
                             .batch_box()
-                            .is_some_and(|shape| c.push_box(shape, child.world))
+                            .is_some_and(|shape| c.push_box(shape, self.world(i)))
                     })
                     .count();
                 if count != 0 {
@@ -947,6 +1038,18 @@ mod tests {
             ui.pointer(25., 70., Pointer::Up),
             Some(Action::Click("b".into()))
         );
+    }
+    #[test]
+    fn scrolling_snaps_over_time() {
+        let mut ui=Ui::parse("<View><Box/><Box/><Box/></View>","View{overflow:auto;scroll-behavior:smooth;scroll-snap-type:y mandatory}Box{height:100px;scroll-snap-align:start}").unwrap();
+        ui.layout(200., 100.);
+        assert!(ui.scroll(20., 20., 0., 5.));
+        ui.update(0.);
+        ui.update(0.11);
+        assert!((0.0..100.0).contains(&ui.elements[0].scroll.1));
+        ui.update(0.25);
+        assert_eq!(ui.elements[0].scroll.1, 100.);
+        assert!(!ui.animating());
     }
     #[test]
     fn reject_invalid_documents() {
