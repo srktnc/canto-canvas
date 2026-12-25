@@ -25,6 +25,7 @@ pub struct Canvas {
     pub vg: femtovg::Canvas<WGPURenderer>,
     pub sans: FontId,
     pub serif: FontId,
+    images: std::collections::HashMap<String, femtovg::ImageId>,
 }
 impl Canvas {
     pub fn new(gpu: &Gpu) -> Self {
@@ -36,7 +37,18 @@ impl Canvas {
         let serif = vg
             .add_font_mem(include_bytes!("../fonts/dmserifdisplay.ttf"))
             .unwrap();
-        Self { vg, sans, serif }
+        Self {
+            vg,
+            sans,
+            serif,
+            images: Default::default(),
+        }
+    }
+    pub fn image(&self, name: &str) -> Option<femtovg::ImageId> {
+        self.images.get(name).copied()
+    }
+    pub fn register_image(&mut self, name: &str, id: femtovg::ImageId) {
+        self.images.insert(name.to_owned(), id);
     }
     pub fn frame(
         &mut self,

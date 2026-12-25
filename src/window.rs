@@ -109,7 +109,9 @@ impl<S: Scene, F: Fn(&Gpu) -> S> ApplicationHandler for App<S, F> {
         let mut config = surface
             .get_default_config(&adapter, 1, 1)
             .expect("surface format");
-        let formats = surface.get_capabilities(&adapter).formats;
+        let caps = surface.get_capabilities(&adapter);
+        config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
+        let formats = caps.formats;
         if let Some(format) = formats.into_iter().find(|f| {
             matches!(
                 f,
