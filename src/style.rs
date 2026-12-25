@@ -1,151 +1,261 @@
-use crate::keyframes::{Animation, Keyframes, block, declarations};
-use crate::motion::{Patch, Transform, Transitions, Visual, scalar};
-use crate::paint::{Align, Color};
+use crate::{
+    css::{self, Decl, Part, Selector, State, serialize, trim},
+    keyframes::{Animations, Keyframes},
+    motion::{Patch, Transform, Transitions, Visual, scalar},
+    paint::{Align, Color},
+    values::{Context, Vars},
+    visual::Decoration,
+};
 use std::collections::HashMap;
-use taffy::prelude::*;
 
 pub(crate) struct Style {
     pub layout: taffy::Style,
     pub base: Visual,
-    pub animation: Option<Animation>,
+    pub animation: Animations,
     pub hover: Patch,
     pub checked: Patch,
     pub active: Patch,
+    pub focus: Patch,
     pub transitions: Transitions,
-    pub border: Option<Color>,
-    pub radius: f32,
+    pub decoration: Decoration,
+    pub text: crate::typography::TextStyle,
+    pub path: crate::motion::MotionPath,
+    pub layout_transition: crate::motion::Timing,
+    pub z: i32,
     pub size: f32,
     pub weight: f32,
-    pub serif: bool,
     pub color: Color,
+    pub serif: bool,
     pub align: Align,
+    vars: Vars,
+    pub computed: HashMap<String, String>,
 }
 impl Default for Style {
     fn default() -> Self {
         Self {
-            layout: taffy::Style {
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..Default::default()
-            },
+            layout: crate::layout::defaults(),
             base: Visual::default(),
-            animation: None,
+            animation: Animations::default(),
             hover: Patch::default(),
             checked: Patch::default(),
             active: Patch::default(),
+            focus: Patch::default(),
             transitions: Transitions::default(),
-            border: None,
-            radius: 0.,
+            decoration: Decoration::default(),
+            text: Default::default(),
+            path: Default::default(),
+            layout_transition: Default::default(),
+            z: 0,
             size: 14.,
             weight: 450.,
-            serif: false,
             color: Color::white(),
+            serif: false,
             align: Align::Left,
+            vars: Vars::new(),
+            computed: HashMap::new(),
         }
     }
 }
-
-type Rule<'a> = (&'a str, Vec<(&'a str, &'a str)>);
-pub(crate) struct Sheet<'a> {
-    rules: Vec<Rule<'a>>,
-    frames: HashMap<&'a str, Keyframes>,
+#[derive(Clone)]
+enum Query {
+    Min(bool, f32),
+    Max(bool, f32),
+    Dark(bool),
 }
-impl<'a> Sheet<'a> {
-    pub fn parse(mut css: &'a str) -> Result<Self, String> {
-        let mut rules = vec![];
-        let mut frames = HashMap::new();
-        while !css.trim().is_empty() {
-            css = css.trim_start();
-            if let Some(comment) = css.strip_prefix("/*") {
-                css = comment.split_once("*/").ok_or("unclosed comment")?.1;
-                continue;
-            }
-            let (selector, body, rest) = block(css)?;
-            css = rest;
-            if let Some(name) = selector.strip_prefix("@keyframes ") {
-                let name = name.trim();
-                if name.split_whitespace().count() != 1 {
-                    return Err("expected animation name".into());
-                }
-                frames.insert(name, Keyframes::parse(body)?);
-                continue;
-            }
-            let base = selector.split_once(':').map_or(selector, |(s, _)| s);
-            if selector.contains(':')
-                && !selector.ends_with(":active")
-                && !selector.ends_with(":hover")
-                && !selector.ends_with(":checked")
-            {
-                return Err(format!("unsupported selector {selector}"));
-            }
-            if base.is_empty() || base.contains([' ', ',', ':', '{']) {
-                return Err(format!("invalid selector {selector}"));
-            }
-            let props = declarations(body)?;
-            rules.push((selector, props));
+impl Query {
+    fn parse(head: &[Part]) -> Result<Self, String> {
+        let [q] = trim(head) else {
+            return Err("expected a parenthesized query".into());
+        };
+        if q.raw != "(" {
+            return Err("expected query".into());
         }
-        rules.sort_by_key(|(s, _)| {
-            if s.starts_with('#') {
-                2
-            } else if s.starts_with('.') {
-                1
-            } else {
-                0
-            }
-        });
-        let sheet = Self { rules, frames };
-        for (selector, props) in &sheet.rules {
-            let state = selector.split_once(':').map_or("", |(_, state)| state);
-            sheet.apply(&mut Style::default(), state, props)?;
+        let v = serialize(&q.children);
+        let (key, value) = v.split_once(':').ok_or("missing query value")?;
+        let value = value.trim();
+        if key.trim() == "prefers-color-scheme" {
+            return match value {
+                "light" => Ok(Self::Dark(false)),
+                "dark" => Ok(Self::Dark(true)),
+                _ => Err("invalid color scheme".into()),
+            };
         }
-        Ok(sheet)
+        let size = number(value)?;
+        match key.trim() {
+            "min-width" => Ok(Self::Min(false, size)),
+            "min-height" => Ok(Self::Min(true, size)),
+            "max-width" => Ok(Self::Max(false, size)),
+            "max-height" => Ok(Self::Max(true, size)),
+            _ => Err(format!("unsupported query {key}")),
+        }
     }
-
-    fn apply(&self, style: &mut Style, state: &str, props: &[(&str, &str)]) -> Result<(), String> {
-        for &(k, v) in props {
-            match state {
-                "hover" => style.hover.set(k, v)?,
-                "active" => style.active.set(k, v)?,
-                "checked" => style.checked.set(k, v)?,
-                _ if k == "animation" => {
-                    style.animation = if v == "none" {
-                        None
-                    } else {
-                        let name = v
-                            .split_whitespace()
-                            .next()
-                            .ok_or("missing animation name")?;
-                        let frames = self
-                            .frames
-                            .get(name)
-                            .ok_or_else(|| format!("unknown keyframes {name}"))?;
-                        Some(Animation::parse(v, frames.clone())?)
+    fn matches(&self, size: (f32, f32), dark: bool) -> bool {
+        match *self {
+            Self::Dark(d) => d == dark,
+            Self::Min(y, n) => (if y { size.1 } else { size.0 }) >= n,
+            Self::Max(y, n) => (if y { size.1 } else { size.0 }) <= n,
+        }
+    }
+}
+struct Rule {
+    selector: Selector,
+    props: Vec<Decl>,
+    guards: Vec<(bool, Query)>,
+}
+#[derive(Default)]
+pub(crate) struct Sheet {
+    rules: Vec<Rule>,
+    frames: HashMap<String, Keyframes>,
+    pub parent_dependent: bool,
+}
+impl Sheet {
+    pub fn parse(css: &str) -> Result<Self, String> {
+        let mut s = Self {
+            parent_dependent: css.contains("@container")
+                || css.contains('%') && css.contains("calc("),
+            ..Default::default()
+        };
+        s.collect(&css::tokens(css)?, &[])?;
+        s.rules.sort_by_key(|rule| rule.selector.specificity);
+        Ok(s)
+    }
+    fn collect(&mut self, mut parts: &[Part], guards: &[(bool, Query)]) -> Result<(), String> {
+        while !trim(parts).is_empty() {
+            let i = parts
+                .iter()
+                .position(|p| p.raw == "{")
+                .ok_or("expected CSS rule block")?;
+            let head = trim(&parts[..i]);
+            let body = &parts[i].children;
+            parts = &parts[i + 1..];
+            let name = &head.first().ok_or("missing selector")?.raw;
+            match name.as_str() {
+                "@keyframes" => {
+                    let [key] = trim(&head[1..]) else {
+                        return Err("expected animation name".into());
                     };
+                    self.frames
+                        .insert(key.raw.clone(), Keyframes::from_parts(body)?);
                 }
-                _ => style.set(k, v)?,
+                "@media" | "@container" => {
+                    let mut nested = guards.to_vec();
+                    for q in head[1..].split(|p| p.raw == "and") {
+                        nested.push((name == "@container", Query::parse(q)?))
+                    }
+                    self.collect(body, &nested)?;
+                }
+                _ if name.starts_with('@') => return Err(format!("unknown at-rule {name}")),
+                _ => {
+                    let props = css::declarations(body)?;
+                    for selector in head.split(|p| p.raw == ",") {
+                        self.rules.push(Rule {
+                            selector: Selector::parse(selector)?,
+                            props: props.clone(),
+                            guards: guards.to_vec(),
+                        });
+                    }
+                }
             }
         }
         Ok(())
     }
-    pub fn resolve(&self, tag: &str, id: &str, classes: &str) -> Result<Style, String> {
-        let mut style = Style::default();
-        for (selector, props) in &self.rules {
-            let (selector, state) = selector.split_once(':').unwrap_or((selector, ""));
-            if selector == tag
-                || selector.strip_prefix('#') == Some(id)
-                || classes
-                    .split_whitespace()
-                    .any(|class| selector.strip_prefix('.') == Some(class))
-            {
-                self.apply(&mut style, state, props)?;
+    pub fn matching(&self, node: roxmltree::Node<'_, '_>) -> Vec<usize> {
+        self.rules
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| r.selector.matches(node).then_some(i))
+            .collect()
+    }
+    pub fn resolve(
+        &self,
+        rules: &[usize],
+        parent: Option<&Style>,
+        mut ctx: Context,
+    ) -> Result<Style, String> {
+        let mut s = Style::default();
+        if let Some(p) = parent {
+            s.vars.clone_from(&p.vars);
+            s.size = p.size;
+            s.weight = p.weight;
+            s.color = p.color;
+            s.align = p.align;
+            s.serif = p.serif;
+            s.text = p.text.inherit();
+        }
+        let mut props = vec![];
+        for &index in rules {
+            let rule = &self.rules[index];
+            if !rule.guards.iter().all(|(container, q)| {
+                q.matches(if *container { ctx.parent } else { ctx.viewport }, ctx.dark)
+            }) {
+                continue;
+            }
+            for decl in &rule.props {
+                props.push((rule.selector.state, decl));
             }
         }
-        Ok(style)
+        props.sort_by_key(|(_, d)| d.important);
+        for (state, d) in &props {
+            if d.name.starts_with("--") {
+                if *state != State::Base {
+                    return Err("state variables unsupported".into());
+                }
+                s.vars.insert(d.name.clone(), d.value.clone());
+            }
+        }
+        // Relative lengths use the computed font size, independent of source order.
+        ctx.font = s.size;
+        if let Some((_, d)) = props.iter().rev().find(|(_, d)| d.name == "font-size") {
+            let v = ctx.value(&d.value, &s.vars, "font-size")?;
+            s.size = if let Some(n) = v.strip_suffix('%') {
+                ctx.font * number(n)? / 100.
+            } else {
+                number(&v)?
+            };
+            ctx.font = s.size;
+            s.computed.insert(d.name.clone(), format!("{}px", s.size));
+        }
+        if parent.is_none() {
+            ctx.root = s.size
+        }
+        for (state, d) in props {
+            let k = d.name.as_str();
+            if k.starts_with("--") || k == "font-size" {
+                continue;
+            }
+            let value = ctx.value(&d.value, &s.vars, k)?;
+            let v = value.trim();
+            match state {
+                State::Hover => s.hover.set(k, v)?,
+                State::Active => s.active.set(k, v)?,
+                State::Checked => s.checked.set(k, v)?,
+                State::Focus => s.focus.set(k, v)?,
+                State::Base => {
+                    if k == "animation" {
+                        s.animation = Animations::parse(v, &self.frames)?
+                    } else if k.starts_with("animation-") {
+                        s.animation.set(k, v)?
+                    } else {
+                        s.set(k, v)?
+                    }
+                    s.computed.insert(k.into(), v.into());
+                }
+            }
+        }
+        let [top, right, bottom, left] = s.decoration.border_widths().map(taffy::prelude::length);
+        s.layout.border = taffy::Rect {
+            top,
+            right,
+            bottom,
+            left,
+        };
+        Ok(s)
     }
 }
 
 fn number(s: &str) -> Result<f32, String> {
-    s.trim_end_matches("px")
+    s.strip_suffix("px")
+        .unwrap_or(s)
         .parse::<f32>()
         .ok()
         .filter(|x| x.is_finite() && *x >= 0.)
@@ -162,8 +272,9 @@ impl Patch {
     pub fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
         match key {
             "opacity" => self.opacity = Some(scalar(v)?.clamp(0., 1.)),
+            "offset-distance" => self.distance = Some(crate::motion::distance(v)?),
             "transform" => self.transform = Some(Transform::parse(v)?),
-            "background" => self.bg = Some(color(v)?),
+            "background" | "background-color" => self.bg = Some(color(v)?),
             _ => return Err(format!("unsupported animated property {key}")),
         }
         Ok(())
@@ -171,56 +282,39 @@ impl Patch {
 }
 impl Style {
     fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
-        let l = &mut self.layout;
+        if crate::layout::set(&mut self.layout, key, v)? {
+            return Ok(());
+        }
         match (key, v) {
-            ("flex-direction", "row") => l.flex_direction = FlexDirection::Row,
-            ("flex-direction", "column") => l.flex_direction = FlexDirection::Column,
-            ("align-items", "center") => l.align_items = AlignItems::CENTER,
-            ("justify-content", "center") => l.justify_content = JustifyContent::CENTER,
-            ("justify-content", "space-between") => {
-                l.justify_content = JustifyContent::SPACE_BETWEEN
+            ("background", _) if color(v).is_ok() => {
+                self.decoration.set("background-image", "none")?;
+                self.base.bg = color(v)?;
             }
-            ("flex-grow", _) => l.flex_grow = number(v)?,
-            ("width", _) => l.size.width = length(number(v)?),
-            ("height", _) => l.size.height = length(number(v)?),
-            ("gap", _) => {
-                let n = length(number(v)?);
-                l.gap = Size {
-                    width: n,
-                    height: n,
-                };
-            }
-            ("padding", _) => {
-                let values = v
-                    .split_whitespace()
-                    .map(number)
-                    .collect::<Result<Vec<_>, _>>()?;
-                let (y, x) = match values.as_slice() {
-                    [a] => (*a, *a),
-                    [a, b] => (*a, *b),
-                    _ => return Err("padding takes one or two lengths".into()),
-                };
-                l.padding = Rect {
-                    top: length(y),
-                    bottom: length(y),
-                    left: length(x),
-                    right: length(x),
-                };
-            }
-            ("background" | "transform" | "opacity", _) => {
+            ("offset-distance" | "background-color" | "transform" | "opacity", _) => {
                 let mut patch = Patch::default();
                 patch.set(key, v)?;
                 patch.apply(&mut self.base);
             }
             ("transition", _) => self.transitions = Transitions::parse(v)?,
-            ("border-color", _) => self.border = Some(color(v)?),
-            ("border-radius", _) => self.radius = number(v)?,
-            ("font-size", _) => self.size = number(v)?,
+            ("z-index", "auto") => self.z = 0,
+            ("z-index", _) => self.z = v.parse().map_err(|_| "invalid z-index")?,
+            ("offset-path", _) => self.path = crate::motion::MotionPath::parse(v)?,
+            ("transform-origin", _) => self.base.origin = crate::motion::Origin::parse(v)?,
+            ("layout-transition", _) => {
+                self.layout_transition = crate::motion::Timing::transition(v)?
+            }
+            ("font-weight", "bold") => self.weight = 700.,
+            ("font-weight", "normal") => self.weight = 400.,
             ("font-weight", _) => self.weight = number(v)?,
-            ("font-family", "serif") => self.serif = true,
+            ("font-family", "serif") => {
+                self.serif = true;
+                self.text.set(key, v)?;
+            }
             ("color", _) => self.color = color(v)?,
             ("text-align", "center") => self.align = Align::Center,
             ("text-align", "right") => self.align = Align::Right,
+            ("text-align", "left") => self.align = Align::Left,
+            _ if self.text.set(key, v)? || self.decoration.set(key, v)? => (),
             _ => return Err(format!("unsupported CSS: {key}: {v}")),
         }
         Ok(())

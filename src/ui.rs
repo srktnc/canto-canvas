@@ -30,6 +30,10 @@ pub struct Element {
     world: Transform2D,
     node: NodeId,
     style: Style,
+    rules: Vec<usize>,
+    src: String,
+    layout_motion: crate::motion::LayoutMotion,
+    disabled: bool,
     visual: Visual,
     motion: Option<Motion>,
 }
@@ -41,6 +45,9 @@ impl Element {
 }
 pub struct Ui {
     tree: TaffyTree<()>,
+    sheet: Sheet,
+    dark: bool,
+    focus: Option<usize>,
     elements: Vec<Element>,
     size: Option<(f32, f32)>,
     hover: Option<usize>,
@@ -54,6 +61,9 @@ impl Ui {
         let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
         let mut ui = Self {
             tree: TaffyTree::new(),
+            sheet: Sheet::parse(css)?,
+            dark: true,
+            focus: None,
             elements: vec![],
             size: None,
             hover: None,
@@ -62,14 +72,13 @@ impl Ui {
             epoch: None,
             animation_start: Some(0.),
         };
-        ui.build(doc.root_element(), None, &Sheet::parse(css)?)?;
+        ui.build(doc.root_element(), None)?;
         Ok(ui)
     }
     fn build(
         &mut self,
         el: roxmltree::Node<'_, '_>,
         parent: Option<usize>,
-        sheet: &Sheet,
     ) -> Result<NodeId, String> {
         let tag = el.tag_name().name();
         let id = el.attribute("id").unwrap_or("");
@@ -79,7 +88,15 @@ impl Ui {
         if !id.is_empty() && self.elements.iter().any(|e| e.id == id) {
             return Err(format!("duplicate id {id}"));
         }
-        let style = sheet.resolve(tag, id, el.attribute("class").unwrap_or(""))?;
+        let rules = self.sheet.matching(el);
+        let style = self.sheet.resolve(
+            &rules,
+            parent.map(|i| &self.elements[i].style),
+            crate::values::Context {
+                root: self.elements.first().map_or(14., |r| r.style.size),
+                ..Default::default()
+            },
+        )?;
         let node = self.tree.new_leaf(style.layout.clone()).unwrap();
         let index = self.elements.len();
         self.elements.push(Element {
@@ -96,9 +113,13 @@ impl Ui {
             visual: style.base,
             motion: None,
             style,
+            rules,
+            src: el.attribute("src").unwrap_or_default().to_owned(),
+            layout_motion: Default::default(),
+            disabled: el.has_attribute("disabled"),
         });
         for child in el.children().filter(|c| c.is_element()) {
-            let child = self.build(child, Some(index), sheet)?;
+            let child = self.build(child, Some(index))?;
             self.tree.add_child(node, child).unwrap();
         }
         self.elements[index].end = self.elements.len();
@@ -145,7 +166,7 @@ impl Ui {
     fn update_transforms(&mut self) {
         for i in 0..self.elements.len() {
             let el = &self.elements[i];
-            let mut m = el.visual.transform.matrix(el.bounds);
+            let mut m = el.visual.matrix(el.bounds);
             if let Some(parent) = el.parent {
                 m *= self.elements[parent].world;
             }
@@ -164,7 +185,7 @@ impl Ui {
     }
     pub fn pointer(&mut self, x: f32, y: f32, phase: Pointer) -> Option<Action> {
         self.hover = self.elements.iter().rposition(|el| {
-            if !matches!(el.tag.as_str(), "Button" | "Slider") {
+            if el.disabled || !matches!(el.tag.as_str(), "Button" | "Slider") {
                 return false;
             }
             let Some((x, y)) = el.local(x, y) else {
@@ -175,6 +196,7 @@ impl Ui {
         });
         if phase == Pointer::Down {
             self.pressed = self.hover;
+            self.focus = self.hover;
         }
         let index = self.pressed?;
         if phase == Pointer::Up {
@@ -209,6 +231,9 @@ impl Ui {
             if self.hover == Some(i) {
                 s.hover.apply(&mut target)
             }
+            if self.focus == Some(i) {
+                s.focus.apply(&mut target)
+            }
             if el.checked {
                 s.checked.apply(&mut target)
             }
@@ -217,9 +242,16 @@ impl Ui {
             }
             let motion = el.motion.get_or_insert_with(|| Motion::new(target));
             el.visual = motion.update(target, &s.transitions, now, &mut self.running);
-            if let Some(animation) = &s.animation {
-                animation.apply(elapsed, &mut el.visual, &mut self.running);
-            }
+            s.animation
+                .apply(elapsed, &mut el.visual, &mut self.running);
+            s.path.apply(&mut el.visual);
+            el.layout_motion.apply(
+                el.bounds,
+                s.layout_transition,
+                now,
+                &mut el.visual,
+                &mut self.running,
+            );
         }
         self.update_transforms();
     }
@@ -251,22 +283,25 @@ impl Ui {
             return;
         }
         c.vg.save();
-        c.vg.set_transform(&el.visual.transform.matrix(r));
+        c.vg.set_transform(&el.visual.matrix(r));
+        s.decoration.begin(c, r);
         if el.visual.opacity < 1. {
             let _ =
                 c.vg.begin_layer(&LayerEffects::new().with_opacity(el.visual.opacity));
         }
         let hover = Some(index) == self.hover;
-        if el.visual.bg.a > 0. {
-            c.rect(r, s.radius, &Paint::color(el.visual.bg));
-        }
-        if let Some(border) = s.border {
-            let mut path = crate::paint::Path::new();
-            let b = r.inset(0.5);
-            path.rounded_rect(b.x, b.y, b.w, b.h, s.radius);
-            c.vg.stroke_path(&path, &Paint::color(border));
+        s.decoration.paint(c, r, el.visual.bg);
+        if el.tag == "Image" {
+            s.decoration.image(c, r, &el.src);
         }
         if !el.text.is_empty() {
+            s.decoration.text_shadows(
+                c,
+                r,
+                &el.text,
+                &c.font(s.color, s.size, s.weight, s.serif),
+                s.align,
+            );
             c.text(
                 r,
                 &el.text,
@@ -301,6 +336,7 @@ impl Ui {
         if el.visual.opacity < 1. {
             c.vg.end_layer();
         }
+        s.decoration.end(c);
         c.vg.restore();
     }
 }
@@ -435,7 +471,7 @@ mod tests {
             "@keyframes bad{101%{opacity:1}}",
             "@keyframes bad{0%{height:1px}}",
             "Box{transition:opacity -1s}",
-            "Box{transform:translateY(1em)}",
+            "Box{transform:translateY(1invalid)}",
         ] {
             assert!(Ui::parse("<Box/>", css).is_err(), "{css}");
         }
@@ -448,6 +484,32 @@ mod tests {
         ui.update(0.6);
         assert!(!ui.animating());
         assert_eq!(ui.elements[0].visual.opacity, 1.);
+    }
+    #[test]
+    fn cascade_variables_math_and_structural_selectors() {
+        let mut ui = Ui::parse(
+            "<Box><Text/><Text id='second' class='card' role='note'/></Box>",
+            "
+        :root { --base: 5px; font-size: 20px; color: hsl(120 100% 50%); }
+        #second { width: 10px; }
+        Box > Text.card[role='note']:nth-child(2) { width: calc(2em + var(--base) * 2) !important; }
+        .other,Text + Text { height: clamp(5px, var(--missing, 1rem), 50px); }
+        ",
+        )
+        .unwrap();
+        ui.layout(300., 200.);
+        let el = &ui.elements[2];
+        assert_eq!((el.bounds.w, el.bounds.h), (50., 20.));
+        assert_eq!(el.style.color, Color::rgb(0, 255, 0));
+        for c in [
+            "oklch(70% 0.18 280)",
+            "rgba(255, 0, 0, 0.4)",
+            "hsla(25, 50%, 50%, 0.5)",
+            "#fda",
+        ] {
+            assert!(crate::style::color(c).is_ok(), "{c}");
+        }
+        assert!(Ui::parse("<Box/>", "Box{--a:var(--b);--b:var(--a);width:var(--a)}").is_err());
     }
     #[test]
     fn reject_invalid_documents() {
