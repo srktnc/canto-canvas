@@ -115,6 +115,121 @@ struct Wrap {
     lines: Rc<[Range<usize>]>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum DecorationStyle {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+    Double,
+    Wavy,
+}
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Case {
+    #[default]
+    Original,
+    Upper,
+    Lower,
+    Capitalize,
+}
+/// Keep source boundaries when uppercasing expands a grapheme (e.g. ß)
+/// or a tab spans several display spaces.
+struct DisplayText<'a> {
+    value: Cow<'a, str>,
+    offsets: Vec<(usize, usize)>,
+}
+impl DisplayText<'_> {
+    fn source(&self, pos: usize) -> usize {
+        if self.offsets.is_empty() {
+            return pos;
+        }
+        let i = self
+            .offsets
+            .partition_point(|&(visible, _)| visible <= pos)
+            .saturating_sub(1);
+        let (left, start) = self.offsets[i];
+        if let Some(&(right, end)) = self.offsets.get(i + 1)
+            && pos - left >= right - pos
+        {
+            return end;
+        }
+        start
+    }
+    fn visible(&self, pos: usize) -> usize {
+        if self.offsets.is_empty() {
+            return pos;
+        }
+        self.offsets[self
+            .offsets
+            .partition_point(|&(_, src)| src <= pos)
+            .saturating_sub(1)]
+        .0
+    }
+}
+
+#[derive(Clone, Default)]
+struct DecorationOptions {
+    color: Option<Color>,
+    thickness: Option<f32>,
+    offset: f32,
+    under: bool,
+    pattern: DecorationStyle,
+}
+impl DecorationOptions {
+    fn custom(&self) -> bool {
+        self.color.is_some()
+            || self.thickness.is_some()
+            || self.offset != 0.
+            || self.under
+            || self.pattern != DecorationStyle::Solid
+    }
+    fn stroke(&self, c: &mut Canvas, rect: Rect, y: f32, s: &Style) {
+        let mut ink = Paint::color(self.color.unwrap_or(s.color));
+        let stroke = self.thickness.unwrap_or_else(|| (s.size / 16.).max(1.));
+        if stroke <= 0. || rect.w <= 0. {
+            return;
+        }
+        ink.set_line_width(stroke);
+        let end = rect.x + rect.w;
+        let mut path = crate::paint::Path::new();
+        path.move_to(rect.x, y);
+        match self.pattern {
+            DecorationStyle::Dotted => {
+                ink.set_line_cap(femtovg::LineCap::Round);
+                ink.set_line_dash(&[0.01, 2.5 * stroke.max(0.5)]);
+            }
+            DecorationStyle::Dashed => {
+                ink.set_line_dash(&[stroke.max(0.5) * 3., stroke.max(0.5) * 2.])
+            }
+            DecorationStyle::Double => {
+                path.line_to(end, y);
+                path.move_to(rect.x, y + stroke * 2.);
+                path.line_to(end, y + stroke * 2.);
+                c.vg.stroke_path(&path, &ink);
+                return;
+            }
+            DecorationStyle::Wavy => {
+                let count = (rect.w / (stroke * 3.).max(3.)).ceil().min(4096.) as usize;
+                let step = rect.w / count as f32;
+                for i in 0..count {
+                    let x = rect.x + i as f32 * step;
+                    let h = if i % 2 == 0 {
+                        1.6 * stroke
+                    } else {
+                        -1.6 * stroke
+                    };
+                    path.bezier_to(x + step * 0.25, y + h, x + step * 0.75, y + h, x + step, y);
+                }
+                c.vg.stroke_path(&path, &ink);
+                return;
+            }
+            DecorationStyle::Solid => (),
+        }
+        path.line_to(end, y);
+        c.vg.stroke_path(&path, &ink);
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct TextStyle {
     families: Vec<String>,
@@ -123,6 +238,16 @@ pub(crate) struct TextStyle {
     spacing: f32,
     height: Lead,
     decorate: TextDecoration,
+    decoration: DecorationOptions,
+    case: Case,
+    tabs: Option<usize>,
+    indent: f32,
+    max_lines: Option<usize>,
+    block_ellipsis: bool,
+    last: Option<Align>,
+    break_all: bool,
+    width_axis: Option<f32>,
+    optical: Option<bool>,
     wrap: bool,
     wrap_word: bool,
     ellipsis: bool,
@@ -139,6 +264,16 @@ impl Default for TextStyle {
             spacing: 0.,
             height: Lead::Factor(1.2),
             decorate: Default::default(),
+            decoration: Default::default(),
+            case: Case::Original,
+            tabs: None,
+            indent: 0.,
+            max_lines: None,
+            block_ellipsis: false,
+            last: None,
+            break_all: false,
+            width_axis: None,
+            optical: None,
             wrap: true,
             wrap_word: false,
             ellipsis: false,
@@ -186,6 +321,8 @@ impl TextStyle {
     pub fn inherit(&self) -> Self {
         Self {
             ellipsis: false,
+            max_lines: None,
+            block_ellipsis: false,
             wrap_cache: Default::default(),
             ..self.clone()
         }
@@ -195,6 +332,121 @@ impl TextStyle {
         self.wrap_cache.get_mut().take();
         let invalid = || format!("invalid {key}: {v}");
         match key {
+            "font-width" | "font-stretch" => {
+                let axis = match v {
+                    "normal" => 100.,
+                    "condensed" => 75.,
+                    "semi-condensed" => 87.5,
+                    "expanded" => 125.,
+                    "semi-expanded" => 112.5,
+                    "extra-condensed" => 62.5,
+                    "ultra-condensed" => 50.,
+                    "extra-expanded" => 150.,
+                    "ultra-expanded" => 200.,
+                    _ => number(v.strip_suffix('%').ok_or_else(invalid)?)?,
+                };
+                if axis <= 0. {
+                    return Err(invalid());
+                }
+                self.width_axis = Some(axis)
+            }
+            "font-optical-sizing" => {
+                self.optical = Some(match v {
+                    "auto" => true,
+                    "none" => false,
+                    _ => return Err(invalid()),
+                })
+            }
+            "text-decoration-color" => {
+                self.decoration.color = if v == "currentColor" {
+                    None
+                } else {
+                    Some(crate::style::color(v)?)
+                }
+            }
+            "text-decoration-style" => {
+                self.decoration.pattern = match v {
+                    "solid" => DecorationStyle::Solid,
+                    "wavy" => DecorationStyle::Wavy,
+                    "double" => DecorationStyle::Double,
+                    "dashed" => DecorationStyle::Dashed,
+                    "dotted" => DecorationStyle::Dotted,
+                    _ => return Err(invalid()),
+                }
+            }
+            "text-decoration-thickness" => {
+                self.decoration.thickness = match v {
+                    "auto" | "from-font" => None,
+                    _ => {
+                        let n = number(v.strip_suffix("px").unwrap_or(v))?;
+                        if n < 0. {
+                            return Err(invalid());
+                        }
+                        Some(n)
+                    }
+                }
+            }
+            "text-underline-offset" => {
+                self.decoration.offset = if v == "auto" {
+                    0.
+                } else {
+                    number(v.strip_suffix("px").unwrap_or(v))?
+                }
+            }
+            "text-underline-position" => {
+                self.decoration.under = match v {
+                    "auto" => false,
+                    "under" => true,
+                    _ => return Err(invalid()),
+                }
+            }
+            "text-transform" => {
+                self.case = match v {
+                    "none" => Case::Original,
+                    "uppercase" => Case::Upper,
+                    "lowercase" => Case::Lower,
+                    "capitalize" => Case::Capitalize,
+                    _ => return Err(invalid()),
+                }
+            }
+            "text-indent" => self.indent = number(v.strip_suffix("px").unwrap_or(v))?,
+            "tab-size" => {
+                self.tabs = Some(
+                    v.parse::<usize>()
+                        .ok()
+                        .filter(|&n| (1..=64).contains(&n))
+                        .ok_or_else(invalid)?,
+                )
+            }
+            "word-break" => {
+                self.break_all = match v {
+                    "normal" => false,
+                    "break-all" => true,
+                    _ => return Err(invalid()),
+                }
+            }
+            "max-lines" | "line-clamp" => {
+                self.max_lines = if v == "none" {
+                    None
+                } else {
+                    Some(
+                        v.parse::<usize>()
+                            .ok()
+                            .filter(|&n| n > 0)
+                            .ok_or_else(invalid)?,
+                    )
+                };
+                self.block_ellipsis = key == "line-clamp";
+            }
+            "text-align-last" => {
+                self.last = match v {
+                    "auto" => None,
+                    "left" => Some(Align::Left),
+                    "center" => Some(Align::Center),
+                    "right" => Some(Align::Right),
+                    _ => return Err(invalid()),
+                }
+            }
             "font-family" => self.families = families(v)?,
             "font-style" => {
                 self.italic = match v {
@@ -320,13 +572,53 @@ impl TextStyle {
         if self.italic {
             p.set_font_italic(true);
         }
+        if let Some(width) = self.width_axis {
+            p.set_font_variation(b"wdth", width)
+        }
+        if self.optical == Some(true) {
+            p.set_font_variation(b"opsz", size * 0.75)
+        }
         for (tag, value) in &self.axes {
             p.set_font_variation(tag, *value);
         }
-        p.set_text_decoration(self.decorate);
+        if !self.decoration.custom() {
+            p.set_text_decoration(self.decorate);
+        }
         p
     }
 
+    fn display<'a>(&self, source: &'a str) -> DisplayText<'a> {
+        if self.case == Case::Original && (self.tabs.is_none() || !source.contains('\t')) {
+            return DisplayText {
+                value: Cow::Borrowed(source),
+                offsets: vec![],
+            };
+        }
+        let mut value = String::new();
+        let mut offsets = vec![];
+        let mut start = true;
+        for (i, g) in source.grapheme_indices(true) {
+            offsets.push((value.len(), i));
+            if g == "\t"
+                && let Some(tabs) = self.tabs
+            {
+                value.extend(std::iter::repeat_n(' ', tabs))
+            } else {
+                match self.case {
+                    Case::Upper => value.push_str(&g.to_uppercase()),
+                    Case::Lower => value.push_str(&g.to_lowercase()),
+                    Case::Capitalize if start => value.push_str(&g.to_uppercase()),
+                    _ => value.push_str(g),
+                }
+            }
+            start = g.chars().all(char::is_whitespace);
+        }
+        offsets.push((value.len(), source.len()));
+        DisplayText {
+            value: Cow::Owned(value),
+            offsets,
+        }
+    }
     fn leading(&self, size: f32) -> f32 {
         match self.height {
             Lead::Pixels(n) => n,
@@ -354,8 +646,25 @@ impl TextStyle {
         let mut start = 0;
         for paragraph in text.split('\n') {
             let end = start + paragraph.len();
-            if let Some(limit) = width.filter(|w| self.wrap && fonts.width(paragraph, p) > *w) {
+            let indent = if start == 0 { self.indent } else { 0. };
+            if let Some(full) =
+                width.filter(|w| self.wrap && fonts.width(paragraph, p) + indent > *w)
+            {
                 let mut line = start;
+                let mut limit = full - indent;
+                if self.break_all {
+                    for (offset, grapheme) in paragraph.grapheme_indices(true) {
+                        let pos = start + offset;
+                        if pos > line && fonts.width(&text[line..pos + grapheme.len()], p) > limit {
+                            lines.push(line..pos);
+                            line = pos;
+                            limit = full;
+                        }
+                    }
+                    lines.push(line..end);
+                    start = end + 1;
+                    continue;
+                }
                 for (i, word) in paragraph.split_word_bound_indices() {
                     let i = start + i;
                     let stop = i + word.len();
@@ -368,6 +677,7 @@ impl TextStyle {
                             lines.push(line..line + trimmed.len())
                         }
                         line = i;
+                        limit = full;
                     }
                     if self.wrap_word && fonts.width(word, p) > limit {
                         for (offset, grapheme) in word.grapheme_indices(true) {
@@ -377,6 +687,7 @@ impl TextStyle {
                             {
                                 lines.push(line..pos);
                                 line = pos;
+                                limit = full;
                             }
                         }
                     }
@@ -386,6 +697,9 @@ impl TextStyle {
                 lines.push(start..end)
             }
             start = end + 1;
+        }
+        if let Some(n) = self.max_lines {
+            lines.truncate(n)
         }
         let lines: Rc<[_]> = lines.into();
         if text.len() <= 8192 && lines.len() <= 128 {
@@ -412,11 +726,16 @@ impl TextStyle {
         if text.is_empty() {
             return (0., 0.);
         }
+        let display = self.display(text);
+        let text = display.value.as_ref();
         let p = self.paint(fonts, None, size, weight, Color::white());
         let lines = self.lines(fonts, text, &p, max_width);
         let w = lines
             .iter()
-            .map(|line| fonts.width(&text[line.clone()], &p))
+            .map(|line| {
+                fonts.width(&text[line.clone()], &p)
+                    + if line.start == 0 { self.indent } else { 0. }
+            })
             .fold(0., f32::max);
         (w.ceil(), (lines.len() as f32 * self.leading(size)).ceil())
     }
@@ -446,14 +765,29 @@ impl TextStyle {
             .iter()
             .enumerate()
             .map(|(i, range)| {
+                let last = i + 1 == lines.len();
+                let align = if last {
+                    self.last.unwrap_or(align)
+                } else {
+                    align
+                };
+                let indent = if i == 0 { self.indent } else { 0. };
+                let r = Rect {
+                    x: r.x + indent,
+                    w: (r.w - indent).max(0.),
+                    ..r
+                };
                 let mut end = range.end;
                 let original = &text[range.clone()];
                 let mut width = fonts.width(original, p);
-                let visible = if self.ellipsis && width > r.w {
+                let visible = if (self.ellipsis && width > r.w)
+                    || (self.block_ellipsis && last && range.end < text.len())
+                {
                     let available = r.w - fonts.width("…", p);
                     let stops = original
                         .grapheme_indices(true)
                         .map(|(i, _)| i)
+                        .chain([original.len()])
                         .collect::<Vec<_>>();
                     let count =
                         stops.partition_point(|&i| fonts.width(&original[..i], p) <= available);
@@ -490,6 +824,8 @@ impl TextStyle {
 
     /// Return the nearest grapheme boundary for selection in logical coordinates.
     pub fn index_at(&self, fonts: &Fonts, r: Rect, text: &str, s: &Style, x: f32, y: f32) -> usize {
+        let display = self.display(text);
+        let text = display.value.as_ref();
         let p = self.paint(fonts, None, s.size, s.weight, s.color);
         let lines = self.positioned(fonts, r, text, &p, s.align);
         let Some(line) = lines
@@ -501,9 +837,9 @@ impl TextStyle {
         };
         let source = &text[line.start..line.end];
         let Ok(metrics) = fonts.ctx.measure_text(0., 0., source, &p) else {
-            return line.start;
+            return display.source(line.start);
         };
-        line.start + LineMap::new(source, &metrics).hit(x - line.bounds.x)
+        display.source(line.start + LineMap::new(source, &metrics).hit(x - line.bounds.x))
     }
 
     pub fn draw(
@@ -515,6 +851,9 @@ impl TextStyle {
         s: &Style,
         selection: Option<Range<usize>>,
     ) {
+        let display = self.display(text);
+        let text = display.value.as_ref();
+        let selection = selection.map(|r| display.visible(r.start)..display.visible(r.end));
         let metrics = self.paint(fonts, None, s.size, s.weight, s.color);
         let paint = self.paint(fonts, Some(c), s.size, s.weight, s.color);
         for line in self.positioned(fonts, r, text, &metrics, s.align) {
@@ -542,10 +881,27 @@ impl TextStyle {
                     }
                 }
             }
-            let row = Rect::new(r.x, b.y, r.w, b.h);
             s.decoration
-                .text_shadows(c, row, &line.visible, &paint, s.align);
-            c.text(row, &line.visible, paint.clone(), s.align);
+                .text_shadows(c, b, &line.visible, &paint, Align::Left);
+            c.text(b, &line.visible, paint.clone(), Align::Left);
+            if self.decoration.custom() {
+                let mid = b.y + b.h * 0.5;
+                if self.decorate.underline {
+                    self.decoration.stroke(
+                        c,
+                        b,
+                        mid + s.size * (if self.decoration.under { 0.62 } else { 0.45 })
+                            + self.decoration.offset,
+                        s,
+                    );
+                }
+                if self.decorate.overline {
+                    self.decoration.stroke(c, b, mid - s.size * 0.48, s);
+                }
+                if self.decorate.strikethrough {
+                    self.decoration.stroke(c, b, mid, s);
+                }
+            }
         }
     }
 }

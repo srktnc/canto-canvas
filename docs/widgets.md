@@ -131,3 +131,15 @@ The [workbench](../examples/workbench/main.rs) draws [procedural world geometry]
 | Play and Pause | Animate the radio signal, orbit, floating crystals and water. This is a visual preview, without physics or script simulation. |
 
 The benchmark forces 120 rendered frames after 20 warmups, with a deterministic time parameter and explicit GPU completion waits on an offscreen RGBA8 1280 × 800 target. Window presentation and readback are excluded.
+
+### Retained text styling
+
+Styles on retained text elements apply to measurement, paint and selection. The source string remains intact. The [public text checks](../tests/text_styles.rs) cover constrained widths with automatic height, transformed selection, right-to-left hit testing, invalid values and a GPU underline test.
+
+| Properties | Implemented behavior |
+| --- | --- |
+| `word-break`, `text-indent`, `text-align-last` | Normal or grapheme-safe break-all. The first displayed line accepts a pixel indent. The final displayed line uses auto, left, center or right alignment. |
+| `line-clamp`, `max-lines` | Positive line counts or none. Clamp adds an ellipsis on overflow. Max-lines cuts off extra rows. The last of these declarations wins. |
+| `text-transform`, `tab-size` | Uppercase, lowercase, capitalize or none. Casing is locale-independent and capitalization follows whitespace. Each tab expands to a fixed count of 1–64 spaces. Case expansions and tabs map back to source graphemes during selection. |
+| `font-width`, `font-stretch`, `font-optical-sizing` | Width percentages and named widths request the wdth font axis. Optical sizing auto requests opsz in points, and none leaves the font's default. Explicit variation settings take precedence. A visible change requires a font with that axis. |
+| `text-decoration-color`, `text-decoration-style`, `text-decoration-thickness`, `text-underline-offset`, `text-underline-position` | Combine with a decoration line. Choose solid, double, dotted, dashed or wavy. Thickness and offset accept pixels. Underline position supports auto and under. Customized decorations use font-size-relative placement and have no skip-ink pass. |
