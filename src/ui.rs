@@ -1,3 +1,4 @@
+mod projection;
 use crate::{
     motion::{Motion, Visual},
     paint::{Canvas, Color, Paint, Rect},
@@ -108,6 +109,7 @@ impl Ui {
                 ..Default::default()
             },
         )?;
+        style.validate_projection(parent.is_none() && tag == "ProjectedScene")?;
         let index = self.elements.len();
         let node = self
             .tree
@@ -208,6 +210,7 @@ impl Ui {
                     let style = self
                         .sheet
                         .resolve(&el.rules, el.parent.map(|i| &next[i]), ctx)?;
+                    style.validate_projection(el.parent.is_none() && el.tag == "ProjectedScene")?;
                     if el.parent.is_none() {
                         ctx.root = style.size;
                     }

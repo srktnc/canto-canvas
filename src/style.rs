@@ -285,6 +285,19 @@ impl Patch {
     }
 }
 impl Style {
+    pub fn validate_projection(&self, projected: bool) -> Result<(), String> {
+        if !projected && (self.base.transform.has_projection() || self.animation.has_projection()) {
+            return Err("3D transforms require a ProjectedScene root".into());
+        }
+        if [self.hover, self.checked, self.focus, self.active]
+            .iter()
+            .any(|p| p.transform.is_some_and(Transform::has_projection))
+        {
+            return Err("3D state transforms unsupported".into());
+        }
+        Ok(())
+    }
+
     fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
         if crate::layout::set(&mut self.layout, key, v)? {
             return Ok(());
