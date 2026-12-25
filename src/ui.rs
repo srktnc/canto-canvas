@@ -1,3 +1,4 @@
+mod compiled;
 mod projection;
 use crate::{
     motion::{Motion, Visual},
@@ -168,62 +169,22 @@ impl Ui {
         el: roxmltree::Node<'_, '_>,
         parent: Option<usize>,
     ) -> Result<NodeId, String> {
-        let tag = el.tag_name().name();
-        let id = el.attribute("id").unwrap_or("");
-        if matches!(tag, "Button" | "Slider") && id.is_empty() {
-            return Err(format!("{tag} needs an id"));
-        }
-        if !id.is_empty() && self.index.insert(id.into(), self.elements.len()).is_some() {
-            return Err(format!("duplicate id {id}"));
-        }
-        let rules = self.sheet.matching(el);
-        let style = self.sheet.resolve(
-            &rules,
-            parent.map(|i| &self.elements[i].style),
-            crate::values::Context {
-                root: self.elements.first().map_or(14., |r| r.style.size),
-                ..Default::default()
-            },
-        )?;
-        style.validate_projection(parent.is_none() && tag == "ProjectedScene")?;
         let index = self.elements.len();
-        let node = self
-            .tree
-            .new_leaf_with_context(style.layout.clone(), index)
-            .unwrap();
-        self.elements.push(Element {
-            tag: tag.into(),
-            id: id.into(),
-            text: el.text().unwrap_or("").trim().into(),
-            bounds: Rect::default(),
-            checked: false,
-            value: 0.,
+        let node = self.append_compiled(
+            crate::compiler::CompiledNode {
+                depth: 0,
+                tag: el.tag_name().name(),
+                id: el.attribute("id").unwrap_or(""),
+                src: el.attribute("src").unwrap_or_default(),
+                text: el.text().unwrap_or("").trim().into(),
+                disabled: el.has_attribute("disabled"),
+                rules: self.sheet.matching(el),
+            },
             parent,
-            dirty: true,
-            subtree_end: index + 1,
-            children: vec![],
-            content: Rect::default(),
-            scroll: (0., 0.),
-            limit: (0., 0.),
-            local_matrix: Transform2D::identity(),
-            progress: 0.,
-            world: Transform2D::identity(),
-            node,
-            visual: style.base,
-            motion: None,
-            style,
-            rules,
-            src: el.attribute("src").unwrap_or_default().to_owned(),
-            layout_motion: Default::default(),
-            disabled: el.has_attribute("disabled"),
-        });
+        )?;
         for child in el.children().filter(|c| c.is_element()) {
-            let child_id = self.elements.len();
-            self.elements[index].children.push(child_id);
-            let child = self.build(child, Some(index))?;
-            self.tree.add_child(node, child).unwrap();
+            self.build(child, Some(index))?;
         }
-
         self.elements[index].subtree_end = self.elements.len();
         Ok(node)
     }
