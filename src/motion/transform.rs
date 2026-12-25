@@ -55,7 +55,7 @@ impl Origin {
         Ok(Self(x, y))
     }
 }
-fn angle(s: &str) -> Result<f32, String> {
+pub(super) fn angle(s: &str) -> Result<f32, String> {
     let s = s.trim();
     for (suffix, factor) in [("turn", TAU), ("grad", TAU / 400.), ("rad", 1.)] {
         if let Some(v) = s.strip_suffix(suffix) {

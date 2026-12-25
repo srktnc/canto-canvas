@@ -320,6 +320,9 @@ impl Sheet {
         }) {
             s.finish_motion(&self.frames)?;
         }
+        if let Some(v) = s.computed.get("offset-rotate") {
+            s.path.set_rotate(v)?;
+        }
         let [top, right, bottom, left] = s.decoration.border_widths().map(taffy::prelude::length);
         s.layout.border = taffy::Rect {
             top,
@@ -417,10 +420,38 @@ impl Style {
             ("transition", _) => self.transitions = Transitions::parse(v)?,
             ("z-index", "auto") => self.z = 0,
             ("z-index", _) => self.z = v.parse().map_err(|_| "invalid z-index")?,
+            ("offset-rotate", _) => (),
             ("offset-path", _) => self.path = crate::motion::MotionPath::parse(v)?,
             ("transform-origin", _) => self.base.origin = crate::motion::Origin::parse(v)?,
             ("layout-transition", _) => {
                 self.layout_transition = crate::motion::Timing::transition(v)?
+            }
+            ("font", _) => {
+                let mut words = v.split_whitespace();
+                let mut family = false;
+                for word in words.by_ref() {
+                    let (size, height) = word
+                        .split_once('/')
+                        .map_or((word, None), |(n, h)| (n, Some(h)));
+                    if size.ends_with("px") {
+                        self.size = number(size)?;
+                        if let Some(h) = height {
+                            self.text.set("line-height", h)?;
+                        }
+                        family = true;
+                        break;
+                    }
+                    if word == "italic" {
+                        self.text.set("font-style", word)?;
+                    } else {
+                        self.set("font-weight", word)?;
+                    }
+                }
+                if !family {
+                    return Err("font needs a px size".into());
+                }
+                let names = words.collect::<Vec<_>>().join(" ");
+                self.text.set("font-family", &names)?;
             }
             ("font-weight", "bold") => self.weight = 700.,
             ("font-weight", "normal") => self.weight = 400.,

@@ -250,6 +250,8 @@ pub(crate) struct Decoration {
     outline: Option<Box<Border>>,
     outline_offset: f32,
     bg_repeat: [bool; 2],
+    bg_padding: bool,
+    bg_clip_padding: bool,
     box_shadows: Vec<Shadow>,
     text_shadows: Vec<Shadow>,
     object_fit: Fit,
@@ -257,12 +259,32 @@ pub(crate) struct Decoration {
     object_pos: Option<[Length; 2]>,
     bg_pos: Option<[Length; 2]>,
 }
+fn padding_box(v: &str) -> Result<bool, String> {
+    match v {
+        "padding-box" => Ok(true),
+        "border-box" => Ok(false),
+        _ => Err("expected border-box or padding-box".into()),
+    }
+}
 impl Decoration {
+    fn painting_box(&self, r: Rect, padding: bool) -> Rect {
+        if !padding {
+            return r;
+        }
+        let [t, right, b, l] = self.border.widths();
+        Rect::new(
+            r.x + l,
+            r.y + t,
+            (r.w - l - right).max(0.),
+            (r.h - t - b).max(0.),
+        )
+    }
     pub fn solid_box(&self, rect: Rect, fill: Color) -> Option<crate::paint::SolidBox> {
         if !self.backgrounds.is_empty()
             || !self.box_shadows.is_empty()
             || self.isolates()
             || self.outline.is_some()
+            || self.bg_clip_padding
         {
             return None;
         }
@@ -294,6 +316,8 @@ impl Decoration {
                 }
             }
             "object-position" => self.object_pos = Some(position(v)?),
+            "background-origin" => self.bg_padding = padding_box(v)?,
+            "background-clip" => self.bg_clip_padding = padding_box(v)?,
             "background-position" => self.bg_pos = Some(position(v)?),
             "background-size" => {
                 self.bg_fit = if let Ok(fit) = Fit::parse(v) {
@@ -399,17 +423,18 @@ impl Decoration {
             shadow.paint(c, r, radii)
         }
         if bg.a > 0. || !self.backgrounds.is_empty() {
-            let path = self.shape(r);
+            let path = self.shape(self.painting_box(r, self.bg_clip_padding));
+            let origin = self.painting_box(r, self.bg_padding);
             if bg.a > 0. {
                 c.vg.fill_path(&path, &Paint::color(bg))
             }
             for layer in self.backgrounds.iter().rev() {
                 match layer {
                     Background::Color(value) => c.vg.fill_path(&path, &Paint::color(*value)),
-                    Background::Gradient(g) => c.vg.fill_path(&path, &g.paint(r)),
+                    Background::Gradient(g) => c.vg.fill_path(&path, &g.paint(origin)),
                     Background::Image(name) => self.bg_fit.draw(
                         c,
-                        r,
+                        origin,
                         name,
                         &path,
                         self.bg_pos.unwrap_or([Length::Fraction(0.); 2]),

@@ -8,6 +8,10 @@ pub(super) struct Effects {
     blend: Option<BlendMode>,
     isolated: bool,
     mask: Option<String>,
+    mask_pos: Option<[Length; 2]>,
+    mask_size: Option<[Length; 2]>,
+    mask_padding: bool,
+    mask_clip_padding: bool,
     luminance: bool,
     filters: Vec<Pass>,
 }
@@ -192,6 +196,16 @@ impl Effects {
                 }
             }
             "mask-image" | "mask" => self.mask = if v == "none" { None } else { Some(url(v)?) },
+            "mask-origin" => self.mask_padding = padding_box(v)?,
+            "mask-clip" => self.mask_clip_padding = padding_box(v)?,
+            "mask-position" => self.mask_pos = Some(position(v)?),
+            "mask-size" => {
+                let size = point(v)?;
+                for l in size {
+                    non_negative(l.resolve(1.))?;
+                }
+                self.mask_size = Some(size);
+            }
             "mask-mode" => {
                 self.luminance = match v {
                     "alpha" => false,
@@ -245,7 +259,19 @@ impl Decoration {
                 effects = effects.with_blend(blend)
             }
             if let Some(name) = &fx.mask {
+                let clip = self.painting_box(r, fx.mask_clip_padding);
+                c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
                 if let Some(id) = c.image(name) {
+                    let origin = self.painting_box(r, fx.mask_padding);
+                    let [w, h] = fx.mask_size.unwrap_or([Length::Fraction(1.); 2]);
+                    let (w, h) = (w.resolve(origin.w), h.resolve(origin.h));
+                    let [x, y] = fx.mask_pos.unwrap_or([Length::Fraction(0.); 2]);
+                    let r = Rect::new(
+                        origin.x + x.resolve(origin.w - w),
+                        origin.y + y.resolve(origin.h - h),
+                        w,
+                        h,
+                    );
                     let m = c.vg.transform();
                     let (x, y) = m.transform_point(r.x, r.y);
                     let (right, bottom) = m.transform_point(r.x + r.w, r.y + r.h);

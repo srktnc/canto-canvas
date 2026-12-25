@@ -30,7 +30,11 @@ pub(crate) fn distance(s: &str) -> Result<Distance, String> {
 
 use kurbo::{BezPath, MeasuredCurve};
 #[derive(Default)]
-pub(crate) struct MotionPath(Option<Box<MeasuredCurve>>);
+pub(crate) struct MotionPath {
+    curve: Option<Box<MeasuredCurve>>,
+    fixed: bool,
+    angle: f32,
+}
 impl MotionPath {
     pub fn parse(s: &str) -> Result<Self, String> {
         if s == "none" {
@@ -52,10 +56,29 @@ impl MotionPath {
         if curves.next().is_some() {
             return Err("motion path needs one continuous subpath".into());
         }
-        Ok(Self(Some(Box::new(curve))))
+        Ok(Self {
+            curve: Some(Box::new(curve)),
+            ..Default::default()
+        })
+    }
+    pub fn set_rotate(&mut self, v: &str) -> Result<(), String> {
+        let fields = v.split_whitespace().collect::<Vec<_>>();
+        let (fixed, bias, angle) = match fields.as_slice() {
+            ["auto"] => (false, 0., "0"),
+            ["reverse"] => (false, std::f32::consts::PI, "0"),
+            ["auto", a] => (false, 0., *a),
+            ["reverse", a] => (false, std::f32::consts::PI, *a),
+            [a] => (true, 0., *a),
+            _ => return Err("invalid offset-rotate".into()),
+        };
+        self.fixed = fixed;
+        self.angle = bias + super::transform::angle(angle)?;
+        Ok(())
     }
     pub fn apply(&self, v: &mut Visual) {
-        let Some(path) = self.0.as_ref() else { return };
+        let Some(path) = self.curve.as_ref() else {
+            return;
+        };
         let mut s = f64::from(v.distance.pixels) + f64::from(v.distance.fraction) * path.length();
         if !path.is_closed() {
             s = s.clamp(0., path.length())
@@ -63,7 +86,10 @@ impl MotionPath {
         let frame = path.frame(s);
         v.transform.x += frame.point.x as f32;
         v.transform.y += frame.point.y as f32;
-        v.transform.angle += frame.tangent.y.atan2(frame.tangent.x) as f32;
+        v.transform.angle += self.angle;
+        if !self.fixed {
+            v.transform.angle += frame.tangent.y.atan2(frame.tangent.x) as f32;
+        }
     }
 }
 

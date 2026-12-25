@@ -104,6 +104,7 @@ const STANDARD: &[(&str, &str)] = &[
     (
         "logical dimensions and borders",
         "
+        overflow-inline: hidden; overflow-block: auto;
         inline-size: 220px; block-size: 120px; min-inline-size: 80px; max-inline-size: 45vw;
         min-block-size: 60px; max-block-size: 40vh;
         border-inline: 2px solid red; border-inline-width: 2px;
@@ -125,6 +126,8 @@ const STANDARD: &[(&str, &str)] = &[
     (
         "decorations and grid shorthands",
         "
+        background-origin: padding-box; background-clip: padding-box;
+        mask-origin: border-box; mask-clip: padding-box; mask-position:center; mask-size:80% 80%;
         background-position-x: 20%; background-position-y: center; background-repeat: repeat-x;
         outline: 2px solid orange; outline-style: dotted; outline-width: 3px;
         outline-color: blue; outline-offset: 4px;
@@ -134,6 +137,7 @@ const STANDARD: &[(&str, &str)] = &[
     (
         "typography",
         r#"
+        font: bold 16px/1.2 Inter;
         font-family: "Inter", sans-serif; font-size: 16px; font-weight: 540;
         font-style: italic; font-variation-settings: "wght" 600;
         color: hsl(250 70% 60%); text-align: center; line-height: 1.3;
@@ -150,6 +154,7 @@ const STANDARD: &[(&str, &str)] = &[
         transition-delay: 100ms; transition-duration: 0.5s;
         transition-property: opacity; transition-timing-function: ease-in-out;
         translate: 2px 5px; rotate: 15deg; scale: 0.8 1.2;
+        offset-rotate: auto 10deg;
         offset-path: path("M 0 0 L 50 20"); offset-distance: 35%;
         animation: pulse 2s linear; animation-name: pulse; animation-duration: 900ms; animation-delay: 100ms;
         animation-iteration-count: 3; animation-direction: alternate;
@@ -200,7 +205,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (230, 1));
+    assert_eq!((standard.len(), extensions.len()), (240, 1));
 }
 
 #[test]
