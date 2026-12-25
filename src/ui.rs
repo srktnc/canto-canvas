@@ -26,8 +26,9 @@ pub struct Element {
     pub checked: bool,
     pub value: f32,
     parent: Option<usize>,
-    end: usize,
-    world: Transform2D,
+    children: Vec<usize>,
+    content: Rect,
+    pub(crate) world: Transform2D,
     node: NodeId,
     style: Style,
     rules: Vec<usize>,
@@ -44,7 +45,10 @@ impl Element {
     }
 }
 pub struct Ui {
-    tree: TaffyTree<()>,
+    tree: TaffyTree<usize>,
+    fonts: crate::typography::Fonts,
+    selection: Option<(usize, usize, usize)>,
+    selecting: bool,
     sheet: Sheet,
     dark: bool,
     focus: Option<usize>,
@@ -61,6 +65,9 @@ impl Ui {
         let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
         let mut ui = Self {
             tree: TaffyTree::new(),
+            fonts: Default::default(),
+            selection: None,
+            selecting: false,
             sheet: Sheet::parse(css)?,
             dark: true,
             focus: None,
@@ -97,8 +104,11 @@ impl Ui {
                 ..Default::default()
             },
         )?;
-        let node = self.tree.new_leaf(style.layout.clone()).unwrap();
         let index = self.elements.len();
+        let node = self
+            .tree
+            .new_leaf_with_context(style.layout.clone(), index)
+            .unwrap();
         self.elements.push(Element {
             tag: tag.into(),
             id: id.into(),
@@ -107,7 +117,8 @@ impl Ui {
             checked: false,
             value: 0.,
             parent,
-            end: index + 1,
+            children: vec![],
+            content: Rect::default(),
             world: Transform2D::identity(),
             node,
             visual: style.base,
@@ -119,16 +130,97 @@ impl Ui {
             disabled: el.has_attribute("disabled"),
         });
         for child in el.children().filter(|c| c.is_element()) {
+            let child_id = self.elements.len();
+            self.elements[index].children.push(child_id);
             let child = self.build(child, Some(index))?;
             self.tree.add_child(node, child).unwrap();
         }
-        self.elements[index].end = self.elements.len();
+
         Ok(node)
     }
-    pub fn layout(&mut self, w: f32, h: f32) {
-        if self.size == Some((w, h)) {
-            return;
+    pub fn register_font(&mut self, family: &str, bytes: &[u8]) -> Result<(), String> {
+        self.fonts.register(family, bytes)?;
+        self.invalidate();
+        Ok(())
+    }
+    fn invalidate(&mut self) {
+        self.size = None;
+        for el in &self.elements {
+            self.tree.mark_dirty(el.node).unwrap();
         }
+    }
+    pub fn set_dark(&mut self, dark: bool) {
+        if dark != self.dark {
+            self.dark = dark;
+            self.size = None;
+        }
+    }
+    pub fn set_text(&mut self, id: &str, text: &str) -> bool {
+        let Some(el) = self.get_mut(id) else {
+            return false;
+        };
+        if el.text != text {
+            el.text = text.into();
+            let node = el.node;
+            self.tree.mark_dirty(node).unwrap();
+            self.size = None;
+            self.selection = None
+        }
+        true
+    }
+    pub fn layout(&mut self, w: f32, h: f32) {
+        if let Err(e) = self.try_layout(w, h) {
+            eprintln!("layout: {e}")
+        }
+    }
+    pub fn try_layout(&mut self, w: f32, h: f32) -> Result<(), String> {
+        if self.size == Some((w, h)) {
+            return Ok(());
+        }
+        for pass in 0..=usize::from(self.sheet.parent_dependent) {
+            let mut next = Vec::with_capacity(self.elements.len());
+            let mut ctx = crate::values::Context {
+                viewport: (w, h),
+                parent: (w, h),
+                dark: self.dark,
+                ..Default::default()
+            };
+            for el in &self.elements {
+                if pass > 0
+                    && let Some(i) = el.parent
+                {
+                    let r = self.elements[i].content;
+                    ctx.parent = (r.w, r.h)
+                }
+                let style = self
+                    .sheet
+                    .resolve(&el.rules, el.parent.map(|i| &next[i]), ctx)?;
+                if el.parent.is_none() {
+                    ctx.root = style.size;
+                }
+                next.push(style);
+            }
+            for (i, style) in next.into_iter().enumerate() {
+                let el = &mut self.elements[i];
+                if el.motion.is_none() {
+                    el.visual = style.base;
+                }
+                el.style = style;
+                self.tree
+                    .set_style(el.node, el.style.layout.clone())
+                    .unwrap();
+            }
+            self.measure_layout(w, h);
+        }
+        for i in 0..self.elements.len() {
+            let (prev, rest) = self.elements.split_at_mut(i + 1);
+            prev[i].children.sort_by_key(|j| rest[*j - i - 1].style.z);
+        }
+        self.size = Some((w, h));
+        self.update_transforms();
+        Ok(())
+    }
+    fn measure_layout(&mut self, w: f32, h: f32) {
         let root = &self.elements[0];
         let mut style = root.style.layout.clone();
         style.size = Size {
@@ -137,11 +229,30 @@ impl Ui {
         };
         self.tree.set_style(root.node, style).unwrap();
         self.tree
-            .compute_layout(
+            .compute_layout_with_measure(
                 root.node,
                 Size {
                     width: AvailableSpace::Definite(w),
                     height: AvailableSpace::Definite(h),
+                },
+                |inputs, _, index, style| {
+                    let el = &self.elements[*index.unwrap()];
+                    taffy::compute_leaf_layout(
+                        inputs,
+                        style,
+                        |_, _| 0.,
+                        |known, space| {
+                            let max = known.width.or(match space.width {
+                                AvailableSpace::Definite(n) => Some(n),
+                                AvailableSpace::MinContent => Some(0.),
+                                _ => None,
+                            });
+                            let s = &el.style;
+                            let (width, height) =
+                                s.text.measure(&self.fonts, &el.text, s.size, s.weight, max);
+                            Size { width, height }
+                        },
+                    )
                 },
             )
             .unwrap();
@@ -159,9 +270,16 @@ impl Ui {
                 l.size.width,
                 l.size.height,
             );
+            let r = self.elements[i].bounds;
+            let left = l.padding.left + l.border.left;
+            let top = l.padding.top + l.border.top;
+            self.elements[i].content = Rect::new(
+                r.x + left,
+                r.y + top,
+                (r.w - left - l.padding.right - l.border.right).max(0.),
+                (r.h - top - l.padding.bottom - l.border.bottom).max(0.),
+            );
         }
-        self.size = Some((w, h));
-        self.update_transforms();
     }
     fn update_transforms(&mut self) {
         for i in 0..self.elements.len() {
@@ -173,6 +291,23 @@ impl Ui {
             self.elements[i].world = m;
         }
     }
+    pub fn inspect_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.hit(0, x, y, |_| true)
+    }
+    pub fn computed(&self, index: usize) -> &std::collections::HashMap<String, String> {
+        &self.elements[index].style.computed
+    }
+    pub fn motion_info(&self, index: usize) -> String {
+        let el = &self.elements[index];
+        let (x, y) = el.bounds.center();
+        let (u, v) = el.world.transform_point(x, y);
+        format!(
+            "Opacity {:.2}   Δx {:.1}   Δy {:.1}",
+            el.visual.opacity,
+            u - x,
+            v - y
+        )
+    }
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Element> {
         self.elements.iter_mut().find(|el| el.id == id)
     }
@@ -182,18 +317,57 @@ impl Ui {
     pub fn cancel(&mut self) {
         self.pressed = None;
         self.hover = None;
+        self.selecting = false;
+    }
+    fn hit(&self, i: usize, x: f32, y: f32, accept: fn(&Element) -> bool) -> Option<usize> {
+        let el = &self.elements[i];
+        if el.style.layout.display == taffy::Display::None {
+            return None;
+        }
+        let (a, b) = el.local(x, y)?;
+        let r = el.bounds;
+        for &child in el.children.iter().rev() {
+            if let Some(j) = self.hit(child, x, y, accept) {
+                return Some(j);
+            }
+        }
+        (a >= r.x && b >= r.y && a < r.x + r.w && b < r.y + r.h && accept(el)).then_some(i)
+    }
+    fn text_index(&self, i: usize, x: f32, y: f32) -> usize {
+        let el = &self.elements[i];
+        let (x, y) = el.local(x, y).unwrap_or_default();
+        el.style
+            .text
+            .index_at(&self.fonts, el.content, &el.text, &el.style, x, y)
+    }
+    pub fn selected_text(&self) -> Option<&str> {
+        let (i, a, b) = self.selection?;
+        self.elements[i].text.get(a.min(b)..a.max(b))
     }
     pub fn pointer(&mut self, x: f32, y: f32, phase: Pointer) -> Option<Action> {
-        self.hover = self.elements.iter().rposition(|el| {
-            if el.disabled || !matches!(el.tag.as_str(), "Button" | "Slider") {
-                return false;
-            }
-            let Some((x, y)) = el.local(x, y) else {
-                return false;
-            };
-            let r = el.bounds;
-            x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+        self.hover = self.hit(0, x, y, |el| {
+            !el.disabled && matches!(el.tag.as_str(), "Button" | "Slider")
         });
+        if phase == Pointer::Down {
+            self.selection = None;
+            self.selecting = false;
+            if self.hover.is_none()
+                && let Some(i) = self.hit(0, x, y, |el| {
+                    !el.text.is_empty() && el.style.text.selectable
+                })
+            {
+                let n = self.text_index(i, x, y);
+                self.selection = Some((i, n, n));
+                self.selecting = true
+            }
+        } else if self.selecting
+            && let Some((i, start, _)) = self.selection
+        {
+            self.selection = Some((i, start, self.text_index(i, x, y)));
+            if phase == Pointer::Up {
+                self.selecting = false
+            }
+        }
         if phase == Pointer::Down {
             self.pressed = self.hover;
             self.focus = self.hover;
@@ -279,7 +453,10 @@ impl Ui {
         let el = &self.elements[index];
         let s = &el.style;
         let r = el.bounds;
-        if el.visual.opacity <= 0. || el.visual.transform.scale == 0. {
+        if s.layout.display == taffy::Display::None
+            || el.visual.opacity <= 0.
+            || el.visual.transform.scale == 0.
+        {
             return;
         }
         c.vg.save();
@@ -295,19 +472,12 @@ impl Ui {
             s.decoration.image(c, r, &el.src);
         }
         if !el.text.is_empty() {
-            s.decoration.text_shadows(
-                c,
-                r,
-                &el.text,
-                &c.font(s.color, s.size, s.weight, s.serif),
-                s.align,
-            );
-            c.text(
-                r,
-                &el.text,
-                c.font(s.color, s.size, s.weight, s.serif),
-                s.align,
-            );
+            let selection = self
+                .selection
+                .filter(|(i, _, _)| *i == index)
+                .map(|(_, a, b)| a.min(b)..a.max(b));
+            s.text
+                .draw(&self.fonts, c, el.content, &el.text, s, selection);
         }
         if el.tag == "Slider" {
             let (x, y) = (r.x + 7., r.center().1);
@@ -328,10 +498,8 @@ impl Ui {
             custom(c, el);
             c.vg.restore();
         }
-        let mut child = index + 1;
-        while child < el.end {
+        for &child in &el.children {
             self.draw_node(child, c, custom);
-            child = self.elements[child].end;
         }
         if el.visual.opacity < 1. {
             c.vg.end_layer();
@@ -510,6 +678,30 @@ mod tests {
             assert!(crate::style::color(c).is_ok(), "{c}");
         }
         assert!(Ui::parse("<Box/>", "Box{--a:var(--b);--b:var(--a);width:var(--a)}").is_err());
+    }
+    #[test]
+    fn responsive_style_and_text_measurement() {
+        let mut ui = Ui::parse(
+            "<Box><Text id='a'>Hello World</Text></Box>",
+            "
+        Box {padding:10px} Text {font-size: 16px; line-height: 20px; width:50vw}
+        @media (max-width:400px) { Text {width:100px} }
+        @container (max-width:200px){ Text {width:52px} }
+        @media (prefers-color-scheme: light) {Text {color: black}}",
+        )
+        .unwrap();
+        ui.layout(500., 180.);
+        assert_eq!(ui.elements[1].bounds.w, 250.);
+        ui.layout(340., 180.);
+        assert_eq!(ui.elements[1].bounds.w, 100.);
+        ui.set_dark(false);
+        ui.layout(220., 180.);
+        assert_eq!(ui.elements[1].bounds.w, 52.);
+        assert!(ui.elements[1].bounds.h >= 40.);
+        assert_eq!(ui.elements[1].style.color, Color::black());
+        ui.pointer(10., 15., Pointer::Down);
+        ui.pointer(160., 55., Pointer::Up);
+        assert_eq!(ui.selected_text(), Some("Hello World"));
     }
     #[test]
     fn reject_invalid_documents() {

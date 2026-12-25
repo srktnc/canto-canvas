@@ -25,7 +25,7 @@ pub(crate) struct Style {
     pub size: f32,
     pub weight: f32,
     pub color: Color,
-    pub serif: bool,
+
     pub align: Align,
     vars: Vars,
     pub computed: HashMap<String, String>,
@@ -49,7 +49,7 @@ impl Default for Style {
             size: 14.,
             weight: 450.,
             color: Color::white(),
-            serif: false,
+
             align: Align::Left,
             vars: Vars::new(),
             computed: HashMap::new(),
@@ -179,7 +179,7 @@ impl Sheet {
             s.weight = p.weight;
             s.color = p.color;
             s.align = p.align;
-            s.serif = p.serif;
+
             s.text = p.text.inherit();
         }
         let mut props = vec![];
@@ -306,10 +306,6 @@ impl Style {
             ("font-weight", "bold") => self.weight = 700.,
             ("font-weight", "normal") => self.weight = 400.,
             ("font-weight", _) => self.weight = number(v)?,
-            ("font-family", "serif") => {
-                self.serif = true;
-                self.text.set(key, v)?;
-            }
             ("color", _) => self.color = color(v)?,
             ("text-align", "center") => self.align = Align::Center,
             ("text-align", "right") => self.align = Align::Right,
