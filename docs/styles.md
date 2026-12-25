@@ -47,3 +47,46 @@ Nesting expands selector lists into concrete branches. The cascade retains the s
 - [The particle shader](../examples/motion/embers.wgsl) evaluates the particle field analytically on the GPU. Its input is the same six-second clock as the SVG morph and imported transform. CSS animation sampling and gesture integration still run on the CPU.
 
 The [timeline API](../src/choreography.rs) and [transform importer](../src/choreography/lottie.rs) each have focused tests. Run `cargo test --lib choreography` and `cargo test --example motion`.
+
+## Design tokens and the Aster dashboard
+
+![Aster dashboard in the Glass theme](dashboard.png)
+
+```sh
+cargo run --release --example dashboard
+cargo run --example dashboard -- target/dashboard-light.png light
+```
+
+Aster displays a deterministic, fictional store history. Select a card to chart revenue, order count or weighted order value. The 7D, 30D and 90D buttons select complete comparison periods ending June 30, 2026. Each prior period immediately precedes the current one. Channel shares always refer to all sales. Click a channel row to filter the metrics and plot, then click again to remove that filter.
+
+Hover the line chart for a daily reading or click to pin it. Escape clears the selection. Set goal or G opens a numeric field for daily revenue across all channels. Enter applies the value after validation, Escape cancels and forward Delete clears it. Goals live in the running process. Click the theme button or press T to cycle Glass, Dark, Light and Minimal. Snapshot mode accepts those names in lowercase after the PNG path.
+
+### Use the design system
+
+```rust
+use canto_canvas::design::{Theme, Rule, validate};
+
+let theme = Theme::Dark;
+let view = theme.parse(
+    r#"<Window><Button class="cc-button cc-primary" id="save">Save</Button></Window>"#,
+    ":root { --cc-radius: 14px; }",
+)?;
+validate("125", &[Rule::Required, Rule::Range { min: 1., max: 500. }])?;
+```
+
+[Theme](../src/design.rs) builds a named CSS layer. Normal unlayered rules have priority. The [shared stylesheet](../src/design/components.css) uses the following tokens and classes.
+
+| Purpose | Names |
+| --- | --- |
+| Surfaces | `--cc-ground`, `--cc-panel`, `--cc-raised`, `--cc-edge`, `--cc-shadow` |
+| Text and data | `--cc-ink`, `--cc-muted`, `--cc-accent`, `--cc-secondary`, `--cc-positive`, `--cc-negative` |
+| Geometry and timing | `--cc-space`, `--cc-radius`, `--cc-control-radius`, `--cc-motion`, `--cc-duration` |
+| Containers and labels | `.cc-row`, `.cc-fill`, `.cc-card`, `.cc-heading`, `.cc-subtle` |
+| Controls | `.cc-button`, `.cc-primary`, `.cc-slider`, `.cc-input`, `.cc-invalid`, `.cc-error`, `.cc-success` |
+| Animation | `.cc-enter` triggers a short fade and slide. Use `Ui::animating` to request additional frames. |
+
+`Theme::palette` gives canvas callbacks the preset colors. A CSS override changes the styled scene and leaves the Rust palette unchanged. The [chart renderer](../examples/dashboard/charts.rs) uses `Icon::draw` and the same preset palette. Form validation checks trimmed input, grapheme counts, finite numeric ranges and basic email structure. It returns the first failing message. Optional blank fields skip the other rules.
+
+`MeshGradient::new` binds a named GPU texture for CSS `url()`. Specify four colors clockwise from the top left and a fifth center color. Call `render` with seconds and a normalized center coordinate before drawing the UI. The WGSL program evaluates a curved interpolation grid with fixed corners and a weighted center. Aster renders its mesh once because the background is static.
+
+Verify with `cargo test --lib design::`, `cargo test --example dashboard` and `cargo test --lib render_vector_paths -- --ignored`. The final check reads GPU pixels and needs an adapter.
