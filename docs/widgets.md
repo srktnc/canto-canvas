@@ -46,11 +46,11 @@ The controls are composable drawing and input functions. The host decides which 
 
 ## Text and input
 
-The [document model](../src/editor.rs) stores text as UTF-8. Selection and highlighting offsets are bytes. Caret movement and deletion use grapheme boundaries. The model indexes hard line breaks and records up to 256 edit deltas for undo. `Editor::new(text, false)` normalizes pasted line breaks to spaces. Multiline editing paints visible hard lines with horizontal scrolling to keep the caret visible. Changes near the beginning of a large document still move the following bytes and line offsets.
+The [document model](../src/editor.rs) stores text as UTF-8. Selection and highlighting offsets are bytes. Caret movement and deletion use grapheme boundaries. The model indexes hard line breaks and retains up to 256 edit deltas for undo. Older edits are pruned against a 16 MiB history budget, with the latest change retained. `Editor::new(text, false)` normalizes pasted line breaks to spaces. Multiline editing paints visible hard lines with horizontal scrolling to keep the caret visible. Changes near the beginning of a large document still move the following bytes and line offsets.
 
 The editor consumes `WindowEvent::Ime` preedit and commit events. Call `Editor::synchronize_ime` with the current window after drawing to update candidate placement. The command modifier is Command on macOS and Control elsewhere. Clipboard failures surface in `Editor::clipboard_error`. Cutting only deletes after the clipboard accepts the text.
 
-`Editor::highlight` takes a function that maps a row and its text to colored or underlined ranges. The bundled Rust highlighter is a line-local demonstration. It has no cross-line parser state. Use an application highlighter for semantic styling.
+`Editor::highlight` takes a function that maps a row and its text to colored or underlined ranges. The bundled Rust highlighter is a line-local demonstration. It has no cross-line parser state. See Canto Code below for a tree-sitter-backed example.
 
 Retained labels cache their most recent wrap for text up to 8,192 bytes and 128 lines. FemtoVG handles bidi shaping and glyph atlases. Selection follows visual glyph clusters, with evenly divided advances inside multi-grapheme ligatures. Keyboard movement is logical. Font coverage determines script and emoji availability. The editor accepts a registered FemtoVG font ID in `Editor::font`. Color emoji and complete platform-specific IME behavior have not been verified.
 
@@ -85,3 +85,49 @@ for row in rows.visible(1) {
 ```
 
 During smooth or inertial scrolling pass elapsed wall time to `advance` and request frames while `is_moving()` is true. A false return from `scroll` means the host can offer that delta to an ancestor. Scrollbars, overscan, fetching the next page and nested event routing are controlled by the host.
+
+## Canto Code
+
+![Canto Code showing the built-in spectrum sample with syntax, outline, literal find and replace](code.png)
+
+```sh
+cargo run --release --features code --example code
+cargo run --release --features code --example code -- target/code.png
+cargo run --release --features code --example code -- --workspace ./examples
+cargo run --release --features code --example code -- --bench
+```
+
+The [native editor](../examples/code/main.rs) opens three in-memory examples by default. The path form renders a PNG using only the built-in Rust sample. Local files are available exclusively with the explicit `--workspace` option. Use a trusted directory. The example is a text editor, not an execution environment. It does not run loaded code or fetch Markdown assets.
+
+- Click a file to open it. Open documents retain edits when switching files. Use **Up** to return to the containing directory. A dot indicates edits. There is no autosave or close confirmation, so save work before closing the window.
+- Use **Command+F** on macOS or **Ctrl+F** elsewhere to focus the search field. **F3** finds the next literal match. **Shift+F3** goes backward. Search is case-sensitive, wraps once and respects grapheme boundaries. **All** replaces every non-overlapping match as one undo step.
+- Hold **Alt** and click to place another caret. **Command+D** or **Ctrl+D** adds the next occurrence of selected text. Type, paste or delete at all carets. Copy joins selected fragments in document order with newlines. Ordinary movement or Escape clears secondary carets.
+- **Complete** and **Ctrl+Space** offer words from the document and Rust keywords. Click a suggestion to insert the suffix. This is lexical completion, without type checking or a language server.
+- Click an outline entry to jump to its source. The adjacent minus or plus collapses or restores the section. Editing reopens folded ranges. Edits operate on the underlying text, including hidden rows within a selection.
+- **Save** or **Command/Ctrl+S** writes an open workspace document. [Workspace](../src/editor/workspace.rs) skips hidden entries and symlinks, restricts paths to relative components, reads ordinary UTF-8 files up to 8 MiB and preserves uniform LF or CRLF endings. It checks for external content changes and read-only permissions before replacing a file with a temporary sibling. This is for a trusted local folder without hostile concurrent changes. File replacement may affect filesystem-specific metadata and hard links. The in-memory sample instead offers **Copy**.
+
+The optional [analysis module](../src/editor/analysis.rs) uses the Rust grammar's tree-sitter highlighting query and a symbol query. A changed byte window updates the syntax tree before captures are refreshed. Markdown headings, emphasis, inline and fenced code, and links use pulldown-cmark source offsets. Large inputs over 1 MiB or 20,000 lines skip full-file indexing and completion. Rust falls back to visible-line colors. The benchmark runs 20 warmups and 120 UTF-8 insertion/undo pairs on varying rows of the 100,000-line sample. Results measure document operations in microseconds and exclude rendering, parsing, file I/O and IME.
+
+## Canto Forge
+
+![Editable isometric island with hierarchy dock, asset shelf, live viewport and transform inspector](workbench.png)
+
+```sh
+cargo run --release --example workbench
+cargo run --release --example workbench -- target/workbench.png
+cargo run --release --example workbench -- --bench
+```
+
+The [workbench](../examples/workbench/main.rs) draws [procedural world geometry](../examples/workbench/world.rs) using a fixed-angle isometric projection. The scene and edit history live in memory.
+
+| Interaction | Behavior |
+| --- | --- |
+| Click in the hierarchy or click a prop | Select the entity. Hidden props remain selectable in the hierarchy. |
+| Drag a prop or use WASD | Move on the island's integer grid. One drag is one undo operation. |
+| Drag empty space or middle-drag | Pan the camera. Zoom with the wheel around the cursor. **F** or **Frame** restores the view. |
+| Drag a divider or use Swap docks | Resize or exchange the hierarchy and inspector. Scroll the hierarchy when it overflows. |
+| Inspector | Toggle visibility and edit X, Y, elevation, scale or tint. Duplicate and Delete operate on the selected item. At least one entity remains. |
+| Asset shelf | Add a tower, tree, crystal or cargo crate on an unused tile when available. |
+| Play and Pause | Animate the radio signal, orbit, floating crystals and water. This is a visual preview, without physics or script simulation. |
+
+The benchmark forces 120 rendered frames after 20 warmups, with a deterministic time parameter and explicit GPU completion waits on an offscreen RGBA8 1280 × 800 target. Window presentation and readback are excluded.
