@@ -686,3 +686,5 @@ mod tests {
 
 mod composite;
 pub use composite::{DataGrid, Date, Dock, Entry, FileExplorer};
+
+pub mod data;
