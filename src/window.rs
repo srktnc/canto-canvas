@@ -75,6 +75,18 @@ impl<S: Scene> Display<S> {
         self.config.height = size.height;
         if size.width > 0 && size.height > 0 {
             self.surface.configure(&self.gpu.device, &self.config);
+            // AppKit inserts native effect views above existing backing
+            // sublayers. Keep Metal pixels above the backdrop on resize and
+            // on surface recreation as well as on the initial frame.
+            #[cfg(target_os = "macos")]
+            if self.config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied {
+                // SAFETY: this runs on winit's main thread, before acquiring a
+                // frame. We only set the layer stacking order under wgpu's lock.
+                // No resource is retained, removed or destroyed.
+                if let Some(surface) = unsafe { self.surface.as_hal::<wgpu::hal::api::Metal>() } {
+                    surface.render_layer().lock().setZPosition(1.);
+                }
+            }
             self.window.request_redraw();
         }
     }
