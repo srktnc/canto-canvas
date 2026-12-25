@@ -186,7 +186,7 @@ impl Boxes {
         scissor: [u32; 4],
         offset: [f32; 2],
         reuse: bool,
-    ) -> usize {
+    ) -> (usize, wgpu::CommandBuffer) {
         let n = if reuse {
             self.pipeline.as_ref().unwrap().uploaded.len()
         } else {
@@ -243,12 +243,12 @@ impl Boxes {
             pass.set_vertex_buffer(0, p.buffer.slice(..));
             pass.draw(0..4, 0..n as u32);
         }
-        queue.submit([encoder.finish()]);
+
         if !reuse {
             std::mem::swap(&mut p.uploaded, &mut self.data);
         }
         self.data.clear();
-        uploaded
+        (uploaded, encoder.finish())
     }
 }
 

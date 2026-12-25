@@ -197,7 +197,9 @@ impl Canvas {
         draw(self, Rect::new(0., 0., w as f32 / scale, h as f32 / scale));
         self.frame = None;
         self.vg.restore();
-        gpu.queue.submit(self.vg.flush_to_output(target));
+        if let Some(commands) = self.vg.flush_to_output(target) {
+            gpu.queue.submit([commands]);
+        }
     }
     /// Disable to compare against the original vector rasterizer.
     pub fn set_batching(&mut self, enabled: bool) {
@@ -268,8 +270,8 @@ impl Canvas {
         }
         self.stats.instances += count;
         self.stats.draws += 1;
-        self.queue.submit(self.vg.flush_to_output(target));
-        self.stats.uploaded_instances += self.boxes.draw(
+        let vectors = self.vg.flush_to_output(target);
+        let (uploaded, boxes) = self.boxes.draw(
             &self.device,
             &self.queue,
             target,
@@ -277,6 +279,10 @@ impl Canvas {
             offset,
             reused,
         );
+        self.stats.uploaded_instances += uploaded;
+        // Preserve paint order with one submission per run. Empty vector tails
+        // do not need a second submit or a GPU wakeup.
+        self.queue.submit(vectors.into_iter().chain([boxes]));
     }
     pub fn rect(&mut self, r: Rect, radius: f32, paint: &Paint) {
         let mut path = Path::new();

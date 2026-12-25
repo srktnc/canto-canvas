@@ -688,6 +688,24 @@ impl Ui {
         self.update(elapsed.as_secs_f64());
         self.draw_node(0, c, &mut custom, c.can_batch());
     }
+    // Overflow may spill into the viewport. Only skip a subtree when
+    // both axes are clipped and it has no ancestor-independent effects.
+    fn offscreen(&self, el: &Element) -> bool {
+        let clip = el.style.layout.overflow;
+        if clip.x == taffy::Overflow::Visible || clip.y == taffy::Overflow::Visible {
+            return false;
+        }
+        let Some((w, h)) = self.size else {
+            return false;
+        };
+        let r = el.bounds;
+        let (cx, cy) = r.center();
+        let (x, y) = el.world.transform_point(cx, cy);
+        let [a, b, c, d, _, _] = el.world.0;
+        let hw = (a.abs() * r.w + c.abs() * r.h) * 0.5;
+        let hh = (b.abs() * r.w + d.abs() * r.h) * 0.5;
+        x + hw <= 0. || y + hh <= 0. || x - hw >= w || y - hh >= h
+    }
     fn draw_node(
         &self,
         index: usize,
@@ -727,6 +745,14 @@ impl Ui {
                 (r.y, r.h)
             };
             c.vg.intersect_scissor(x, y, width, height);
+        }
+        if self.offscreen(el) {
+            if el.visual.opacity < 1. {
+                c.vg.end_layer();
+            }
+            s.decoration.end(c);
+            c.vg.restore();
+            return;
         }
         if el.tag == "Image" {
             s.decoration.image(c, r, &el.src);
