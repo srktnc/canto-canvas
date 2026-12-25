@@ -1,3 +1,4 @@
+mod scroll;
 use crate::{
     css::{self, Decl, Part, Selector, State, serialize, trim},
     keyframes::{Animations, Keyframes},
@@ -22,6 +23,8 @@ pub(crate) struct Style {
     pub path: crate::motion::MotionPath,
     pub layout_transition: crate::motion::Timing,
     pub z: i32,
+    scroll: scroll::Scroll,
+    pub smooth: bool,
     pub size: f32,
     pub weight: f32,
     pub color: Color,
@@ -45,6 +48,8 @@ impl Default for Style {
             path: Default::default(),
             layout_transition: Default::default(),
             z: 0,
+            scroll: Default::default(),
+            smooth: false,
             size: 14.,
             weight: 450.,
             color: Color::white(),
@@ -330,6 +335,9 @@ impl Style {
     }
 
     fn set(&mut self, key: &str, v: &str) -> Result<(), String> {
+        if key.starts_with("scroll-") && self.set_scroll(key, v)? {
+            return Ok(());
+        }
         if crate::layout::set(&mut self.layout, key, v)? {
             return Ok(());
         }

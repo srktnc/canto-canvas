@@ -88,6 +88,20 @@ const STANDARD: &[(&str, &str)] = &[
     ",
     ),
     (
+        "scrolling",
+        "
+        scroll-behavior: smooth; scroll-snap-type: y mandatory; scroll-snap-align: center; scroll-snap-stop: always;
+        scroll-margin: 8px 10px;
+        scroll-margin-top: 4px; scroll-margin-right: 4px; scroll-margin-bottom: 4px; scroll-margin-left: 4px;
+        scroll-margin-inline: 4px; scroll-margin-inline-start: 4px; scroll-margin-inline-end: 4px;
+        scroll-margin-block: 4px; scroll-margin-block-start: 4px; scroll-margin-block-end: 4px;
+        scroll-padding: 8px 10px;
+        scroll-padding-top: 4px; scroll-padding-right: 4px; scroll-padding-bottom: 4px; scroll-padding-left: 4px;
+        scroll-padding-inline: 4px; scroll-padding-inline-start: 4px; scroll-padding-inline-end: 4px;
+        scroll-padding-block: 4px; scroll-padding-block-start: 4px; scroll-padding-block-end: 4px;
+    ",
+    ),
+    (
         "typography",
         r#"
         font-family: "Inter", sans-serif; font-size: 16px; font-weight: 540;
@@ -153,7 +167,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (152, 1));
+    assert_eq!((standard.len(), extensions.len()), (178, 1));
 }
 
 #[test]
