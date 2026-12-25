@@ -19,6 +19,17 @@ const STANDARD: &[(&str, &str)] = &[
     ",
     ),
     (
+        "logical edges",
+        "
+        padding-inline: 2px 4px; padding-inline-start: 1px; padding-inline-end: 4px;
+        padding-block: 6px 7px; padding-block-start: 6px; padding-block-end: 7px;
+        margin-inline: -2px auto; margin-inline-start: 10px; margin-inline-end: 2px;
+        margin-block: 5px; margin-block-start: 5px; margin-block-end: 10px;
+        inset-inline: auto; inset-inline-start: 10%; inset-inline-end: auto;
+        inset-block: 0 auto; inset-block-start: 1px; inset-block-end: auto;
+    ",
+    ),
+    (
         "flex & alignment",
         "
         flex: 1 0 120px; flex-grow: 2; flex-shrink: 1; flex-basis: 25%;
@@ -142,5 +153,18 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (134, 1));
+    assert_eq!((standard.len(), extensions.len()), (152, 1));
+}
+
+#[test]
+fn logical_edges_follow_inherited_direction_and_source_order() {
+    for (dir, expected) in [("ltr", 18.), ("rtl", 7.)] {
+        let css = format!(
+            "Window {{direction:{dir}}} Row {{padding-inline:3px 7px; padding-inline-start:18px; padding-block:4px 6px;}} Text {{height:20px}}"
+        );
+        let mut ui = Ui::parse("<Window><Row><Text/></Row></Window>", &css).unwrap();
+        ui.try_layout(200., 100.).unwrap();
+        let r = ui.elements()[2].bounds;
+        assert_eq!((r.x, r.y, r.w, r.h), (expected, 4., 175., 20.));
+    }
 }

@@ -184,6 +184,7 @@ impl Sheet {
             s.weight = p.weight;
             s.color = p.color;
             s.align = p.align;
+            s.layout.direction = p.layout.direction;
             s.text = p.text.inherit();
         }
         let mut props = vec![];
@@ -222,9 +223,20 @@ impl Sheet {
         if parent.is_none() {
             ctx.root = s.size
         }
+        if let Some((_, d)) = props
+            .iter()
+            .rev()
+            .find(|(state, d)| *state == State::Base && d.name == "direction")
+        {
+            let value = ctx.value(&d.value, &s.vars, "direction")?;
+            s.set("direction", &value)?;
+            s.computed.insert("direction".into(), value);
+        }
         for (state, d) in props {
             let k = d.name.as_str();
-            if k.starts_with("--") || k == "font-size" {
+            if k.starts_with("--")
+                || (state == State::Base && matches!(k, "font-size" | "direction"))
+            {
                 continue;
             }
             let value = ctx.value(&d.value, &s.vars, k)?;

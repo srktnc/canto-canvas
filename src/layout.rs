@@ -335,8 +335,44 @@ fn areas(s: &str) -> Result<Option<GridTemplateAreas<String>>, String> {
     }))
 }
 
+// Canto currently lays out horizontal scripts. Inline direction follows
+// computed direction, block direction is top to bottom.
+fn logical_edges<T: Copy>(
+    edges: &mut Rect<T>,
+    rtl: bool,
+    axis: &str,
+    v: &str,
+    decode: fn(&str) -> Result<T, String>,
+) -> Result<bool, String> {
+    let (line, side) = axis.split_once('-').unwrap_or((axis, ""));
+    let (start, end) = match line {
+        "block" => (&mut edges.top, &mut edges.bottom),
+        "inline" if rtl => (&mut edges.right, &mut edges.left),
+        "inline" => (&mut edges.left, &mut edges.right),
+        _ => return Ok(false),
+    };
+    match side {
+        "" => (*start, *end) = pair(v, decode)?,
+        "start" => *start = decode(v)?,
+        "end" => *end = decode(v)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
     let v = v.trim();
+    if let Some((name, axis)) = key.split_once('-')
+        && (axis.starts_with("inline") || axis.starts_with("block"))
+    {
+        let rtl = l.direction.is_rtl();
+        return match name {
+            "padding" => logical_edges(&mut l.padding, rtl, axis, v, spacing),
+            "margin" => logical_edges(&mut l.margin, rtl, axis, v, offset),
+            "inset" => logical_edges(&mut l.inset, rtl, axis, v, offset),
+            _ => Ok(false),
+        };
+    }
     match key {
         "display" => l.display = parse(v)?,
         "box-sizing" => l.box_sizing = parse(v)?,
