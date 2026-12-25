@@ -210,9 +210,27 @@ impl Document {
             }
         }
         self.redo.clear();
-        if self.undo.len() >= 256 {
-            self.undo.pop_front();
-        }
+        // A wide replace-all can span nearly an entire document. Evict
+        // older deltas by byte cost as well as count, keeping the newest edit.
+        let mut budget = (16usize * 1024 * 1024).saturating_sub(removed.len() + s.len());
+        let keep = self
+            .undo
+            .iter()
+            .rev()
+            .take(255)
+            .take_while(|entry| {
+                let bytes = entry.removed.len()
+                    + entry.inserted.len()
+                    + (entry.before_extra.len() + entry.after_extra.len())
+                        * std::mem::size_of::<Selection>();
+                if bytes > budget {
+                    return false;
+                }
+                budget -= bytes;
+                true
+            })
+            .count();
+        self.undo.drain(..self.undo.len() - keep);
         self.undo.push_back(Change {
             before,
             before_extra,

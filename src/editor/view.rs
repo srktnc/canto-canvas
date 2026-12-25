@@ -248,8 +248,19 @@ impl Editor {
         let clip = self.clip.as_mut().unwrap();
         match op {
             'v' => self.document.insert(&clip.get_text()?),
-            'x' | 'c' if !self.document.selection().is_empty() => {
-                clip.set_text(self.document.selected_text().to_owned())?;
+            'x' | 'c' if self.document.selections().any(|s| !s.is_empty()) => {
+                let mut ranges = self
+                    .document
+                    .selections()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>();
+                ranges.sort_unstable_by_key(|s| s.start);
+                let text = ranges
+                    .into_iter()
+                    .map(|r| &self.document.text()[r])
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                clip.set_text(text)?;
                 if op == 'x' {
                     self.document.insert("")
                 }
@@ -620,6 +631,7 @@ impl Editor {
                 }
             }
             if self.preedit.text.is_empty() || self.preedit.cursor.is_some() {
+                self.caret_rect = caret;
                 c.rect(caret, 0., &Paint::color(Color::hex("d6caff")));
             }
         }

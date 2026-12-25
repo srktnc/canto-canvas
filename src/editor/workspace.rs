@@ -17,6 +17,7 @@ pub struct FileItem {
 
 /// A trusted user-selected directory. Each call lists exactly one level.
 /// This is not an OS sandbox against hostile concurrent filesystem changes.
+#[derive(Clone)]
 pub struct Workspace {
     root: PathBuf,
 }

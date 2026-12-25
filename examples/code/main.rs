@@ -71,6 +71,7 @@ struct Desk {
     list_bounds: Rect,
     first: usize,
     completions: bool,
+    popup: Rect,
     changed: bool,
     outline: usize,
     outline_rect: Rect,
@@ -90,6 +91,7 @@ impl Desk {
             list_bounds: Rect::default(),
             first: 0,
             completions: false,
+            popup: Rect::default(),
             changed: false,
             outline: 0,
             outline_rect: Rect::default(),
@@ -456,7 +458,14 @@ impl Desk {
         if self.completions {
             let mut top = bounds.y + 8.;
             let mut choice = None;
-            for (i, word) in a.suggestions(&e.document).iter().enumerate() {
+            let suggestions = a.suggestions(&e.document);
+            self.popup = Rect::new(
+                bounds.x + bounds.w - 215.,
+                top,
+                203.,
+                suggestions.len() as f32 * 34.,
+            );
+            for (i, word) in suggestions.iter().enumerate() {
                 if p.button(
                     500 + i as u64,
                     Rect::new(bounds.x + bounds.w - 215., top, 203., 32.),
@@ -619,10 +628,12 @@ impl Code {
                 }
             }
         }
-        let popup_item = m.completions
-            && self.widgets.cursor().0
-                > w.inner_size().to_logical::<f32>(w.scale_factor()).width - 245.
-            && self.widgets.cursor().1 > 170.;
+        let popup_item = m.completions && inside(m.popup, self.widgets.cursor());
+        if !popup_item
+            && matches!(event,WindowEvent::MouseInput{button:MouseButton::Left,state,..}if state.is_pressed())
+        {
+            m.completions = false;
+        }
         let mut consumed = false;
         for e in [&mut m.search, &mut m.replace, &mut m.open.editor] {
             if !(popup_item && matches!(event, WindowEvent::MouseInput { .. })) {
@@ -643,10 +654,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let root = args
                 .next()
                 .ok_or("--workspace expects a trusted directory")?;
-            Workspace::new(&root)?;
-            window::run("Canto Code", |gpu| {
-                Code::new(gpu, Some(Workspace::new(&root).unwrap()))
-            })?
+            let workspace = Workspace::new(&root)?;
+            window::run("Canto Code", |gpu| Code::new(gpu, Some(workspace.clone())))?
         }
         Some(flag) if flag == "--bench" => bench(),
         Some(file) => snapshot(file, 1160, 740, 1., |gpu| Code::new(gpu, None))?,
