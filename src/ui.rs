@@ -209,6 +209,9 @@ impl Ui {
             }
             let motion = el.motion.get_or_insert_with(|| Motion::new(target));
             el.visual = motion.update(target, &s.transitions, now, &mut self.running);
+            if let Some(animation) = &s.animation {
+                animation.apply(now, &mut el.visual, &mut self.running);
+            }
         }
         self.update_transforms();
     }
@@ -375,6 +378,55 @@ mod tests {
         ui.update(3.);
         ui.update(4.);
         assert_eq!(ui.elements[0].visual.transform.scale, 0.9);
+    }
+    #[test]
+    fn keyframes_sample_properties_independently_and_hold_the_end() {
+        let mut ui = Ui::parse(
+            "<Box/>",
+            "Box { animation: rise 1s linear forwards; }
+            @keyframes rise { from {opacity:0;transform:translateY(40px)}
+              50% {opacity:0.8} to {transform:translateY(-10px);opacity:0.9} }",
+        )
+        .unwrap();
+        ui.update(0.5);
+        let v = ui.elements[0].visual;
+        assert_eq!(v.opacity, 0.8);
+        assert_eq!(v.transform.y, 15.);
+        assert!(ui.animating());
+        ui.update(1.);
+        assert_eq!(ui.elements[0].visual.opacity, 0.9);
+        assert!(!ui.animating());
+    }
+    #[test]
+    fn keyframe_iteration_and_validation() {
+        let frames = "@keyframes pulse { 0%,100% { opacity: 0; } 25% {opacity:1} }";
+        let mut ui = Ui::parse(
+            "<Box/>",
+            &format!("{frames} Box{{animation:pulse 500ms linear 2 alternate}}"),
+        )
+        .unwrap();
+        ui.update(0.875);
+        assert_eq!(ui.elements[0].visual.opacity, 1.);
+        ui.update(1.);
+        assert_eq!(ui.elements[0].visual.opacity, 1.);
+        assert!(!ui.animating());
+        let mut ui = Ui::parse(
+            "<Box/>",
+            &format!("{frames} Box{{animation:pulse 1s linear infinite}}"),
+        )
+        .unwrap();
+        ui.update(501.125);
+        assert_eq!(ui.elements[0].visual.opacity, 0.5);
+        assert!(ui.animating());
+        for css in [
+            "Box{animation:nope 1s}",
+            "@keyframes bad{101%{opacity:1}}",
+            "@keyframes bad{0%{height:1px}}",
+            "Box{transition:opacity -1s}",
+            "Box{transform:translateY(1em)}",
+        ] {
+            assert!(Ui::parse("<Box/>", css).is_err(), "{css}");
+        }
     }
     #[test]
     fn reject_invalid_documents() {

@@ -1,10 +1,13 @@
+use crate::keyframes::{Animation, Keyframes, block, declarations};
 use crate::motion::{Patch, Transform, Transitions, Visual, scalar};
 use crate::paint::{Align, Color};
+use std::collections::HashMap;
 use taffy::prelude::*;
 
 pub(crate) struct Style {
     pub layout: taffy::Style,
     pub base: Visual,
+    pub animation: Option<Animation>,
     pub hover: Patch,
     pub checked: Patch,
     pub active: Patch,
@@ -26,6 +29,7 @@ impl Default for Style {
                 ..Default::default()
             },
             base: Visual::default(),
+            animation: None,
             hover: Patch::default(),
             checked: Patch::default(),
             active: Patch::default(),
@@ -42,19 +46,30 @@ impl Default for Style {
 }
 
 type Rule<'a> = (&'a str, Vec<(&'a str, &'a str)>);
-pub(crate) struct Sheet<'a>(Vec<Rule<'a>>);
+pub(crate) struct Sheet<'a> {
+    rules: Vec<Rule<'a>>,
+    frames: HashMap<&'a str, Keyframes>,
+}
 impl<'a> Sheet<'a> {
     pub fn parse(mut css: &'a str) -> Result<Self, String> {
         let mut rules = vec![];
+        let mut frames = HashMap::new();
         while !css.trim().is_empty() {
             css = css.trim_start();
             if let Some(comment) = css.strip_prefix("/*") {
                 css = comment.split_once("*/").ok_or("unclosed comment")?.1;
                 continue;
             }
-            let (selector, rest) = css.split_once('{').ok_or("expected {")?;
-            let (body, rest) = rest.split_once('}').ok_or("expected }")?;
-            let selector = selector.trim();
+            let (selector, body, rest) = block(css)?;
+            css = rest;
+            if let Some(name) = selector.strip_prefix("@keyframes ") {
+                let name = name.trim();
+                if name.split_whitespace().count() != 1 {
+                    return Err("expected animation name".into());
+                }
+                frames.insert(name, Keyframes::parse(body)?);
+                continue;
+            }
             let base = selector.split_once(':').map_or(selector, |(s, _)| s);
             if selector.contains(':')
                 && !selector.ends_with(":active")
@@ -66,21 +81,8 @@ impl<'a> Sheet<'a> {
             if base.is_empty() || base.contains([' ', ',', ':', '{']) {
                 return Err(format!("invalid selector {selector}"));
             }
-            let mut props = vec![];
-            let mut check = Style::default();
-            for entry in body.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                let (k, v) = entry
-                    .split_once(':')
-                    .ok_or_else(|| format!("bad declaration {entry}"))?;
-                if selector != base {
-                    check.hover.set(k.trim(), v.trim())?
-                } else {
-                    check.set(k.trim(), v.trim())?;
-                }
-                props.push((k.trim(), v.trim()));
-            }
+            let props = declarations(body)?;
             rules.push((selector, props));
-            css = rest;
         }
         rules.sort_by_key(|(s, _)| {
             if s.starts_with('#') {
@@ -91,12 +93,43 @@ impl<'a> Sheet<'a> {
                 0
             }
         });
-        Ok(Self(rules))
+        let sheet = Self { rules, frames };
+        for (selector, props) in &sheet.rules {
+            let state = selector.split_once(':').map_or("", |(_, state)| state);
+            sheet.apply(&mut Style::default(), state, props)?;
+        }
+        Ok(sheet)
     }
 
+    fn apply(&self, style: &mut Style, state: &str, props: &[(&str, &str)]) -> Result<(), String> {
+        for &(k, v) in props {
+            match state {
+                "hover" => style.hover.set(k, v)?,
+                "active" => style.active.set(k, v)?,
+                "checked" => style.checked.set(k, v)?,
+                _ if k == "animation" => {
+                    style.animation = if v == "none" {
+                        None
+                    } else {
+                        let name = v
+                            .split_whitespace()
+                            .next()
+                            .ok_or("missing animation name")?;
+                        let frames = self
+                            .frames
+                            .get(name)
+                            .ok_or_else(|| format!("unknown keyframes {name}"))?;
+                        Some(Animation::parse(v, frames.clone())?)
+                    };
+                }
+                _ => style.set(k, v)?,
+            }
+        }
+        Ok(())
+    }
     pub fn resolve(&self, tag: &str, id: &str, classes: &str) -> Result<Style, String> {
         let mut style = Style::default();
-        for (selector, props) in &self.0 {
+        for (selector, props) in &self.rules {
             let (selector, state) = selector.split_once(':').unwrap_or((selector, ""));
             if selector == tag
                 || selector.strip_prefix('#') == Some(id)
@@ -104,14 +137,7 @@ impl<'a> Sheet<'a> {
                     .split_whitespace()
                     .any(|class| selector.strip_prefix('.') == Some(class))
             {
-                for &(k, v) in props {
-                    match state {
-                        "hover" => style.hover.set(k, v)?,
-                        "active" => style.active.set(k, v)?,
-                        "checked" => style.checked.set(k, v)?,
-                        _ => style.set(k, v)?,
-                    }
-                }
+                self.apply(&mut style, state, props)?;
             }
         }
         Ok(style)

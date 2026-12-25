@@ -3,6 +3,7 @@ pub mod paint;
 mod snapshot;
 pub mod window;
 pub use snapshot::snapshot;
+mod keyframes;
 mod motion;
 mod style;
 pub mod ui;
