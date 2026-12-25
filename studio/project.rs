@@ -232,6 +232,17 @@ impl Project {
         let write = |name: &str, b: &[u8]| fs::write(dir.join(name), b).map_err(|e| e.to_string());
         write("view.ui", xml.as_bytes())?;
         write("style.css", css.as_bytes())?;
+        // Class selectors let a parent import the same postcard more than once.
+        let fragment = xml
+            .replacen("<Window>", "<Component>\n<Box class=\"postcard\">", 1)
+            .replace("</Window>", "    <Slot/>\n</Box>\n</Component>")
+            .replace(" id=\"layer", " class=\"postcard-layer");
+        let external = css
+            .replacen("Window {", ".postcard { width: 640px; height: 420px;", 1)
+            .replace("#layer", ".postcard-layer")
+            .replace("move", "postcard-move");
+        write("Postcard.ui", fragment.as_bytes())?;
+        write("Postcard.css", external.as_bytes())?;
         for (i, data) in assets.iter().enumerate() {
             write(
                 &format!(

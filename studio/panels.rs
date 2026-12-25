@@ -1,0 +1,486 @@
+use super::*;
+use canto_canvas::paint::Path;
+const MUTED: &str = "a2a2b3";
+const TEXT: &str = "f2f1f7";
+const ACCENT: &str = "c5afff";
+const LEFT: f32 = 211.;
+const RIGHT: f32 = 244.;
+const PANEL: &str = "17171e";
+const LINE: &str = "303039";
+
+fn fill(c: &mut Canvas, r: Rect, radius: f32, ink: &str) {
+    c.rect(r, radius, &Paint::color(Color::hex(ink)))
+}
+fn label(c: &mut Canvas, x: f32, y: f32, size: f32, text: &str, ink: &str) {
+    c.text(
+        Rect::new(x, y - 10., 260., 20.),
+        text,
+        c.font(Color::hex(ink), size, 510., false),
+        Align::Left,
+    );
+}
+fn outline(c: &mut Canvas, r: Rect, ink: &str) {
+    let mut p = Path::new();
+    p.rect(r.x, r.y, r.w, r.h);
+    let mut pen = Paint::color(Color::hex(ink));
+    pen.set_line_width(1.3);
+    c.vg.stroke_path(&p, &pen);
+}
+fn diamond(c: &mut Canvas, x: f32, y: f32) {
+    let mut p = Path::new();
+    p.move_to(x - 6., y);
+    p.line_to(x, y - 6.);
+    p.line_to(x + 6., y);
+    p.line_to(x, y + 6.);
+    p.close();
+    c.vg.fill_path(&p, &Paint::color(Color::hex(ACCENT)));
+}
+impl Studio {
+    fn button(&mut self, c: &mut Canvas, r: Rect, name: &str, tool: Tool) {
+        let hot = inside(r, self.pointer);
+        let prime = matches!(tool, Tool::Export);
+        fill(
+            c,
+            r,
+            7.,
+            if prime {
+                if hot { "e3d7ff" } else { ACCENT }
+            } else if hot {
+                "3c394b"
+            } else {
+                "262630"
+            },
+        );
+        c.text(
+            r,
+            name,
+            c.font(
+                Color::hex(if prime { "1d152b" } else { TEXT }),
+                12.,
+                580.,
+                false,
+            ),
+            Align::Center,
+        );
+        self.targets.push((r, tool))
+    }
+    pub fn paint(&mut self, c: &mut Canvas, r: Rect) {
+        self.targets.clear();
+        fill(c, r, 0., "101016");
+        let w = r.w;
+        let h = r.h;
+        let bottom = h - 134.;
+        let right = w - RIGHT;
+        let area = if self.preview {
+            Rect::new(0., 62., w, h - 62.)
+        } else {
+            Rect::new(LEFT, 62., right - LEFT, bottom - 62.)
+        };
+        let mut grid = Path::new();
+        for x in (area.x as i32..(area.x + area.w) as i32).step_by(22) {
+            for y in (72..(area.y + area.h) as i32).step_by(22) {
+                grid.rect(x as f32, y as f32, 1.4, 1.4)
+            }
+        }
+        c.vg.fill_path(&grid, &Paint::color(Color::hex("343443")));
+        let (cx, cy) = area.center();
+        let (vw, vh) = if self.compact {
+            (480., 420.)
+        } else {
+            (WIDTH, HEIGHT)
+        };
+        let scale = ((area.w - 88.) / vw)
+            .min((area.h - 130.) / vh)
+            .min(if self.preview { 1.7 } else { 1.12 });
+        self.zoom = scale;
+        let b = Rect::new(
+            cx - vw * scale / 2.,
+            cy - vh * scale / 2.,
+            vw * scale,
+            vh * scale,
+        );
+        self.board = b;
+        label(c, b.x, b.y - 18., 11., "Postcard", MUTED);
+        label(
+            c,
+            b.x + b.w - 70.,
+            b.y - 18.,
+            11.,
+            &format!("{} × {}", vw as i32, vh as i32),
+            MUTED,
+        );
+        c.vg.save();
+        c.vg.translate(b.x, b.y);
+        c.vg.scale(scale, scale);
+        self.view.layout(vw, vh);
+        self.view
+            .draw_at(c, Duration::from_millis(self.time as u64 * 10), |_, _| {});
+        c.vg.restore();
+        if !self.preview && !self.compact {
+            self.targets.push((b, Tool::Move));
+            let item = &self.project.layers[self.selected];
+            let l = item.bounds(self.time);
+            if !item.hidden {
+                let selection = Rect::new(
+                    b.x + l.x * scale,
+                    b.y + l.y * scale,
+                    l.w * scale,
+                    l.h * scale,
+                );
+                outline(c, selection, "e8dcff");
+                for x in [selection.x, selection.x + selection.w] {
+                    for y in [selection.y, selection.y + selection.h] {
+                        fill(c, Rect::new(x - 4., y - 4., 8., 8.), 1., "8060df");
+                        fill(c, Rect::new(x - 3., y - 3., 6., 6.), 1., "ffffff");
+                    }
+                }
+                self.targets.push((
+                    Rect::new(
+                        selection.x + selection.w - 8.,
+                        selection.y + selection.h - 8.,
+                        18.,
+                        18.,
+                    ),
+                    Tool::Resize,
+                ))
+            }
+        }
+        fill(c, Rect::new(0., 0., w, 62.), 0., PANEL);
+        fill(c, Rect::new(0., 61., w, 1.), 0., LINE);
+        for i in 0..5 {
+            let y = i as f32 * 2.;
+            let mut p = Path::new();
+            p.move_to(20., 35. - y);
+            p.bezier_to(31., 7. + y, 40., 54. - y, 53., 26. + y);
+            let mut pen = Paint::color(Color::hex(COLORS[i.min(3)]));
+            pen.set_line_width(1.8);
+            c.vg.stroke_path(&p, &pen);
+        }
+        c.text(
+            Rect::new(64., 10., 145., 41.),
+            "Canto Studio",
+            c.font(Color::hex(TEXT), 22., 400., true),
+            Align::Left,
+        );
+        if !self.preview {
+            for (i, (name, tool)) in [
+                ("Open", Tool::Open),
+                ("Undo", Tool::Undo),
+                ("Redo", Tool::Redo),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                self.button(
+                    c,
+                    Rect::new(LEFT + 14. + i as f32 * 63., 15., 57., 32.),
+                    name,
+                    tool,
+                );
+            }
+        }
+        c.text(
+            Rect::new(w * 0.5 - 70., 10., 140., 42.),
+            "Postcard.ui",
+            c.font(Color::hex(TEXT), 13., 590., false),
+            Align::Center,
+        );
+        self.button(
+            c,
+            Rect::new(w - 305., 14., 86., 34.),
+            if self.compact { "640 px" } else { "480 px" },
+            Tool::Size,
+        );
+        self.button(
+            c,
+            Rect::new(w - 210., 14., 86., 34.),
+            if self.preview { "Design" } else { "Preview" },
+            Tool::Preview,
+        );
+        self.button(
+            c,
+            Rect::new(w - 115., 14., 96., 34.),
+            "Export",
+            Tool::Export,
+        );
+        if self.preview {
+            return;
+        }
+        fill(c, Rect::new(0., 62., LEFT, h - 62.), 0., PANEL);
+        fill(c, Rect::new(LEFT - 1., 62., 1., h - 62.), 0., LINE);
+        label(c, 18., 94., 15., "Layers", TEXT);
+        label(
+            c,
+            171.,
+            94.,
+            12.,
+            &format!("{:02}", self.project.layers.len()),
+            MUTED,
+        );
+        self.button(c, Rect::new(16., 119., 86., 32.), "+ Text", Tool::Add(true));
+        self.button(
+            c,
+            Rect::new(109., 119., 86., 32.),
+            "+ Shape",
+            Tool::Add(false),
+        );
+        let visible = ((bottom - 300.) / 36.).floor().max(1.) as usize;
+        for (row, (i, l)) in self
+            .project
+            .layers
+            .iter()
+            .enumerate()
+            .rev()
+            .skip(self.scroll)
+            .take(visible)
+            .enumerate()
+        {
+            let y = 172. + row as f32 * 36.;
+            let line = Rect::new(8., y - 2., LEFT - 17., 34.);
+            self.targets.push((line, Tool::Select(i)));
+            if i == self.selected {
+                fill(c, line, 7., "362d51")
+            } else if inside(line, self.pointer) {
+                fill(c, line, 7., "24242e")
+            }
+            let color = if l.hidden {
+                "757585"
+            } else if i == self.selected {
+                ACCENT
+            } else {
+                TEXT
+            };
+            if l.text.is_some() {
+                label(c, 21., y + 15., 15., "T", color)
+            } else {
+                let ink = if l.color.starts_with('#') {
+                    &l.color
+                } else {
+                    "ffbd76"
+                };
+                fill(
+                    c,
+                    Rect::new(20., y + 9., 13., 13.),
+                    if l.radius > 10. { 7. } else { 2. },
+                    ink,
+                );
+            }
+            label(
+                c,
+                46.,
+                y + 15.,
+                13.,
+                &l.name.chars().take(15).collect::<String>(),
+                color,
+            );
+            let eye = Rect::new(161., y, 33., 31.);
+            self.targets.push((eye, Tool::Eye(i)));
+            let mut path = Path::new();
+            path.move_to(170., y + 15.);
+            path.bezier_to(174., y + 8., 182., y + 8., 186., y + 15.);
+            path.bezier_to(182., y + 22., 174., y + 22., 170., y + 15.);
+            if l.hidden {
+                path.move_to(170., y + 22.);
+                path.line_to(186., y + 8.)
+            }
+            c.vg.stroke_path(&path, &Paint::color(Color::hex(MUTED)));
+            c.dot(178., y + 15., 2., Color::hex(MUTED));
+        }
+        self.button(
+            c,
+            Rect::new(16., bottom - 111., 86., 29.),
+            "Forward",
+            Tool::Reorder(true),
+        );
+        self.button(
+            c,
+            Rect::new(109., bottom - 111., 86., 29.),
+            "Backward",
+            Tool::Reorder(false),
+        );
+        self.button(
+            c,
+            Rect::new(16., bottom - 73., 179., 33.),
+            "Import PNG / SVG",
+            Tool::Import,
+        );
+        let x = right + 20.;
+        fill(c, Rect::new(right, 62., RIGHT, h - 62.), 0., PANEL);
+        fill(c, Rect::new(right, 62., 1., h - 62.), 0., LINE);
+        label(c, x, 94., 15., "Design", TEXT);
+        let layer = self.project.layers[self.selected].clone();
+        let l = layer.bounds(self.time);
+        label(c, x, 137., 11., "SELECTED LAYER", MUTED);
+        label(c, x, 167., 19., &layer.name, TEXT);
+        fill(c, Rect::new(x, 194., 204., 1.), 0., LINE);
+        label(c, x, 222., 13., "Geometry", TEXT);
+        let dynamic = if layer.text.is_some() {
+            ("Size", layer.size)
+        } else {
+            ("R", layer.radius)
+        };
+        for (i, (key, value)) in [
+            ("X", l.x),
+            ("Y", l.y),
+            ("W", l.w),
+            ("H", l.h),
+            dynamic,
+            ("%", layer.opacity * 100.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let a = Rect::new(
+                x + (i % 2) as f32 * 106.,
+                244. + (i / 2) as f32 * 43.,
+                98.,
+                34.,
+            );
+            self.targets.push((a, Tool::Field(i)));
+            fill(
+                c,
+                a,
+                6.,
+                if inside(a, self.pointer) {
+                    "353443"
+                } else {
+                    "24242e"
+                },
+            );
+            label(c, a.x + 11., a.y + 17., 12., key, MUTED);
+            label(c, a.x + 49., a.y + 17., 13., &format!("{value:.0}"), TEXT);
+        }
+        label(
+            c,
+            x,
+            400.,
+            13.,
+            if layer.asset.is_some() {
+                "Image"
+            } else {
+                "Fill"
+            },
+            TEXT,
+        );
+        if layer.asset.is_none() {
+            for (i, color) in COLORS.iter().enumerate() {
+                let a = Rect::new(x + i as f32 * 35., 422., 28., 28.);
+                fill(c, a, 7., color);
+                if &layer.color == color || inside(a, self.pointer) {
+                    outline(c, a.inset(-2.), ACCENT)
+                }
+                self.targets.push((a, Tool::Color(i)));
+            }
+        }
+        if layer.text.is_some() {
+            let a = Rect::new(x, 468., 204., 38.);
+            fill(c, a, 6., "24242e");
+            self.editor.draw(c, a)
+        } else {
+            label(
+                c,
+                x,
+                485.,
+                12.,
+                if layer.asset.is_some() {
+                    "Cover"
+                } else if layer.color.starts_with('#') {
+                    &layer.color
+                } else {
+                    "Linear gradient"
+                },
+                MUTED,
+            );
+        }
+        self.button(
+            c,
+            Rect::new(x, 532., 99., 34.),
+            "Duplicate",
+            Tool::Duplicate,
+        );
+        self.button(
+            c,
+            Rect::new(x + 106., 532., 98., 34.),
+            "Delete",
+            Tool::Delete,
+        );
+        fill(c, Rect::new(0., bottom, w, 134.), 0., "191922");
+        fill(c, Rect::new(0., bottom, w, 1.), 0., LINE);
+        self.button(
+            c,
+            Rect::new(17., bottom + 19., 60., 30.),
+            if self.playing.is_some() {
+                "Pause"
+            } else {
+                "Play"
+            },
+            Tool::Play,
+        );
+        label(
+            c,
+            91.,
+            bottom + 34.,
+            13.,
+            &format!("{:.2} / 3.00 s", self.time as f32 / 100.),
+            ACCENT,
+        );
+        self.button(
+            c,
+            Rect::new(17., bottom + 63., 176., 34.),
+            if layer.keys.contains_key(&self.time) {
+                "Remove keyframe"
+            } else {
+                "+ Keyframe"
+            },
+            Tool::Keyframe,
+        );
+        self.timeline = Rect::new(LEFT + 24., bottom + 14., w - LEFT - 69., 90.);
+        let t = self.timeline;
+        self.targets.push((t, Tool::Seek));
+        fill(c, Rect::new(t.x, bottom + 64., t.w, 28.), 6., "302a45");
+        for i in 0..=30 {
+            let x = t.x + t.w * i as f32 / 30.;
+            let length = if i % 5 == 0 {
+                label(
+                    c,
+                    x - 7.,
+                    bottom + 25.,
+                    11.,
+                    &format!("{:.1}", i as f32 / 10.),
+                    MUTED,
+                );
+                14.
+            } else {
+                6.
+            };
+            fill(
+                c,
+                Rect::new(x, bottom + 55. - length, 1., length),
+                0.,
+                "666576",
+            );
+        }
+        for k in layer.keys.keys() {
+            diamond(c, t.x + t.w * (*k as f32 / END as f32), bottom + 78.);
+        }
+        let tick = t.x + t.w * self.time as f32 / END as f32;
+        fill(c, Rect::new(tick - 1., bottom + 37., 2., 66.), 1., "ff916c");
+        c.dot(tick, bottom + 37., 4., Color::hex("ff916c"));
+        label(
+            c,
+            17.,
+            h - 16.,
+            11.,
+            &self.message.chars().take(90).collect::<String>(),
+            MUTED,
+        );
+        label(
+            c,
+            w - 212.,
+            h - 16.,
+            11.,
+            "Space   Play      P   Preview",
+            MUTED,
+        );
+    }
+}
