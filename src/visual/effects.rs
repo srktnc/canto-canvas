@@ -11,7 +11,7 @@ pub(super) struct Effects {
     mask_pos: Option<[Length; 2]>,
     mask_size: Option<[Length; 2]>,
     mask_padding: bool,
-    mask_clip_padding: bool,
+    mask_clip_padding: Option<bool>,
     luminance: bool,
     filters: Vec<Pass>,
 }
@@ -197,7 +197,7 @@ impl Effects {
             }
             "mask-image" | "mask" => self.mask = if v == "none" { None } else { Some(url(v)?) },
             "mask-origin" => self.mask_padding = padding_box(v)?,
-            "mask-clip" => self.mask_clip_padding = padding_box(v)?,
+            "mask-clip" => self.mask_clip_padding = Some(padding_box(v)?),
             "mask-position" => self.mask_pos = Some(position(v)?),
             "mask-size" => {
                 let size = point(v)?;
@@ -259,8 +259,10 @@ impl Decoration {
                 effects = effects.with_blend(blend)
             }
             if let Some(name) = &fx.mask {
-                let clip = self.painting_box(r, fx.mask_clip_padding);
-                c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
+                if let Some(padding) = fx.mask_clip_padding {
+                    let clip = self.painting_box(r, padding);
+                    c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
+                }
                 if let Some(id) = c.image(name) {
                     let origin = self.painting_box(r, fx.mask_padding);
                     let [w, h] = fx.mask_size.unwrap_or([Length::Fraction(1.); 2]);
