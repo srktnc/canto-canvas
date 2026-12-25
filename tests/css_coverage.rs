@@ -1,0 +1,146 @@
+//! One accepted declaration per property, through the public API.
+//! This smoke catalog measures names accepted through layout, not CSS conformance or pixels.
+use canto_canvas::ui::Ui;
+use std::collections::BTreeSet;
+
+const STANDARD: &[(&str, &str)] = &[
+    (
+        "box",
+        "
+        box-sizing: border-box; direction: ltr; position: relative; z-index: 2;
+        inset: 4px auto; top: 6px; right: auto; bottom: auto; left: 1%;
+        width: 70%; height: auto; min-width: 120px; max-width: 40rem;
+        min-height: 5rem; max-height: 60vh; aspect-ratio: 16 / 9;
+        margin: 4px auto; margin-top: 1em; margin-right: 6px;
+        margin-bottom: 8px; margin-left: 2%;
+        padding: 8px 12px; padding-top: 10px; padding-right: 14px;
+        padding-bottom: 8px; padding-left: 12px;
+        overflow: hidden; overflow-x: clip; overflow-y: auto;
+    ",
+    ),
+    (
+        "flex & alignment",
+        "
+        flex: 1 0 120px; flex-grow: 2; flex-shrink: 1; flex-basis: 25%;
+        flex-flow: row wrap; flex-direction: column; flex-wrap: nowrap;
+        gap: 4px 8px; row-gap: 4px; column-gap: 8px;
+        place-items: center; align-items: stretch; justify-items: start;
+        place-content: center; align-content: space-around; justify-content: space-between;
+        place-self: center; align-self: end; justify-self: start;
+    ",
+    ),
+    (
+        "grid",
+        r#"
+        display: grid;
+        grid-template-areas: "title title" "rail body";
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: 32px auto; grid-auto-flow: row dense;
+        grid-auto-columns: 80px; grid-auto-rows: minmax(24px, auto);
+        grid-area: body; grid-row: 2 / 3; grid-column: 1 / span 2;
+        grid-row-start: 2; grid-row-end: 3; grid-column-start: 1; grid-column-end: 3;
+    "#,
+    ),
+    (
+        "borders",
+        "
+        border: 1px solid #aaaaee;
+        border-color: #ccaaff; border-style: solid; border-width: 1px 2px;
+        border-top: 2px solid #cceeff; border-top-width: 2px;
+        border-top-color: #ddbbee; border-top-style: dotted;
+        border-right: 1px solid #ddaaff; border-right-width: 1px;
+        border-right-color: #ddccff; border-right-style: dashed;
+        border-bottom: 3px double #ccbbff; border-bottom-width: 3px;
+        border-bottom-color: #8888ee; border-bottom-style: double;
+        border-left: 2px solid #bb99ee; border-left-width: 2px;
+        border-left-color: #eeeedd; border-left-style: solid;
+        border-radius: 12px 8px; border-top-left-radius: 12px; border-top-right-radius: 8px;
+        border-bottom-left-radius: 6px; border-bottom-right-radius: 10px;
+    ",
+    ),
+    (
+        "paint & images",
+        "
+        background: #111120; background-color: rgb(16 16 32);
+        background-image: linear-gradient(135deg, #4433ff, #cc88ff);
+        background-position: center bottom; background-size: cover;
+        object-position: 50% 25%; object-fit: contain;
+        box-shadow: 0 4px 18px #00000044; text-shadow: 0 2px 4px #00000080;
+    ",
+    ),
+    (
+        "effects",
+        "
+        filter: contrast(1.1) saturate(120%); backdrop-filter: blur(8px);
+        clip-path: inset(0 round 8px); mix-blend-mode: screen; isolation: isolate;
+        mask: url('soft'); mask-image: url('shape'); mask-mode: alpha;
+    ",
+    ),
+    (
+        "typography",
+        r#"
+        font-family: "Inter", sans-serif; font-size: 16px; font-weight: 540;
+        font-style: italic; font-variation-settings: "wght" 600;
+        color: hsl(250 70% 60%); text-align: center; line-height: 1.3;
+        letter-spacing: 0.4px; white-space: nowrap; overflow-wrap: anywhere;
+        text-overflow: ellipsis; user-select: text;
+        text-decoration: underline; text-decoration-line: line-through;
+    "#,
+    ),
+    (
+        "motion",
+        r#"
+        transform: translateY(-3px) rotate(5deg); transform-origin: center center;
+        opacity: 0.85; transition: opacity 200ms ease-out;
+        offset-path: path("M 0 0 L 50 20"); offset-distance: 35%;
+        animation: pulse 2s linear; animation-duration: 900ms; animation-delay: 100ms;
+        animation-iteration-count: 3; animation-direction: alternate;
+        animation-timing-function: ease-in-out; animation-fill-mode: forwards;
+        animation-play-state: running; animation-timeline: scroll();
+    "#,
+    ),
+];
+
+const EXTENSIONS: &[(&str, &str)] = &[("Canto motion", "layout-transition: 220ms ease-out;")];
+
+fn check(groups: &[(&str, &str)]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for &(category, declarations) in groups {
+        let css = format!(
+            "@keyframes pulse {{ from {{ opacity: 0.2 }} to {{ opacity: 1 }} }} #sample {{ {declarations} }}"
+        );
+        let mut ui = Ui::parse(
+            "<Window><Box id='sample'><Text>Canvas</Text></Box></Window>",
+            &css,
+        )
+        .unwrap_or_else(|e| panic!("{category} parse: {e}"));
+        ui.try_layout(960., 640.)
+            .unwrap_or_else(|e| panic!("{category} layout: {e}"));
+        for item in declarations
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let (key, _) = item.split_once(':').unwrap();
+            assert!(
+                ui.computed(1).contains_key(key),
+                "{category}: missing {key}"
+            );
+            assert!(names.insert(key.to_owned()), "duplicate property {key}");
+        }
+    }
+    names
+}
+
+#[test]
+fn property_smoke_catalog() {
+    let standard = check(STANDARD);
+    let extensions = check(EXTENSIONS);
+    assert!(standard.is_disjoint(&extensions));
+    println!(
+        "Standard CSS names = {}, Canto extensions = {}",
+        standard.len(),
+        extensions.len()
+    );
+    assert_eq!((standard.len(), extensions.len()), (134, 1));
+}
