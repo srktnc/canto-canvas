@@ -1,6 +1,6 @@
 # Native rounded tile benchmark
 
-Apple M4 Max, macOS arm64, Metal, Rust 1.100.1, Rust release build at `c4daee7`, Qt benchmark at `175ccf9`. All paths draw 26 × 23 rounded rectangles in 40 columns on black at 1280 × 800 physical pixels, RGBA8, 1× scale.
+Apple M4 Max, macOS arm64, Metal, Rust 1.100.1, Rust release build at `9a2ee6b`, Qt benchmark at `17ce3da`. All paths draw 26 × 23 rounded rectangles in 40 columns on black at 1280 × 800 physical pixels, RGBA8, 1× scale.
 
 **Each cell gives p50 / p95 wall time in milliseconds. Lower is better.** We ran each case three times. Each run warmed up 20 frames and measured 120 forced frames. The table reports the median of the three p50s and separately the median of the three p95s. [Per-run results](results.csv) are included for auditing.
 
@@ -17,7 +17,7 @@ The static case still forces a redraw. Group moves the entire grid by 12 px. Til
 
 ## Retained scene results
 
-The phase 8 medians for 1,000 boxes were 0.347 ms static, 0.423 ms grouped and 0.488 ms individually animated. These earlier results are stored at commit `376942c`. The release candidate measured 0.220, 0.274 and 0.432 ms under the same protocol in a later session. The static and group targets of 0.200 ms remain open. The separate 1 ms goal for individual animation was met in all three runs.
+The phase 8 medians for 1,000 boxes were 0.347 ms static, 0.423 ms grouped and 0.488 ms individually animated. These earlier results are stored at commit `1f75e8a`. The release candidate measured 0.220, 0.274 and 0.432 ms under the same protocol in a later session. The static and group targets of 0.200 ms remain open. The separate 1 ms goal for individual animation was met in all three runs.
 
 A compatible static leaf group now keeps its instance buffer. The renderer sends parent translation separately. A GPU test verifies that moving a group does not re-upload child geometry and that picking follows the result. The accelerated path issues one instanced box draw, verified at the two endpoints. Timing and input are still handled on the CPU and all benchmarks request full frames. A forced redraw is different from an idle window.
 

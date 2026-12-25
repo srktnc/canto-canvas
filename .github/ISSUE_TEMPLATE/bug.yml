@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a reproducible Canto issue
+labels: [bug]
+body:
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Give the smallest view, stylesheet or command that reproduces this. Remove any secrets or personal information.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version, OS and GPU
+      placeholder: Git revision, Rust version, platform and graphics backend

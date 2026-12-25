@@ -44,12 +44,14 @@
     <div>
       <p class="eyebrow">01 / Quickstart</p>
       <h2 id="start-title">Your first window</h2>
-      <p>Use a current stable Rust toolchain and a desktop with a wgpu-compatible adapter. Run the first command from the repository root.</p>
+      <p>Use a current stable Rust toolchain and a desktop with a wgpu-compatible adapter. Clone the project or start with the cargo command in an existing checkout.</p>
       <p>The first build downloads Cargo dependencies unless they are already cached. This guide and its screenshots work offline.</p>
     </div>
     <div>
       <h3>Open Motion Studio</h3>
-      <pre><code>cargo run --release --locked -- --live</code></pre>
+      <pre><code>git clone https://github.com/srktnc/canto-canvas.git
+cd canto-canvas
+cargo run --release --locked -- --live</code></pre>
       <p>Save a change to <a href="../demo/studio.css">studio.css</a> or <a href="../demo/studio.ui">studio.ui</a>. The Rust model stays in memory. Press <kbd>I</kbd> to inspect a control, <kbd>T</kbd> to switch themes or <kbd>R</kbd> to replay the entrance.</p>
       <h3>Create a standalone counter</h3>
       <pre><code>cargo install --path . --bin canto --locked

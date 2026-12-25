@@ -1,10 +1,31 @@
 # Canto Canvas
 
-**1.0.0-rc.1** · [Offline guide](docs/index.html) · [CSS reference](CSS_SUPPORT.md) · [Release checks](docs/release.md)
+[![Desktop checks](https://github.com/srktnc/canto-canvas/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/srktnc/canto-canvas/actions/workflows/verify.yml)
+[![Release candidate](https://img.shields.io/badge/release-1.0.0--rc.1-c5afff)](https://github.com/srktnc/canto-canvas/releases/tag/v1.0.0-rc.1)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+
+[Developer guide](https://srktnc.github.io/canto-canvas/) · [CSS reference](CSS_SUPPORT.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU drawing. Styles are tokenized by cssparser, layout is computed by Taffy and the canvas uses wgpu instancing and FemtoVG. No browser runtime is required.
 
 ![Motion Studio with animated curves, a transport bar and live style controls](docs/motion-studio.png)
+
+## Run from source
+
+Use stable Rust and a desktop GPU with a wgpu-compatible driver. The release candidate is available from GitHub. The project has been exercised on Apple silicon macOS. See [verification and platform limits](docs/release.md) before using it in production.
+
+```sh
+git clone https://github.com/srktnc/canto-canvas.git
+cd canto-canvas
+cargo run --locked --release
+```
+
+To add the engine to an existing Cargo project, pin the Git tag in your dependencies.
+
+```toml
+[dependencies]
+canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0.0-rc.1" }
+```
 
 ## Explore the release candidate
 
@@ -106,5 +127,7 @@ cargo run --release --locked --example bench
 ```
 
 The ignored GPU tests cover WGSL error recovery, image reuse, batch ordering, partial updates and fallback rendering. See [benchmark results and reproduction steps](comparisons/README.md) for a separate matched workload.
+
+## License
 
 Source is available under either the [MIT license](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). Inter and DM Serif Display are bundled under the SIL Open Font License. See [Inter](fonts/inter.txt) and [DM Serif Display](fonts/dmserifdisplay.txt).

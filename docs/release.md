@@ -1,6 +1,6 @@
-# Local release candidate
+# Release candidate verification
 
-The source package is licensed under MIT OR Apache-2.0. The bundled fonts carry separate SIL Open Font Licenses in the fonts directory. The source archive, local macOS binaries and Git checkout are separate deliverables. No registry upload, Git push, tag or public deployment is part of verification.
+The source package is licensed under MIT OR Apache-2.0. The bundled fonts carry separate SIL Open Font Licenses in the fonts directory. The source archive, local macOS binaries and Git checkout are separate deliverables. The GitHub prerelease distributes source. Registry publication is a separate maintainer action.
 
 ## Reproduce locally
 

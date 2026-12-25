@@ -1,6 +1,6 @@
 # Canto Canvas CSS support
 
-This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `01077df` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 250 standard property names and the Canto `layout-transition` extension through parsing and layout. It does not verify every value or rendered pixel.
+This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `437c0ca` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 250 standard property names and the Canto `layout-transition` extension through parsing and layout. It does not verify every value or rendered pixel.
 
 ## 1. Rules and values
 
