@@ -96,6 +96,8 @@ pub struct Editor {
     reveal: bool,
     preedit: Preedit,
     caret_rect: Rect,
+    folds: Vec<Range<usize>>,
+    fold_revision: u64,
 }
 impl Editor {
     pub fn new(text: &str, multiline: bool) -> Self {
@@ -116,7 +118,70 @@ impl Editor {
             reveal: true,
             preedit: Preedit::default(),
             caret_rect: Rect::default(),
+            folds: vec![],
+            fold_revision: 0,
         }
+    }
+    /// Keep the first line and collapse the remaining rows. Editing reopens
+    /// folded ranges so a stale source range cannot conceal newly inserted text.
+    pub fn toggle_fold(&mut self, range: Range<usize>) -> bool {
+        self.refresh_folds();
+        if range.len() < 2 || range.end > self.document.line_count() {
+            return false;
+        }
+        if let Some(i) = self.folds.iter().position(|r| *r == range) {
+            self.folds.remove(i);
+            return false;
+        }
+        self.folds
+            .retain(|r| r.end <= range.start || r.start >= range.end);
+        if range.contains(&self.document.row()) {
+            self.document
+                .move_to(self.document.line_range(range.start).start, false);
+        }
+        self.folds.push(range);
+        self.folds.sort_by_key(|r| r.start);
+        true
+    }
+    pub fn is_folded(&self, row: usize) -> bool {
+        self.folds.iter().any(|r| r.start == row)
+    }
+    pub fn reveal_caret(&mut self) {
+        self.folds
+            .retain(|r| self.document.row() <= r.start || self.document.row() >= r.end);
+        self.reveal = true;
+    }
+    fn refresh_folds(&mut self) {
+        if self.fold_revision != self.document.revision()
+            || self
+                .folds
+                .last()
+                .is_some_and(|r| r.end > self.document.line_count())
+        {
+            self.folds.clear();
+            self.fold_revision = self.document.revision();
+        }
+    }
+    fn source_row(&self, mut visual: usize) -> usize {
+        for r in &self.folds {
+            if visual > r.start {
+                visual += r.len() - 1
+            }
+        }
+        visual.min(self.document.line_count() - 1)
+    }
+    fn visual_row(&self, row: usize) -> usize {
+        row - self
+            .folds
+            .iter()
+            .map(|r| row.min(r.end).saturating_sub(r.start + 1))
+            .sum::<usize>()
+    }
+    fn move_lines(&mut self, delta: isize, extend: bool) {
+        let row = self.document.row();
+        let target = self.source_row(self.visual_row(row).saturating_add_signed(delta));
+        self.document
+            .move_vertical(target as isize - row as isize, extend)
     }
     pub fn focused(&self) -> bool {
         self.focus
@@ -163,13 +228,17 @@ impl Editor {
     }
     fn place(&mut self, c: &Canvas, extend: bool) {
         let r = self.content();
-        let row = (((self.pointer.1 - r.y + self.scroll.1) / LEADING).floor() as usize)
-            .min(self.document.line_count() - 1);
+        let row =
+            self.source_row(((self.pointer.1 - r.y + self.scroll.1) / LEADING).floor() as usize);
         let line = self.document.line(row);
         let map = self.caret_map(c, line, &self.paint(c));
         let pos =
             self.document.line_range(row).start + map.hit(self.pointer.0 - r.x + self.scroll.0);
-        self.document.move_to(pos, extend);
+        if self.mods.alt_key() && !extend {
+            self.document.add_selection(pos..pos);
+        } else {
+            self.document.move_to(pos, extend);
+        }
         self.reveal = true;
     }
     fn clipboard(&mut self, op: char) -> Result<(), arboard::Error> {
@@ -199,6 +268,9 @@ impl Editor {
         if command && let Key::Character(s) = key {
             match s.to_ascii_lowercase().as_str() {
                 "a" => self.document.select_all(),
+                "d" => {
+                    self.document.add_next();
+                }
                 "z" if shift => self.document.redo(),
                 "z" => self.document.undo(),
                 "y" => self.document.redo(),
@@ -212,6 +284,26 @@ impl Editor {
             }
             return true;
         }
+        let page = ((self.bounds.h / LEADING) as isize).max(1);
+        match key {
+            Key::Named(NamedKey::ArrowUp) => {
+                self.move_lines(-1, shift);
+                return true;
+            }
+            Key::Named(NamedKey::ArrowDown) => {
+                self.move_lines(1, shift);
+                return true;
+            }
+            Key::Named(NamedKey::PageUp) => {
+                self.move_lines(-page, shift);
+                return true;
+            }
+            Key::Named(NamedKey::PageDown) => {
+                self.move_lines(page, shift);
+                return true;
+            }
+            _ => (),
+        }
         let d = &mut self.document;
         match key {
             Key::Named(NamedKey::Backspace) => d.delete(false),
@@ -224,14 +316,6 @@ impl Editor {
             }
             Key::Named(NamedKey::ArrowLeft) => d.move_horizontal(false, shift),
             Key::Named(NamedKey::ArrowRight) => d.move_horizontal(true, shift),
-            Key::Named(NamedKey::ArrowUp) => d.move_vertical(-1, shift),
-            Key::Named(NamedKey::ArrowDown) => d.move_vertical(1, shift),
-            Key::Named(NamedKey::PageUp) => {
-                d.move_vertical(-((self.bounds.h / LEADING) as isize).max(1), shift)
-            }
-            Key::Named(NamedKey::PageDown) => {
-                d.move_vertical(((self.bounds.h / LEADING) as isize).max(1), shift)
-            }
             Key::Named(NamedKey::Home) => d.move_to(
                 if command {
                     0
@@ -292,7 +376,7 @@ impl Editor {
                         return false;
                     }
                     self.focus(w, true);
-                    self.dragging = true;
+                    self.dragging = !self.mods.alt_key();
                     self.place(c, self.mods.shift_key());
                 } else if self.dragging {
                     self.dragging = false
@@ -330,7 +414,11 @@ impl Editor {
             }
             WindowEvent::KeyboardInput { event, .. } if self.focus && event.state.is_pressed() => {
                 if event.logical_key == Key::Named(NamedKey::Escape) {
-                    self.focus(w, false);
+                    if self.document.caret_count() > 1 {
+                        self.document.clear_secondary()
+                    } else {
+                        self.focus(w, false)
+                    }
                 } else if self.preedit.text.is_empty()
                     && !self.key(event.logical_key.as_ref(), event.text.as_deref())
                 {
@@ -351,13 +439,28 @@ impl Editor {
         }
     }
     pub fn draw(&mut self, c: &mut Canvas, bounds: Rect) {
+        let highlight = self.highlight;
+        self.draw_styled(c, bounds, |row, line| {
+            highlight.map(|f| f(row, line)).unwrap_or_default()
+        });
+    }
+    /// Draw with a host-provided style callback scoped to visible source lines.
+    pub fn draw_styled(
+        &mut self,
+        c: &mut Canvas,
+        bounds: Rect,
+        mut style: impl FnMut(usize, &str) -> Vec<Span>,
+    ) {
+        self.refresh_folds();
+        if self.reveal {
+            self.reveal_caret()
+        }
         self.bounds = bounds;
         let r = self.content();
         let document = &self.document;
         let paint = self.paint(c);
-        let selection = document.selection();
         let row = document.row();
-        let caret_y = row as f32 * LEADING;
+        let caret_y = self.visual_row(row) as f32 * LEADING;
         let active = document.line(row);
         let caret_x = self
             .caret_map(c, active, &paint)
@@ -372,10 +475,11 @@ impl Editor {
                 .max(0.);
             self.reveal = false;
         }
+        let display_count = self.visual_row(document.line_count());
         self.scroll.1 = self
             .scroll
             .1
-            .clamp(0., (document.line_count() as f32 * LEADING - r.h).max(0.));
+            .clamp(0., (display_count as f32 * LEADING - r.h).max(0.));
         self.caret_rect = Rect::new(
             r.x + caret_x - self.scroll.0,
             r.y + caret_y - self.scroll.1 + 3.,
@@ -389,11 +493,12 @@ impl Editor {
         );
         c.rect(bounds.inset(1.), 9., &Paint::color(Color::hex("111119")));
         let start = (self.scroll.1 / LEADING).floor() as usize;
-        let end = (start + (r.h / LEADING).ceil() as usize + 1).min(document.line_count());
+        let end = (start + (r.h / LEADING).ceil() as usize + 1).min(display_count);
         if self.line_numbers {
             let p = c.font(Color::hex("8787a1"), 12., 440., false);
-            for i in start..end {
-                let y = r.y + LEADING * i as f32 - self.scroll.1;
+            for visual in start..end {
+                let i = self.source_row(visual);
+                let y = r.y + LEADING * visual as f32 - self.scroll.1;
                 if y + LEADING <= r.y + r.h && y >= r.y {
                     c.text(
                         Rect::new(self.bounds.x, y, 44., LEADING),
@@ -417,25 +522,45 @@ impl Editor {
                 Align::Left,
             );
         }
-        for i in start..end {
+        for visual in start..end {
+            let i = self.source_row(visual);
             let text = document.line(i);
             let range = document.line_range(i);
-            let y = r.y + LEADING * i as f32 - self.scroll.1;
+            let y = r.y + LEADING * visual as f32 - self.scroll.1;
             let line = Rect::new(r.x - self.scroll.0, y, r.w + self.scroll.0, LEADING);
             if i == row && self.focus && self.line_numbers {
                 c.rect(line, 0., &Paint::color(Color::hex("ffffff0b")));
             }
-            let mark = self
-                .highlight
-                .map(|style| style(i, text))
-                .unwrap_or_default();
-            let map = if !mark.is_empty() || !selection.is_empty() {
+            let mark = style(i, text);
+            let selection = document.selection();
+            let map = if !mark.is_empty() || !selection.is_empty() || document.caret_count() > 1 {
                 self.caret_map(c, text, &paint)
             } else {
                 LineMap::default()
             };
-            if !selection.is_empty() && range.end >= selection.start && range.start < selection.end
-            {
+            for (index, selection) in document.selections().enumerate() {
+                if selection.is_empty() {
+                    if self.focus
+                        && index != 0
+                        && selection.start >= range.start
+                        && selection.start <= range.end
+                    {
+                        c.rect(
+                            Rect::new(
+                                line.x + map.caret(selection.start - range.start),
+                                y + 3.,
+                                1.5,
+                                LEADING - 6.,
+                            ),
+                            0.,
+                            &Paint::color(Color::hex("d6caff")),
+                        );
+                    }
+                    continue;
+                }
+                if range.end < selection.start || range.start >= selection.end {
+                    continue;
+                }
                 let start = selection.start.saturating_sub(range.start);
                 let stop = (selection.end - range.start).min(text.len());
                 for (x, width) in map.highlight(start..stop) {
@@ -447,6 +572,14 @@ impl Editor {
                 }
             }
             c.text(line, text, paint.clone(), Align::Left);
+            if self.is_folded(i) {
+                c.text(
+                    Rect::new(r.x + r.w - 60., y, 46., LEADING),
+                    "•••",
+                    c.font(Color::hex("baadff"), 12., 500., false),
+                    Align::Right,
+                );
+            }
             for span in mark {
                 let mut p = paint.clone();
                 p.set_color(span.ink);
@@ -497,6 +630,19 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn folds_skip_hidden_rows_and_clear_on_edit() {
+        let mut e = Editor::new("a\nb\nc\nd\ne\nf\ng", true);
+        assert!(e.toggle_fold(0..3));
+        assert!(e.toggle_fold(4..6));
+        assert_eq!(e.visual_row(7), 4);
+        assert_eq!(e.source_row(3), 6);
+        e.move_lines(1, false);
+        assert_eq!(e.document.row(), 3);
+        e.document.insert("β");
+        e.refresh_folds();
+        assert!(e.folds.is_empty());
+    }
     #[test]
     fn keyboard_typing_navigation_and_highlighting() {
         let mut editor = Editor::new("", true);
