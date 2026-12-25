@@ -222,6 +222,22 @@ pub(crate) struct Decoration {
     bg_pos: Option<[Length; 2]>,
 }
 impl Decoration {
+    pub fn solid_box(&self, rect: Rect, fill: Color) -> Option<crate::paint::SolidBox> {
+        if !self.backgrounds.is_empty() || !self.box_shadows.is_empty() || self.isolates() {
+            return None;
+        }
+        let (radius, width, stroke) = self.border.uniform(rect)?;
+        if fill.a <= 0. && width <= 0. {
+            return None;
+        }
+        Some(crate::paint::SolidBox {
+            rect,
+            radius,
+            fill,
+            stroke,
+            width,
+        })
+    }
     pub fn border_widths(&self) -> [f32; 4] {
         self.border.widths()
     }

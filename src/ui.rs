@@ -44,6 +44,17 @@ pub struct Element {
     motion: Option<Motion>,
 }
 impl Element {
+    fn batch_box(&self) -> Option<crate::paint::SolidBox> {
+        if !self.children.is_empty()
+            || !self.text.is_empty()
+            || self.visual.opacity != 1.
+            || self.style.layout.display == taffy::Display::None
+            || matches!(self.tag.as_str(), "Canvas" | "Image" | "Slider")
+        {
+            return None;
+        }
+        self.style.decoration.solid_box(self.bounds, self.visual.bg)
+    }
     fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         let [a, b, c, d, _, _] = self.world.0;
         ((a * d - b * c).abs() >= 1e-6).then(|| self.world.inverse().transform_point(x, y))
@@ -537,13 +548,14 @@ impl Ui {
         mut custom: impl FnMut(&mut Canvas, &Element),
     ) {
         self.update(elapsed.as_secs_f64());
-        self.draw_node(0, c, &mut custom);
+        self.draw_node(0, c, &mut custom, c.can_batch());
     }
     fn draw_node(
         &self,
         index: usize,
         c: &mut Canvas,
         custom: &mut impl FnMut(&mut Canvas, &Element),
+        batch: bool,
     ) {
         let el = &self.elements[index];
         let s = &el.style;
@@ -608,8 +620,37 @@ impl Ui {
             custom(c, el);
             c.vg.restore();
         }
-        for &child in &el.children {
-            self.draw_node(child, c, custom);
+        // Only adjacent leaves may be combined. Render everything before
+        // and after the run in order, without flattening a captured layer.
+        let batch = batch
+            && el.visual.opacity == 1.
+            && !s.decoration.isolates()
+            && clip.x == taffy::Overflow::Visible
+            && clip.y == taffy::Overflow::Visible;
+        let mut children = el.children.as_slice();
+        while let Some((&first, rest)) = children.split_first() {
+            if batch && children.len() >= 16 {
+                let count = children
+                    .iter()
+                    .take_while(|&&i| {
+                        let child = &self.elements[i];
+                        child
+                            .batch_box()
+                            .is_some_and(|shape| c.push_box(shape, child.world))
+                    })
+                    .count();
+                if count != 0 {
+                    if !c.submit_boxes() {
+                        for &i in &children[..count] {
+                            self.draw_node(i, c, custom, false);
+                        }
+                    }
+                    children = &children[count..];
+                    continue;
+                }
+            }
+            self.draw_node(first, c, custom, batch);
+            children = rest;
         }
         if el.visual.opacity < 1. {
             c.vg.end_layer();

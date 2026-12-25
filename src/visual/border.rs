@@ -115,6 +115,22 @@ pub(super) struct Border {
     radii: [Option<Length>; 4],
 }
 impl Border {
+    pub fn uniform(&self, r: Rect) -> Option<(f32, f32, Color)> {
+        let side = self.sides[0];
+        let radii = self.radii(r);
+        if !self.sides.iter().all(|&s| s == side)
+            || !radii.iter().all(|&n| n == radii[0])
+            || !matches!(side.style, Stroke::None | Stroke::Solid)
+        {
+            return None;
+        }
+        let width = if side.style == Stroke::Solid && side.width.is_none() && side.color.is_some() {
+            1.
+        } else {
+            side.thickness()
+        };
+        Some((radii[0], width, side.color.unwrap_or_else(Color::white)))
+    }
     pub fn widths(&self) -> [f32; 4] {
         self.sides.map(Side::thickness)
     }

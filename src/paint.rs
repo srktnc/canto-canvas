@@ -1,4 +1,6 @@
+mod boxes;
 use crate::window::Gpu;
+pub(crate) use boxes::SolidBox;
 pub use femtovg::{Align, Baseline, Color, Paint, Path};
 use femtovg::{FontId, renderer::WGPURenderer};
 
@@ -21,8 +23,45 @@ impl Rect {
     }
 }
 
+/// The raw vector API remains available via dereferencing. A caller that
+/// changes its state before Ui::draw may have established a custom clip,
+/// layer or blend mode, so that UI pass must stay on the vector backend.
+pub struct Vectors {
+    raw: femtovg::Canvas<WGPURenderer>,
+    touched: bool,
+}
+impl std::ops::Deref for Vectors {
+    type Target = femtovg::Canvas<WGPURenderer>;
+    fn deref(&self) -> &Self::Target {
+        &self.raw
+    }
+}
+impl std::ops::DerefMut for Vectors {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.touched = true;
+        &mut self.raw
+    }
+}
+
+struct Frame {
+    target: wgpu::Texture,
+    scale: f32,
+}
+
+#[derive(Default, Debug, Clone, Copy)]
+pub struct BatchStats {
+    pub draws: usize,
+    pub instances: usize,
+}
+
 pub struct Canvas {
-    pub vg: femtovg::Canvas<WGPURenderer>,
+    pub vg: Vectors,
+    frame: Option<Frame>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    boxes: boxes::Boxes,
+    stats: BatchStats,
+    batch_enabled: bool,
     pub sans: FontId,
     pub serif: FontId,
     pub(crate) fonts: std::collections::HashMap<u64, FontId>,
@@ -39,7 +78,16 @@ impl Canvas {
             .add_font_mem(include_bytes!("../fonts/dmserifdisplay.ttf"))
             .unwrap();
         Self {
-            vg,
+            vg: Vectors {
+                raw: vg,
+                touched: false,
+            },
+            frame: None,
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            boxes: Default::default(),
+            stats: Default::default(),
+            batch_enabled: true,
             sans,
             serif,
             images: Default::default(),
@@ -92,9 +140,57 @@ impl Canvas {
         self.vg.clear_rect(0, 0, w, h, Color::black());
         self.vg.save();
         self.vg.scale(scale, scale);
+        self.stats = BatchStats::default();
+        self.vg.touched = false;
+        self.frame = Some(Frame {
+            target: target.clone(),
+            scale,
+        });
         draw(self, Rect::new(0., 0., w as f32 / scale, h as f32 / scale));
+        self.frame = None;
         self.vg.restore();
         gpu.queue.submit(self.vg.flush_to_output(target));
+    }
+    /// Disable to compare against the original vector rasterizer.
+    pub fn set_batching(&mut self, enabled: bool) {
+        self.batch_enabled = enabled;
+    }
+    pub fn batch_stats(&self) -> BatchStats {
+        self.stats
+    }
+    pub(crate) fn can_batch(&self) -> bool {
+        self.batch_enabled
+            && !self.vg.touched
+            && self.frame.as_ref().is_some_and(|f| {
+                matches!(
+                    f.target.format(),
+                    wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm
+                ) && f.target.sample_count() == 1
+                    && f.target.mip_level_count() == 1
+                    && f.target.depth_or_array_layers() == 1
+            })
+    }
+    pub(crate) fn push_box(&mut self, shape: SolidBox, m: femtovg::Transform2D) -> bool {
+        let f = self.frame.as_ref().unwrap();
+        if let Some(instance) = shape.transformed(m, f.scale, &f.target) {
+            self.boxes.push(instance);
+            true
+        } else {
+            false
+        }
+    }
+    pub(crate) fn submit_boxes(&mut self) -> bool {
+        // A short run is cheaper to draw in the current vector pass.
+        if self.boxes.len() < 16 {
+            self.boxes.clear();
+            return false;
+        }
+        let target = &self.frame.as_ref().unwrap().target;
+        self.stats.instances += self.boxes.len();
+        self.stats.draws += 1;
+        self.queue.submit(self.vg.flush_to_output(target));
+        self.boxes.draw(&self.device, &self.queue, target);
+        true
     }
     pub fn rect(&mut self, r: Rect, radius: f32, paint: &Paint) {
         let mut path = Path::new();

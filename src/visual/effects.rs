@@ -223,6 +223,10 @@ impl Effects {
     }
 }
 impl Decoration {
+    pub fn isolates(&self) -> bool {
+        let fx = &self.effects;
+        fx.clip.is_some() || fx.backdrop != 0. || fx.group() || !fx.filters.is_empty()
+    }
     /// Caller saves state before begin() and restores it after end().
     pub fn begin(&self, c: &mut Canvas, r: Rect) {
         let fx = &self.effects;
