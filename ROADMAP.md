@@ -14,3 +14,30 @@ The [developer guide](https://srktnc.github.io/canto-canvas/) and [release check
 | 28. Verification | [CI](https://github.com/srktnc/canto-canvas/actions), [reproduction steps](comparisons/README.md), local source package and GPU regressions | A stable tag requires API sign-off, longer soak and memory checks and real hardware validation across platforms |
 
 Source is released under MIT OR Apache-2.0. The maintainer handles any crates.io upload separately.
+
+## Development branch
+
+These changes follow RC2. The final column tracks what still needs implementation or verification before a stable release.
+
+| Phase | Available to try | Open work |
+| --- | --- | --- |
+| 29. Rendering | [Retained GPU bundles](src/paint/boxes.rs) and buffer invalidation | Frame budgets, input latency and memory measurements across adapters |
+| 30. Applications | [Journal](docs/application.md), routes, typed settings, scopes, asynchronous resources and undo | Broader application lifecycle and recovery testing |
+| 31. Components | [Named slots and bindings](docs/components.md), static component reload | Rebuilds for generated Rust types |
+| 32. CSS | [334 CSS names, 42 draft names and one extension](CSS_SUPPORT.md), containment, local filters and plane projection | 400-name goal, general perspective and browser compatibility |
+| 33. Materials | [Live WGSL, refraction, particles and sampled textures](docs/graphics.md) | Applications still supply decoded video and 3D content |
+| 34. Controls | [Editable data, trees, graphs, plots and terminal sessions](docs/data-widgets.md) | Full terminal UI, advanced docking and rich document editing |
+| 35. Studio | [Groups, layout, paths, gradients, easing and bindings](docs/studio.md) | Linked instances, shader graphs and general XML round trips |
+| 36. Platforms | [WebGPU, iOS simulator build, Android activity and touch](docs/portable.md) | Mobile packages and hardware input validation |
+| 37. Tools | [Editor packages](editors/vscode/README.md), templates and [stdio inspection](docs/portable.md#local-tools) | Marketplace publication and full JetBrains integration |
+| 38. Stable release | [Build and package checks](docs/release.md) | API review, long-running tests, signed distribution and device qualification |
+
+### Render timing sample
+
+One local run per build on an Apple M4 Max using Metal, 1280 × 800, 20 warmups and 120 forced frames per case. Values are median wall time in milliseconds for 1,000 tiles, including the GPU wait and excluding presentation. See the [benchmark setup](comparisons/README.md) for the workload. The two runs do not isolate individual code changes.
+
+| Motion | Before | Development | Target |
+| --- | ---: | ---: | ---: |
+| Static | 0.233 | 0.222 | 0.100 |
+| Group | 0.296 | 0.273 | 0.150 |
+| Independent | 0.514 | 0.432 | 0.250 |

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Cache retained render bundles and add named containers, local SVG effects and reloadable shader materials.
+- Add a journal example, named slots, two-way bindings, grid and tree models, graphs and plots.
+- Extend Studio with nested groups, snapping, layout tools, paint controls and typed bindings.
+- Add Orbit platform examples, optional desktop terminal and gamepad support, local editor packages and stdio layout inspection.
+
 ## 1.0.0-rc.2
 
 - Added native window backdrops and a keyboard launcher with optional global activation.

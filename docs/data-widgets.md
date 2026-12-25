@@ -33,3 +33,13 @@ let mut tree = Tree::new(vec![
 When `tree.draw(panel, area)` returns a branch ID, fetch its children once. Pass them to `tree.resolve(id, Some(children))`. An empty list makes the branch a leaf. A failed load can use `tree.resolve(id, None)` to enable a retry. A branch can close while the request runs and reopen later with the cached children. Duplicate IDs are rejected before modifying the tree.
 
 Drag a row onto another row to insert the dragged subtree before the target, including across parents. The same operation is available as `tree.move_before(source, target)`. Cycles are rejected. `tree.visible()` exposes the expanded order as ID and depth pairs. The host owns persistence, keyboard shortcuts and accessibility integration.
+
+## Graphs and charts
+
+Insert stable IDs and `Node { title, at }` values into [Graph](../src/widgets/graph.rs). Pass pointer positions relative to the drawing rectangle to `pointer` and `zoom_at`. Drag a node to move it or drag empty space to pan. Drag from a right port to a left port to connect nodes. Clicking a left port disconnects it. Each input accepts one source. The graph rejects cycles.
+
+`Plot::Line`, `Bars`, `Pie` and `Radar` take slices of numbers. `Candles` takes a slice of four-value arrays in open, high, low, close order. Supply the drawing rectangle and color to `draw`.
+
+## Terminal sessions
+
+The desktop `terminal` feature provides [Terminal](../src/terminal.rs). Start a trusted local program explicitly, forward input with `write`, call `poll` to process output and draw the cells from `screen`. The host owns input bindings and painting. Running a terminal gives its child process the permissions of the host application.

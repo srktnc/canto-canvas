@@ -1,0 +1,40 @@
+# Canto Orbit
+
+[Orbit](../examples/portable/main.rs) uses one Rust scene and a [declarative view](../examples/portable/view.ui) on desktop, web and mobile. Use the arrow keys or tap the buttons to change the counter. Two fingers rotate and scale the ring. A second contact cancels a pending button press.
+
+## Desktop
+
+Run `cargo run --locked --example portable`. For controller input add `--features gamepad`. On Linux install the libudev development package as well. If the host has no gamepad backend, the counter still accepts pointer and keyboard input.
+
+## WebGPU
+
+Use a WebGPU-capable browser on localhost. Match the wasm-bindgen CLI version to Cargo.lock. These commands assume the default Cargo target directory.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --locked --version 0.2.131
+cargo build --release --locked --target wasm32-unknown-unknown --example portable
+wasm-bindgen --target web --out-dir target/orbit-web target/wasm32-unknown-unknown/release/examples/portable.wasm
+cp examples/portable/index.html target/orbit-web/
+python3 -m http.server 8000 --bind 127.0.0.1 --directory target/orbit-web
+```
+
+Open [Orbit](http://127.0.0.1:8000/) and press **+**. The counter should change from 0 to 1. Stop the server with Ctrl+C. The browser host attaches winit to the existing canvas and acquires the GPU asynchronously. The local smoke test used Chromium with software WebGPU.
+
+## Mobile build checks
+
+On an Apple silicon Mac with Xcode and an iOS simulator SDK, run
+
+```sh
+rustup target add aarch64-apple-ios-sim aarch64-linux-android
+cargo build --locked --target aarch64-apple-ios-sim --example portable
+cargo check --locked --target aarch64-linux-android --example orbit_android
+```
+
+The first command after setup links a simulator executable. The Android check covers the [NativeActivity entry point](../examples/portable/android.rs). A host APK needs an NDK-linked `liborbit_android.so` in the matching ABI directory and the [manifest](../examples/portable/AndroidManifest.xml). Device installation, signing, lifecycle testing and physical gamepad checks remain open.
+
+## Local tools
+
+Build `cargo build --release --locked --bin canto-mcp`. Set the absolute executable path in a local MCP client as a stdio command, without arguments. Each process keeps its own current view. Send `canto_set_view` with inline `ui` and `css`, then use `canto_layout` with optional integer `width` and `height` or `canto_inspect` with an element `id`. Invalid views leave the previous revision intact. Viewport dimensions range from 1 to 8192 and each line is limited to 256 KiB. The server has no file or command tools.
+
+To build a VSIX and a JetBrains TextMate grammar locally, follow the [editor instructions](../editors/vscode/README.md). These artifacts are for manual installation.

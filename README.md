@@ -27,6 +27,19 @@ To add the engine to an existing Cargo project, pin the Git tag in your dependen
 canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0.0-rc.2" }
 ```
 
+## Try the development branch
+
+The following examples require the main branch. The RC2 tag above preserves the earlier API.
+
+| Demo | Command |
+| --- | --- |
+| [Journal and live components](docs/application.md) | `cargo run --example app` |
+| [Liquid Light and live shaders](docs/graphics.md) | `cargo run --example materials` |
+| [Orbit, touch and WebGPU](docs/portable.md) | `cargo run --example portable` |
+| [Studio 3.0](docs/studio.md) | `cargo run --features desktop --bin canto-studio` |
+
+See [data controls, graphs and terminal sessions](docs/data-widgets.md) and [local editor tools](docs/portable.md#local-tools).
+
 ## New in RC2
 
 | Application | Run |
