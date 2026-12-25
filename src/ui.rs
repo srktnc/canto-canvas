@@ -28,6 +28,10 @@ pub struct Element {
     parent: Option<usize>,
     children: Vec<usize>,
     content: Rect,
+    scroll: (f32, f32),
+    limit: (f32, f32),
+    local_matrix: Transform2D,
+    progress: f32,
     pub(crate) world: Transform2D,
     node: NodeId,
     style: Style,
@@ -119,6 +123,10 @@ impl Ui {
             parent,
             children: vec![],
             content: Rect::default(),
+            scroll: (0., 0.),
+            limit: (0., 0.),
+            local_matrix: Transform2D::identity(),
+            progress: 0.,
             world: Transform2D::identity(),
             node,
             visual: style.base,
@@ -270,6 +278,10 @@ impl Ui {
                 l.size.width,
                 l.size.height,
             );
+            let e = &mut self.elements[i];
+            e.limit = (l.scroll_width(), l.scroll_height());
+            e.scroll.0 = e.scroll.0.min(e.limit.0);
+            e.scroll.1 = e.scroll.1.min(e.limit.1);
             let r = self.elements[i].bounds;
             let left = l.padding.left + l.border.left;
             let top = l.padding.top + l.border.top;
@@ -283,13 +295,72 @@ impl Ui {
     }
     fn update_transforms(&mut self) {
         for i in 0..self.elements.len() {
-            let el = &self.elements[i];
+            let (before, current) = self.elements.split_at_mut(i);
+            let el = &mut current[0];
             let mut m = el.visual.matrix(el.bounds);
+            let mut world = Transform2D::identity();
             if let Some(parent) = el.parent {
-                m *= self.elements[parent].world;
+                let p = &before[parent];
+                world = p.world;
+                let (mut dx, mut dy) = (-p.scroll.0, -p.scroll.1);
+                let style = &el.style.layout;
+                if style.position == taffy::Position::Fixed {
+                    dx = 0.;
+                    dy = 0.;
+                }
+                if style.position == taffy::Position::Sticky {
+                    let b = p.bounds;
+                    let r = el.bounds;
+                    let off = style.inset;
+                    if let Some(top) = off.top.resolve_to_option(b.h, |_, _| 0.) {
+                        dy = dy.max(b.y + top - r.y)
+                    }
+                    if let Some(left) = off.left.resolve_to_option(b.w, |_, _| 0.) {
+                        dx = dx.max(b.x + left - r.x)
+                    }
+                    if let Some(bottom) = off.bottom.resolve_to_option(b.h, |_, _| 0.) {
+                        dy = dy.min(b.y + b.h - bottom - r.y - r.h)
+                    }
+                    if let Some(right) = off.right.resolve_to_option(b.w, |_, _| 0.) {
+                        dx = dx.min(b.x + b.w - right - r.x - r.w)
+                    }
+                }
+                m.translate(dx, dy);
+                el.progress = if p.limit.1 > 0.
+                    && p.style.layout.overflow.y == taffy::Overflow::Scroll
+                {
+                    p.scroll.1 / p.limit.1
+                } else if p.limit.0 > 0. && p.style.layout.overflow.x == taffy::Overflow::Scroll {
+                    p.scroll.0 / p.limit.0
+                } else {
+                    p.progress
+                };
             }
-            self.elements[i].world = m;
+            el.local_matrix = m;
+            el.world = m * world;
         }
+    }
+    /// Positive deltas move toward later content. Bubble past a container at its limit.
+    pub fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+        let mut at = self.inspect_at(x, y);
+        while let Some(i) = at {
+            let el = &mut self.elements[i];
+            let overflow = el.style.layout.overflow;
+            let old = el.scroll;
+            if overflow.x == taffy::Overflow::Scroll {
+                el.scroll.0 = (old.0 + dx).clamp(0., el.limit.0)
+            }
+            if overflow.y == taffy::Overflow::Scroll {
+                el.scroll.1 = (old.1 + dy).clamp(0., el.limit.1)
+            }
+            if old != el.scroll {
+                self.update_transforms();
+                self.pointer(x, y, Pointer::Move);
+                return true;
+            }
+            at = el.parent;
+        }
+        false
     }
     pub fn inspect_at(&self, x: f32, y: f32) -> Option<usize> {
         self.hit(0, x, y, |_| true)
@@ -326,6 +397,12 @@ impl Ui {
         }
         let (a, b) = el.local(x, y)?;
         let r = el.bounds;
+        let clip = el.style.layout.overflow;
+        if (clip.x != taffy::Overflow::Visible && (a < r.x || a >= r.x + r.w))
+            || (clip.y != taffy::Overflow::Visible && (b < r.y || b >= r.y + r.h))
+        {
+            return None;
+        }
         for &child in el.children.iter().rev() {
             if let Some(j) = self.hit(child, x, y, accept) {
                 return Some(j);
@@ -416,8 +493,13 @@ impl Ui {
             }
             let motion = el.motion.get_or_insert_with(|| Motion::new(target));
             el.visual = motion.update(target, &s.transitions, now, &mut self.running);
-            s.animation
-                .apply(elapsed, &mut el.visual, &mut self.running);
+            if el.progress > 0. {
+                s.animation
+                    .apply_scrolled(elapsed, el.progress, &mut el.visual, &mut self.running)
+            } else {
+                s.animation
+                    .apply(elapsed, &mut el.visual, &mut self.running)
+            }
             s.path.apply(&mut el.visual);
             el.layout_motion.apply(
                 el.bounds,
@@ -460,7 +542,7 @@ impl Ui {
             return;
         }
         c.vg.save();
-        c.vg.set_transform(&el.visual.matrix(r));
+        c.vg.set_transform(&el.local_matrix);
         s.decoration.begin(c, r);
         if el.visual.opacity < 1. {
             let _ =
@@ -468,6 +550,21 @@ impl Ui {
         }
         let hover = Some(index) == self.hover;
         s.decoration.paint(c, r, el.visual.bg);
+        let clip = el.style.layout.overflow;
+        if clip.x != taffy::Overflow::Visible || clip.y != taffy::Overflow::Visible {
+            let (w, h) = self.size.unwrap_or((r.w, r.h));
+            let (x, width) = if clip.x == taffy::Overflow::Visible {
+                (-w, w * 3.)
+            } else {
+                (r.x, r.w)
+            };
+            let (y, height) = if clip.y == taffy::Overflow::Visible {
+                (-h, h * 3.)
+            } else {
+                (r.y, r.h)
+            };
+            c.vg.intersect_scissor(x, y, width, height);
+        }
         if el.tag == "Image" {
             s.decoration.image(c, r, &el.src);
         }
@@ -702,6 +799,31 @@ mod tests {
         ui.pointer(10., 15., Pointer::Down);
         ui.pointer(160., 55., Pointer::Up);
         assert_eq!(ui.selected_text(), Some("Hello World"));
+    }
+    #[test]
+    fn scroll_hit_testing_clipping_sticky_and_timeline() {
+        let mut ui = Ui::parse(
+            "<Box><Box id='port'><Text id='top'/><Button id='a'/><Button id='b'/></Box></Box>",
+            "
+        #port {height:100px; overflow:auto}
+        #top {height:20px; position:sticky; top:0;z-index:1}
+        Button {height:90px}
+        #b {animation:fade 1s linear forwards; animation-timeline:scroll()}
+        @keyframes fade{from{opacity:0}to{opacity:1}}",
+        )
+        .unwrap();
+        ui.layout(300., 300.);
+        assert_eq!(ui.inspect_at(30., 135.), Some(0));
+        assert!(ui.scroll(25., 75., 0., 50.));
+        ui.update(2.);
+        assert_eq!(ui.inspect_at(25., 10.), Some(2));
+        assert_eq!(ui.inspect_at(25., 70.), Some(4));
+        assert_eq!(ui.elements[4].visual.opacity, 0.5);
+        ui.pointer(25., 70., Pointer::Down);
+        assert_eq!(
+            ui.pointer(25., 70., Pointer::Up),
+            Some(Action::Click("b".into()))
+        );
     }
     #[test]
     fn reject_invalid_documents() {
