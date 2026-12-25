@@ -4,7 +4,7 @@ use crate::{
     style::Style,
 };
 use femtovg::{FontId, TextContext, TextDecoration};
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
 use std::{
     collections::HashMap,
     ops::Range,
@@ -20,6 +20,7 @@ struct Face {
 
 pub(crate) struct Fonts {
     ctx: TextContext,
+    revision: u64,
     sans: FontId,
     serif: FontId,
     extra: HashMap<String, Face>,
@@ -36,6 +37,7 @@ impl Default for Fonts {
             .unwrap();
         Self {
             ctx,
+            revision: 0,
             sans,
             serif,
             extra: HashMap::new(),
@@ -54,6 +56,7 @@ impl Fonts {
             .ctx
             .add_font_mem(bytes)
             .map_err(|e| format!("invalid font {name}: {e}"))?;
+        self.revision = self.revision.wrapping_add(1);
         self.extra.insert(
             name,
             Face {
@@ -102,6 +105,16 @@ enum Lead {
     Pixels(f32),
 }
 
+/// Each element retains only its last wrap, bounded to typical label and paragraph sizes.
+struct Wrap {
+    revision: u64,
+    size: f32,
+    weight: Option<f32>,
+    width: Option<f32>,
+    text: String,
+    lines: Rc<[Range<usize>]>,
+}
+
 #[derive(Clone)]
 pub(crate) struct TextStyle {
     families: Vec<String>,
@@ -114,6 +127,7 @@ pub(crate) struct TextStyle {
     wrap_word: bool,
     ellipsis: bool,
     pub selectable: bool,
+    wrap_cache: RefCell<Option<Rc<Wrap>>>,
 }
 
 impl Default for TextStyle {
@@ -129,6 +143,7 @@ impl Default for TextStyle {
             wrap_word: false,
             ellipsis: false,
             selectable: true,
+            wrap_cache: Default::default(),
         }
     }
 }
@@ -171,11 +186,13 @@ impl TextStyle {
     pub fn inherit(&self) -> Self {
         Self {
             ellipsis: false,
+            wrap_cache: Default::default(),
             ..self.clone()
         }
     }
 
     pub fn set(&mut self, key: &str, v: &str) -> Result<bool, String> {
+        self.wrap_cache.get_mut().take();
         let invalid = || format!("invalid {key}: {v}");
         match key {
             "font-family" => self.families = families(v)?,
@@ -317,7 +334,22 @@ impl TextStyle {
         }
     }
 
-    fn lines(&self, fonts: &Fonts, text: &str, p: &Paint, width: Option<f32>) -> Vec<Range<usize>> {
+    fn lines(
+        &self,
+        fonts: &Fonts,
+        text: &str,
+        p: &Paint,
+        width: Option<f32>,
+    ) -> Rc<[Range<usize>]> {
+        if let Some(cache) = self.wrap_cache.borrow().as_ref()
+            && cache.revision == fonts.revision
+            && cache.width == width
+            && cache.size == p.font_size()
+            && cache.weight == p.font_weight()
+            && cache.text == text
+        {
+            return cache.lines.clone();
+        }
         let mut lines = Vec::new();
         let mut start = 0;
         for paragraph in text.split('\n') {
@@ -354,6 +386,17 @@ impl TextStyle {
                 lines.push(start..end)
             }
             start = end + 1;
+        }
+        let lines: Rc<[_]> = lines.into();
+        if text.len() <= 8192 && lines.len() <= 128 {
+            self.wrap_cache.replace(Some(Rc::new(Wrap {
+                size: p.font_size(),
+                weight: p.font_weight(),
+                width,
+                revision: fonts.revision,
+                text: text.into(),
+                lines: lines.clone(),
+            })));
         }
         lines
     }
@@ -400,7 +443,7 @@ impl TextStyle {
         let leading = self.leading(p.font_size());
         let top = r.y + (r.h - lines.len() as f32 * leading).max(0.) * 0.5;
         lines
-            .into_iter()
+            .iter()
             .enumerate()
             .map(|(i, range)| {
                 let mut end = range.end;
@@ -456,16 +499,11 @@ impl TextStyle {
         else {
             return 0;
         };
-        let mut previous = 0.;
         let source = &text[line.start..line.end];
-        for (i, g) in source.grapheme_indices(true) {
-            let width = fonts.width(&source[..i + g.len()], &p);
-            if x < line.bounds.x + (previous + width) * 0.5 {
-                return line.start + i;
-            }
-            previous = width;
-        }
-        line.end
+        let Ok(metrics) = fonts.ctx.measure_text(0., 0., source, &p) else {
+            return line.start;
+        };
+        line.start + LineMap::new(source, &metrics).hit(x - line.bounds.x)
     }
 
     pub fn draw(
@@ -490,13 +528,18 @@ impl TextStyle {
                 let lo = range.start.max(line.start);
                 let hi = range.end.min(line.end);
                 if lo < hi && text.is_char_boundary(lo) && text.is_char_boundary(hi) {
-                    let start = fonts.width(&text[line.start..lo], &metrics);
-                    let end = fonts.width(&text[line.start..hi], &metrics);
-                    c.rect(
-                        Rect::new(b.x + start, b.y, end - start, b.h),
-                        1.,
-                        &Paint::color(Color::rgba(107, 135, 255, 115)),
-                    );
+                    let source = &text[line.start..line.end];
+                    if let Ok(layout) = fonts.ctx.measure_text(0., 0., source, &metrics) {
+                        for (x, w) in LineMap::new(source, &layout)
+                            .highlight(lo - line.start..hi - line.start)
+                        {
+                            c.rect(
+                                Rect::new(b.x + x, b.y, w, b.h),
+                                1.,
+                                &Paint::color(Color::rgba(107, 135, 255, 115)),
+                            );
+                        }
+                    }
                 }
             }
             let row = Rect::new(r.x, b.y, r.w, b.h);
@@ -504,6 +547,109 @@ impl TextStyle {
                 .text_shadows(c, row, &line.visible, &paint, s.align);
             c.text(row, &line.visible, paint.clone(), s.align);
         }
+    }
+}
+
+/// Mapping between byte offsets and visual advances on a shaped line. For
+/// ligatures spanning several graphemes split the cluster advance evenly.
+#[derive(Default)]
+pub(crate) struct LineMap {
+    stops: Vec<Cell>,
+}
+struct Cell {
+    start: usize,
+    end: usize,
+    left: f32,
+    right: f32,
+    rtl: bool,
+}
+impl LineMap {
+    pub fn new(line: &str, metrics: &femtovg::TextMetrics) -> Self {
+        let mut stops = Vec::new();
+        let levels = unicode_bidi::ParagraphBidiInfo::new(line, None).levels;
+        let mut boundaries: Vec<_> = line.grapheme_indices(true).map(|(i, _)| i).collect();
+        if boundaries.is_empty() {
+            return Self::default();
+        }
+        let mut clusters = Vec::<(usize, f32, f32)>::new();
+        for (i, g) in metrics.glyphs.iter().enumerate() {
+            let start = boundaries
+                .partition_point(|b| *b <= g.byte_index)
+                .saturating_sub(1);
+            let left = g.x - g.offset_x - metrics.x;
+            let right = metrics
+                .glyphs
+                .get(i + 1)
+                .map_or(metrics.width(), |next| next.x - next.offset_x - metrics.x);
+            if let Some(cluster) = clusters.last_mut()
+                && cluster.0 == start
+            {
+                cluster.2 = right
+            } else {
+                clusters.push((start, left, right))
+            }
+        }
+        let mut logical: Vec<_> = clusters.iter().map(|g| g.0).collect();
+        logical.sort_unstable();
+        logical.push(boundaries.len());
+        boundaries.push(line.len());
+        for (start, left, right) in clusters {
+            let end = logical[logical.partition_point(|g| *g <= start)];
+            let rtl = levels[boundaries[start]].is_rtl();
+            let step = (right - left) / (end - start) as f32;
+            for i in start..end {
+                let k = if rtl { end - 1 - (i - start) } else { i };
+                let x = left + step * (i - start) as f32;
+                stops.push(Cell {
+                    start: boundaries[k],
+                    end: boundaries[k + 1],
+                    left: x,
+                    right: x + step,
+                    rtl,
+                });
+            }
+        }
+        Self { stops }
+    }
+    pub fn hit(&self, x: f32) -> usize {
+        let Some(last) = self.stops.last() else {
+            return 0;
+        };
+        for c in &self.stops {
+            if x < c.left.midpoint(c.right) {
+                return if c.rtl { c.end } else { c.start };
+            }
+            if x < c.right {
+                return if c.rtl { c.start } else { c.end };
+            }
+        }
+        if last.rtl { last.start } else { last.end }
+    }
+    pub fn caret(&self, byte: usize) -> f32 {
+        if let Some(c) = self.stops.iter().find(|c| c.start == byte) {
+            return if c.rtl { c.right } else { c.left };
+        }
+        self.stops
+            .iter()
+            .find(|c| c.end == byte)
+            .map_or(0., |c| if c.rtl { c.left } else { c.right })
+    }
+    pub fn highlight(&self, range: Range<usize>) -> Vec<(f32, f32)> {
+        let mut spans = vec![];
+        let mut start = None;
+        let mut end = 0.;
+        for c in &self.stops {
+            if c.start < range.end && c.end > range.start {
+                start.get_or_insert(c.left);
+                end = c.right;
+            } else if let Some(x) = start.take() {
+                spans.push((x, end - x))
+            }
+        }
+        if let Some(x) = start {
+            spans.push((x, end - x))
+        }
+        spans
     }
 }
 
@@ -544,6 +690,29 @@ mod tests {
         assert_eq!(t.index_at(&fonts, r, text, &s, 999., 0.), 3);
     }
 
+    #[test]
+    fn layout_cache_invalidates_and_rtl_boundaries_reverse() {
+        let fonts = Fonts::default();
+        let mut style = TextStyle::default();
+        let p = style.paint(&fonts, None, 14., 450., Color::white());
+        let a = style.lines(&fonts, "ab cd", &p, Some(100.));
+        assert!(Rc::ptr_eq(
+            &a,
+            &style.lines(&fonts, "ab cd", &p, Some(100.))
+        ));
+        style.set("letter-spacing", "1px").unwrap();
+        assert!(!Rc::ptr_eq(
+            &a,
+            &style.lines(&fonts, "ab cd", &p, Some(100.))
+        ));
+        let txt = "אבג";
+        let metrics = fonts.ctx.measure_text(0., 0., txt, &p).unwrap();
+        let m = LineMap::new(txt, &metrics);
+        assert_eq!(m.hit(-1.), txt.len());
+        assert_eq!(m.hit(10000.), 0);
+        assert!(m.caret(0) > m.caret(txt.len()));
+        assert_eq!(m.highlight(0..txt.len()).len(), 1);
+    }
     #[test]
     fn wrap_preserves_graphemes_and_hard_breaks() {
         let fonts = Fonts::default();
