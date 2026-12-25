@@ -139,11 +139,12 @@ impl Sheet {
                     let id = self.layer(&head[1..])?;
                     self.collect(body, guards, parents, id)?;
                 }
-                "@media" | "@container" => {
+                "@media" | "@container" | "@supports" => {
                     let mut nested = guards.to_vec();
-                    for q in head[1..].split(|p| p.raw == "and") {
-                        nested.push((name == "@container", Query::parse(q)?));
-                    }
+                    nested.push((
+                        name == "@container",
+                        Query::parse(&head[1..], name == "@supports")?,
+                    ));
                     self.collect(body, &nested, parents, layer)?;
                 }
                 _ if name.starts_with('@') => return Err(format!("unsupported at-rule {name}")),

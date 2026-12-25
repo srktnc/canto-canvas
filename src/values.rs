@@ -9,6 +9,7 @@ pub struct Context {
     pub font: f32,
     pub root: f32,
     pub dark: bool,
+    pub color: crate::paint::Color,
 }
 impl Default for Context {
     fn default() -> Self {
@@ -18,25 +19,35 @@ impl Default for Context {
             font: 14.,
             root: 14.,
             dark: true,
+            color: crate::paint::Color::white(),
         }
     }
 }
 impl Context {
     fn relative(&self, s: &str) -> Option<f32> {
         let (w, h) = self.viewport;
-        for (unit, basis) in [
-            ("rem", self.root),
-            ("em", self.font),
-            ("vw", w / 100.),
-            ("vh", h / 100.),
-            ("vmin", w.min(h) / 100.),
-            ("vmax", w.max(h) / 100.),
-        ] {
-            if let Some(n) = s.strip_suffix(unit) {
-                return n.parse::<f32>().ok().map(|v| v * basis);
-            }
-        }
-        None
+        let (cw, ch) = self.parent;
+        let i = s.rfind(|c: char| !c.is_ascii_alphabetic())? + 1;
+        let factor = match &s[i..] {
+            "rem" => self.root,
+            "em" => self.font,
+            "vw" | "svw" | "lvw" | "dvw" | "vi" => w / 100.,
+            "vh" | "svh" | "lvh" | "dvh" | "vb" => h / 100.,
+            "vmin" => w.min(h) / 100.,
+            "vmax" => w.max(h) / 100.,
+            "cqi" | "cqw" => cw / 100.,
+            "cqb" | "cqh" => ch / 100.,
+            "cqmin" => cw.min(ch) / 100.,
+            "cqmax" => cw.max(ch) / 100.,
+            "in" => 96.,
+            "pc" => 16.,
+            "pt" => 96. / 72.,
+            "cm" => 96. / 2.54,
+            "mm" => 96. / 25.4,
+            "Q" => 96. / 101.6,
+            _ => return None,
+        };
+        s[..i].parse::<f32>().ok().map(|n| n * factor)
     }
     pub fn value(&self, parts: &[Part], vars: &Vars, key: &str) -> Result<String, String> {
         let mut budget = 8192usize;
@@ -52,7 +63,24 @@ impl Context {
     fn render(&self, parts: &[Part], basis: f32) -> Result<String, String> {
         let mut s = String::new();
         for p in parts {
-            if matches!(p.raw.as_str(), "calc(" | "min(" | "max(" | "clamp(") {
+            if p.raw == "light-dark(" {
+                let mut pair = p.children.split(|field| field.raw == ",");
+                let light = trim(pair.next().unwrap());
+                let dark = trim(pair.next().ok_or("missing dark value")?);
+                if pair.next().is_some() || light.is_empty() || dark.is_empty() {
+                    return Err("expected two light-dark values".into());
+                }
+                s.push_str(&self.render(if self.dark { dark } else { light }, basis)?);
+            } else if p.raw.eq_ignore_ascii_case("currentcolor") {
+                let c = self.color;
+                s.push_str(&format!(
+                    "#{:02x}{:02x}{:02x}{:02x}",
+                    (c.r * 255.).round() as u8,
+                    (c.g * 255.).round() as u8,
+                    (c.b * 255.).round() as u8,
+                    (c.a * 255.).round() as u8
+                ));
+            } else if matches!(p.raw.as_str(), "calc(" | "min(" | "max(" | "clamp(") {
                 let (n, dim) = self.math(std::slice::from_ref(p), basis)?;
                 s.push_str(&n.to_string());
                 if dim {

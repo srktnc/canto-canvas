@@ -7,7 +7,7 @@ const STANDARD: &[(&str, &str)] = &[
     (
         "box",
         "
-        box-sizing: border-box; direction: ltr; position: relative; z-index: 2;
+        color-scheme: light dark; box-sizing: border-box; direction: ltr; position: relative; z-index: 2;
         inset: 4px auto; top: 6px; right: auto; bottom: auto; left: 1%;
         width: 70%; height: auto; min-width: 120px; max-width: 40rem;
         min-height: 5rem; max-height: 60vh; aspect-ratio: 16 / 9;
@@ -233,7 +233,7 @@ fn property_smoke_catalog() {
         standard.len(),
         extensions.len()
     );
-    assert_eq!((standard.len(), extensions.len()), (272, 1));
+    assert_eq!((standard.len(), extensions.len()), (273, 1));
 }
 
 #[test]

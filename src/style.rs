@@ -39,6 +39,7 @@ pub(crate) struct Style {
     pub contain: [bool; 2],
     scroll: scroll::Scroll,
     pub smooth: bool,
+    scheme: Option<bool>,
     pub size: f32,
     pub weight: f32,
     pub color: Color,
@@ -71,6 +72,7 @@ impl Default for Style {
             contain: [false; 2],
             scroll: Default::default(),
             smooth: false,
+            scheme: None,
             size: 14.,
             weight: 450.,
             color: Color::white(),
@@ -80,47 +82,8 @@ impl Default for Style {
         }
     }
 }
-#[derive(Clone)]
-enum Query {
-    Min(bool, f32),
-    Max(bool, f32),
-    Dark(bool),
-}
-impl Query {
-    fn parse(head: &[Part]) -> Result<Self, String> {
-        let [q] = trim(head) else {
-            return Err("expected a parenthesized query".into());
-        };
-        if q.raw != "(" {
-            return Err("expected query".into());
-        }
-        let v = serialize(&q.children);
-        let (key, value) = v.split_once(':').ok_or("missing query value")?;
-        let value = value.trim();
-        if key.trim() == "prefers-color-scheme" {
-            return match value {
-                "light" => Ok(Self::Dark(false)),
-                "dark" => Ok(Self::Dark(true)),
-                _ => Err("invalid color scheme".into()),
-            };
-        }
-        let size = number(value)?;
-        match key.trim() {
-            "min-width" => Ok(Self::Min(false, size)),
-            "min-height" => Ok(Self::Min(true, size)),
-            "max-width" => Ok(Self::Max(false, size)),
-            "max-height" => Ok(Self::Max(true, size)),
-            _ => Err(format!("unsupported query {key}")),
-        }
-    }
-    fn matches(&self, size: (f32, f32), dark: bool) -> bool {
-        match *self {
-            Self::Dark(d) => d == dark,
-            Self::Min(y, n) => (if y { size.1 } else { size.0 }) >= n,
-            Self::Max(y, n) => (if y { size.1 } else { size.0 }) <= n,
-        }
-    }
-}
+mod queries;
+use queries::Query;
 struct Rule {
     generated: Option<bool>,
     layer: usize,
@@ -144,13 +107,22 @@ impl Sheet {
     pub fn parse(css: &str) -> Result<Self, String> {
         let mut s = Self {
             parent_dependent: css.contains("@container")
+                || css.contains("cq")
                 || css.contains('%')
                     && ["calc(", "min(", "max(", "clamp("]
                         .iter()
                         .any(|s| css.contains(s)),
-            responsive: ["@media", "vw", "vh", "vmin", "vmax"]
+            responsive: ["@media", "light-dark(", "vw", "vh", "vmin", "vmax"]
                 .iter()
-                .any(|s| css.contains(s)),
+                .any(|s| css.contains(s))
+                || css.match_indices('v').any(|(i, _)| {
+                    i > 0
+                        && css.as_bytes()[i - 1].is_ascii_digit()
+                        && css
+                            .as_bytes()
+                            .get(i + 1)
+                            .is_some_and(|c| matches!(c, b'i' | b'b'))
+                }),
             ..Default::default()
         };
         let mut parts = css::tokens(css)?;
@@ -234,6 +206,7 @@ impl Sheet {
             s.hidden = p.hidden;
             s.layout.direction = p.layout.direction;
             s.text = p.text.inherit();
+            s.scheme = p.scheme;
             s.vector = p.vector.as_deref().map(vector::Vector::inherit);
             s.computed.extend(
                 p.computed
@@ -265,6 +238,21 @@ impl Sheet {
                 }
             }
         }
+        if let Some((_, d)) = props
+            .iter()
+            .rev()
+            .find(|(state, d)| *state == State::Base && d.name == "color-scheme")
+        {
+            let value = ctx.value(&d.value, &s.vars, "color-scheme")?;
+            s.scheme = match value.trim() {
+                "light" | "only light" => Some(false),
+                "dark" | "only dark" => Some(true),
+                "light dark" | "dark light" | "normal" => None,
+                _ => return Err("invalid color scheme".into()),
+            };
+            s.computed.insert(d.name.clone(), value);
+        }
+        ctx.dark = s.scheme.unwrap_or(ctx.dark);
         // Relative lengths use the computed font size, independent of source order.
         ctx.font = s.size;
         if let Some((_, d)) = props.iter().rev().find(|(_, d)| d.name == "font-size") {
@@ -297,11 +285,23 @@ impl Sheet {
             s.set("direction", &value)?;
             s.computed.insert("direction".into(), value);
         }
+        ctx.color = s.color;
+        if let Some((_, d)) = props
+            .iter()
+            .rev()
+            .find(|(state, d)| *state == State::Base && d.name == "color")
+        {
+            let value = wide::resolve(ctx.value(&d.value, &s.vars, "color")?, "color", parent)?;
+            s.color = color(&value)?;
+            ctx.color = s.color;
+            s.computed.insert(d.name.clone(), value);
+        }
         for (state, d) in props {
             let k = d.name.as_str();
             if k == "content"
                 || k.starts_with("--")
-                || (state == State::Base && matches!(k, "font-size" | "direction"))
+                || (state == State::Base
+                    && matches!(k, "font-size" | "direction" | "color-scheme" | "color"))
             {
                 continue;
             }

@@ -83,6 +83,7 @@ box-shadow
 box-sizing
 clip-path
 color
+color-scheme
 column-gap
 content
 cursor
