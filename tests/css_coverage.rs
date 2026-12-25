@@ -154,6 +154,16 @@ const STANDARD: &[(&str, &str)] = &[
        "#,
     ),
     (
+        "image borders and point markers",
+        "
+        border-image: url('frame') 8 fill / 12px / 2px round;
+        border-image-source: url('frame'); border-image-slice: 16 20% fill;
+        border-image-width: 10px 4px; border-image-outset: 3px;
+        border-image-repeat: repeat stretch;
+        marker: url('dot'); marker-start:url('start'); marker-mid:url('dot'); marker-end:url('end');
+    ",
+    ),
+    (
         "typography",
         r#"
         font: bold 16px/1.2 Inter;
@@ -292,7 +302,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (285, 42, 1)
+        (295, 42, 1)
     );
 }
 

@@ -10,6 +10,7 @@ mod corners;
 mod effects;
 mod gradient;
 mod shadow;
+mod slice;
 use border::Border;
 use femtovg::{Align, FillRule, ImageFilter, LayerEffects};
 use gradient::Gradient;
@@ -151,7 +152,7 @@ impl Background {
     }
 }
 
-fn url(s: &str) -> Result<String, String> {
+pub(crate) fn url(s: &str) -> Result<String, String> {
     let ("url", v) = function(s)? else {
         return Err(format!("expected url() in {s}"));
     };
@@ -249,6 +250,7 @@ pub(crate) struct Decoration {
     bg_blends: Vec<Option<femtovg::BlendMode>>,
     effects: effects::Effects,
     border: Border,
+    image_border: Option<Box<slice::ImageBorder>>,
     outline: Option<Box<Border>>,
     outline_offset: f32,
     bg_repeat: [bool; 2],
@@ -282,7 +284,8 @@ impl Decoration {
         )
     }
     pub fn empty(&self, r: Rect) -> bool {
-        self.backgrounds.is_empty()
+        self.image_border.is_none()
+            && self.backgrounds.is_empty()
             && self.box_shadows.is_empty()
             && !self.isolates()
             && self.outline.is_none()
@@ -292,7 +295,8 @@ impl Decoration {
                 .is_some_and(|(_, width, _)| width == 0.)
     }
     pub fn solid_box(&self, rect: Rect, fill: Color) -> Option<crate::paint::SolidBox> {
-        if !self.backgrounds.is_empty()
+        if self.image_border.is_some()
+            || !self.backgrounds.is_empty()
             || !self.box_shadows.is_empty()
             || self.isolates()
             || self.outline.is_some()
@@ -385,6 +389,12 @@ impl Decoration {
                 } else {
                     self.box_shadows = shadows
                 }
+            }
+            _ if key.starts_with("border-image") => {
+                return self
+                    .image_border
+                    .get_or_insert_with(Default::default)
+                    .set(key, v);
             }
             _ if key.starts_with("border") => return self.border.set(key, v),
             _ => return self.effects.set(key, v),
@@ -482,7 +492,13 @@ impl Decoration {
         for shadow in self.box_shadows.iter().rev().filter(|s| s.inset) {
             shadow.paint(c, r, radii, self.border.shapes)
         }
-        self.border.draw(c, r);
+        if !self
+            .image_border
+            .as_ref()
+            .is_some_and(|img| img.paint(c, r, self.border.widths()))
+        {
+            self.border.draw(c, r);
+        }
         if let Some(outline) = &self.outline {
             let outside = r.inset(-self.outline_offset - outline.widths()[0]);
             if outside.w > 0. && outside.h > 0. {

@@ -54,6 +54,12 @@ border-bottom-width
 border-color
 border-end-end-radius
 border-end-start-radius
+border-image
+border-image-outset
+border-image-repeat
+border-image-slice
+border-image-source
+border-image-width
 border-inline
 border-inline-color
 border-inline-end
@@ -204,6 +210,10 @@ margin-inline-start
 margin-left
 margin-right
 margin-top
+marker
+marker-end
+marker-mid
+marker-start
 mask
 mask-clip
 mask-image

@@ -64,6 +64,7 @@ pub(crate) struct Vector {
     stroke_first: bool,
     fixed_width: bool,
     aliased: bool,
+    markers: [Option<String>; 3],
 }
 impl Default for Vector {
     fn default() -> Self {
@@ -86,6 +87,7 @@ impl Default for Vector {
             stroke_first: false,
             fixed_width: false,
             aliased: false,
+            markers: Default::default(),
         }
     }
 }
@@ -100,6 +102,10 @@ impl Style {
                 | "ry"
                 | "r"
                 | "d"
+                | "marker"
+                | "marker-start"
+                | "marker-mid"
+                | "marker-end"
                 | "paint-order"
                 | "vector-effect"
                 | "shape-rendering"
@@ -168,6 +174,19 @@ impl Style {
                     "nonzero" => FillRule::NonZero,
                     "evenodd" => FillRule::EvenOdd,
                     _ => return Err(invalid()),
+                }
+            }
+            "marker" | "marker-start" | "marker-mid" | "marker-end" => {
+                let value = if v == "none" {
+                    None
+                } else {
+                    Some(crate::visual::url(v)?)
+                };
+                match key {
+                    "marker-start" => a.markers[0] = value,
+                    "marker-mid" => a.markers[1] = value,
+                    "marker-end" => a.markers[2] = value,
+                    _ => a.markers.fill(value),
                 }
             }
             "paint-order" => {
@@ -323,6 +342,41 @@ impl Vector {
         if self.stroke_first {
             fill(c)
         }
+        if tag == "Path"
+            && self.markers.iter().any(Option::is_some)
+            && let Some(curve) = &self.shape.path
+        {
+            let mut start = kurbo::Point::ORIGIN;
+            let commands = curve.elements();
+            for (i, cmd) in commands.iter().enumerate() {
+                let pt = match *cmd {
+                    PathEl::MoveTo(p) => {
+                        start = p;
+                        p
+                    }
+                    PathEl::LineTo(p) | PathEl::CurveTo(_, _, p) | PathEl::QuadTo(_, p) => p,
+                    PathEl::ClosePath => start,
+                };
+                let slot = if i == 0 {
+                    0
+                } else if i + 1 == commands.len() {
+                    2
+                } else {
+                    1
+                };
+                if let Some(id) = self.markers[slot].as_ref().and_then(|name| c.image(name))
+                    && let Ok((w, h)) = c.vg.image_size(id)
+                {
+                    let (w, h) = (w as f32, h as f32);
+                    let (x, y) = (r.x + pt.x as f32 - w * 0.5, r.y + pt.y as f32 - h * 0.5);
+                    c.rect(
+                        Rect::new(x, y, w, h),
+                        0.,
+                        &Paint::image(id, x, y, w, h, 0., 1.),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -422,6 +476,56 @@ fn render_vector_paths_clips_and_corners() {
         (140, 20, [255, 255, 0]),
     ] {
         let i = (x + y * 160) * 4;
+        assert_eq!(&bytes[i..i + 3], expected, "at {x},{y}");
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn nine_slice_frame_and_path_marker_pixels() {
+    use crate::{ui::Ui, window::Gpu};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frame and marker"),
+        size: wgpu::Extent3d {
+            width: 120,
+            height: 40,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let mut c = Canvas::new(&gpu);
+    c.load_image("frame",br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="red"/><rect x="8" y="8" width="8" height="8" fill="#00ff00"/></svg>"##).unwrap();
+    c.load_image("dot",br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="cyan"/></svg>"##).unwrap();
+    let mut ui = Ui::parse(
+        "<Window><Box/><Path/></Window>",
+        r#"
+      Window{flex-direction:row}
+      Window>*{width:60px;height:40px}
+      Box{border-image:url('frame') 8 fill / 8px round}
+      Path{d:path("M8 12 L30 22 L50 10"); fill:none; marker:url('dot');marker-end:none}
+    "#,
+    )
+    .unwrap();
+    ui.try_layout(120., 40.).unwrap();
+    c.frame(&gpu, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+    let bytes = crate::snapshot::read_rgba(&gpu, &target).unwrap();
+    for (x, y, expected) in [
+        (4, 4, [255, 0, 0]),
+        (22, 4, [255, 0, 0]),
+        (53, 22, [255, 0, 0]),
+        (30, 20, [0, 255, 0]),
+        (68, 12, [0, 255, 255]),
+        (90, 22, [0, 255, 255]),
+        (110, 10, [0, 0, 0]),
+    ] {
+        let i = (x + y * 120) * 4;
         assert_eq!(&bytes[i..i + 3], expected, "at {x},{y}");
     }
 }
