@@ -25,6 +25,7 @@ pub struct Canvas {
     pub vg: femtovg::Canvas<WGPURenderer>,
     pub sans: FontId,
     pub serif: FontId,
+    pub(crate) fonts: std::collections::HashMap<u64, FontId>,
     images: std::collections::HashMap<String, femtovg::ImageId>,
 }
 impl Canvas {
@@ -42,6 +43,7 @@ impl Canvas {
             sans,
             serif,
             images: Default::default(),
+            fonts: Default::default(),
         }
     }
     pub fn image(&self, name: &str) -> Option<femtovg::ImageId> {
@@ -49,6 +51,34 @@ impl Canvas {
     }
     pub fn register_image(&mut self, name: &str, id: femtovg::ImageId) {
         self.images.insert(name.to_owned(), id);
+    }
+    /// Register a PNG or an SVG by name. Stylesheets do not open files.
+    pub fn load_image(&mut self, name: &str, data: &[u8]) -> Result<(), String> {
+        use resvg::{tiny_skia, usvg};
+        let pixels = if data.starts_with(b"\x89PNG") {
+            tiny_skia::Pixmap::decode_png(data).map_err(|e| e.to_string())?
+        } else {
+            let tree = usvg::Tree::from_data(data, &Default::default(), &Default::default())
+                .map_err(|e| e.to_string())?;
+            let size = tree.size().to_int_size();
+            if u64::from(size.width()) * u64::from(size.height()) > 16_777_216 {
+                return Err("SVG exceeds texture budget".into());
+            }
+            let mut map =
+                tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("invalid SVG size")?;
+            resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
+            map
+        };
+        let raw: &[rgb::RGBA8] = rgb::FromSlice::as_rgba(pixels.data());
+        let handle = self
+            .vg
+            .create_image(
+                imgref::ImgRef::new(raw, pixels.width() as usize, pixels.height() as usize),
+                femtovg::ImageFlags::PREMULTIPLIED,
+            )
+            .map_err(|e| e.to_string())?;
+        self.register_image(name, handle);
+        Ok(())
     }
     pub fn frame(
         &mut self,
