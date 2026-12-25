@@ -13,3 +13,4 @@ mod css;
 mod values;
 mod typography;
 pub mod shader;
+pub mod inspector;
