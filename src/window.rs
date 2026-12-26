@@ -107,9 +107,9 @@ fn configuration(
     transparent: bool,
 ) -> Result<wgpu::SurfaceConfiguration, String> {
     let mut config = surface
-        .get_default_config(&adapter, 1, 1)
+        .get_default_config(adapter, 1, 1)
         .ok_or("no supported surface format")?;
-    let caps = surface.get_capabilities(&adapter);
+    let caps = surface.get_capabilities(adapter);
     config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
     let formats = caps.formats;
     if let Some(format) = formats.into_iter().find(|f| {
