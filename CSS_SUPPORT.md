@@ -2,6 +2,8 @@
 
 This reference covers styles applied to XML elements in a Canto `.ui` document. It describes the accepted subset and its runtime limits. A property name alone does not imply browser compatibility. The original implementation at `437c0ca` accepted 20 property names. The [smoke catalog](tests/css_coverage.rs) now covers 334 CSS names including legacy aliases, 42 separately counted CSS Borders Level 4 draft names and one Canto extension (`layout-transition`). It checks representative declarations through parsing and layout. It does not verify every value or rendered pixel.
 
+[CSS conformance cases](tests/css_conformance.rs) assert expected geometry for 18 selector cases, nine cascade cases and eight box or track examples. Six additional scenarios compare retained updates against fresh parses at each of five steps, including viewport changes. [Runtime checks](tests/css_runtime.rs) cover diagnostics and measured work. Run `cargo test --test css_conformance --test css_runtime --test css_coverage` without a GPU. These hand-authored checks cover the documented Canto subset. They do not measure Web Platform Tests coverage.
+
 ## 1. Rules and values
 
 [Tokenizer and selectors](src/css.rs) · [Cascade](src/style.rs) · [Values](src/values.rs)
