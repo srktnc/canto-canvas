@@ -182,14 +182,16 @@ impl Canvas {
             .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
             || !matches!(
                 target.format(),
-                wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm
+                wgpu::TextureFormat::Rgba8Unorm
+                    | wgpu::TextureFormat::Bgra8Unorm
+                    | wgpu::TextureFormat::Rgba16Float
             )
             || target.dimension() != wgpu::TextureDimension::D2
             || target.sample_count() != 1
             || target.mip_level_count() != 1
             || target.depth_or_array_layers() != 1
         {
-            return Err("expected a single-layer, single-sample RGBA8 or BGRA8 Unorm 2D render attachment with one mip".into());
+            return Err("expected a single-layer, single-sample RGBA8/BGRA8 Unorm or RGBA16Float 2D render attachment with one mip".into());
         }
         self.render_region(
             target,
@@ -314,7 +316,9 @@ impl Canvas {
             && self.frame.as_ref().is_some_and(|f| {
                 matches!(
                     f.target.format(),
-                    wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm
+                    wgpu::TextureFormat::Rgba8Unorm
+                        | wgpu::TextureFormat::Bgra8Unorm
+                        | wgpu::TextureFormat::Rgba16Float
                 ) && f.target.sample_count() == 1
                     && f.target.mip_level_count() == 1
                     && f.target.depth_or_array_layers() == 1

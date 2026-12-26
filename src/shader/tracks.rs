@@ -204,13 +204,24 @@ fn gpu_track_reaches_both_endpoints() {
 
 /// Immutable GPU-side CSS animation records. Only clock and viewport data
 /// are uploaded per draw, regardless of the number of boxes.
-pub struct KeyframeLayer(TrackLayer);
+pub struct KeyframeLayer(TrackLayer, f32);
 impl KeyframeLayer {
     pub(crate) fn compile(
         gpu: &Gpu,
         format: wgpu::TextureFormat,
         records: &[[[f32; 4]; 11]],
     ) -> Result<Self, String> {
+        let mut end = 0f32;
+        for record in records {
+            let [delay, duration, cycles, flags] = record[2];
+            if cycles != 0. && flags as u32 & 16 == 0 {
+                end = end.max(if cycles < 0. {
+                    f32::INFINITY
+                } else {
+                    delay + duration * cycles
+                });
+            }
+        }
         let bytes: Vec<_> = records
             .iter()
             .map(|r| r.map(|v| v.map(f32::to_le_bytes)))
@@ -223,7 +234,13 @@ impl KeyframeLayer {
             data,
             include_str!("css-motion.wgsl"),
         )
-        .map(Self)
+        .map(|track| Self(track, end))
+    }
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.0.pass.format
+    }
+    pub fn animating(&self, seconds: f32) -> bool {
+        seconds < self.1
     }
     pub fn render(
         &self,

@@ -1,4 +1,4 @@
-//! Ordered, offscreen RGBA8 passes. A pass can depend only on earlier passes.
+//! Ordered, offscreen RGBA8 and half-float passes. A pass can depend only on earlier passes.
 //! Each dependency is drawn at most once per frame, even if shared.
 use super::{Canvas, DisplayList, Gpu, Rect, display::blit};
 use crate::ui::Ui;
@@ -15,6 +15,7 @@ pub enum Pass {
     List(DisplayList),
     View(Box<Ui>),
     Composite(Vec<Layer>),
+    Keyframes(Box<crate::shader::KeyframeLayer>),
 }
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct GraphStats {
@@ -36,6 +37,7 @@ pub struct RenderGraph {
     canvas: Canvas,
     gpu: Gpu,
     nodes: Vec<Node>,
+    format: wgpu::TextureFormat,
     bytes: u64,
     budget: u64,
     scale: f32,
@@ -49,10 +51,22 @@ impl RenderGraph {
                 queue: gpu.queue.clone(),
             },
             nodes: vec![],
+            format: wgpu::TextureFormat::Rgba8Unorm,
             bytes: 0,
             budget,
             scale: 0.,
         }
+    }
+    /// Preserve scene values above 1.0 between passes. The host chooses
+    /// output primaries, transfer function, tone mapping and presentation.
+    pub fn half_float(gpu: &Gpu, budget: u64) -> Self {
+        Self {
+            format: wgpu::TextureFormat::Rgba16Float,
+            ..Self::new(gpu, budget)
+        }
+    }
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.format
     }
     fn check_layer(layer: Layer, index: usize) -> Result<(), String> {
         let Rect { x, y, w, h } = layer.bounds;
@@ -66,7 +80,12 @@ impl RenderGraph {
         }
         Ok(())
     }
-    fn check(pass: &Pass, index: usize) -> Result<(), String> {
+    fn check(&self, pass: &Pass, index: usize) -> Result<(), String> {
+        if let Pass::Keyframes(track) = pass
+            && track.format() != self.format
+        {
+            return Err("animation and graph formats differ".into());
+        }
         if let Pass::Composite(layers) = pass {
             for layer in layers {
                 Self::check_layer(*layer, index)?;
@@ -77,11 +96,17 @@ impl RenderGraph {
     /// Sizes are physical pixels. The returned index remains valid until clear.
     pub fn add(&mut self, [w, h]: [u32; 2], pass: Pass) -> Result<usize, String> {
         let id = self.nodes.len();
-        Self::check(&pass, id)?;
+        self.check(&pass, id)?;
         if w.min(h) == 0 || w.max(h) > self.gpu.device.limits().max_texture_dimension_2d {
             return Err("invalid render pass dimensions".into());
         }
-        let bytes = u64::from(w) * u64::from(h) * 4;
+        let bytes = u64::from(w)
+            * u64::from(h)
+            * if self.format == wgpu::TextureFormat::Rgba16Float {
+                8
+            } else {
+                4
+            };
         if bytes > self.budget - self.bytes {
             return Err("render graph texture budget exceeded".into());
         }
@@ -92,7 +117,7 @@ impl RenderGraph {
                 height: h,
                 depth_or_array_layers: 1,
             },
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: self.format,
             dimension: wgpu::TextureDimension::D2,
             sample_count: 1,
             mip_level_count: 1,
@@ -125,7 +150,7 @@ impl RenderGraph {
         Ok(id)
     }
     pub fn replace(&mut self, id: usize, pass: Pass) -> Result<(), String> {
-        Self::check(&pass, id)?;
+        self.check(&pass, id)?;
         let node = self.nodes.get_mut(id).ok_or("unknown render pass")?;
         node.pass = pass;
         node.dirty = true;
@@ -233,17 +258,23 @@ impl RenderGraph {
                 stats.reused += 1;
                 continue;
             }
-            self.canvas
-                .transparent_frame(&self.gpu, &n.target, scale, |c, _| match &mut n.pass {
-                    Pass::List(list) => list.paint(c),
-                    Pass::View(ui) => ui.draw_at(c, time, |_, _| {}),
-                    Pass::Composite(layers) => {
-                        for layer in layers {
-                            blit(c, inputs[layer.source].image, layer.bounds, layer.opacity)
+            if let Pass::Keyframes(track) = &n.pass {
+                track.render(&self.gpu, &n.target, time.as_secs_f32(), scale)?;
+                n.dirty = track.animating(time.as_secs_f32());
+            } else {
+                self.canvas
+                    .transparent_frame(&self.gpu, &n.target, scale, |c, _| match &mut n.pass {
+                        Pass::Keyframes(_) => unreachable!(),
+                        Pass::List(list) => list.paint(c),
+                        Pass::View(ui) => ui.draw_at(c, time, |_, _| {}),
+                        Pass::Composite(layers) => {
+                            for layer in layers {
+                                blit(c, inputs[layer.source].image, layer.bounds, layer.opacity)
+                            }
                         }
-                    }
-                });
-            n.dirty = matches!(&n.pass,Pass::View(view) if view.animating());
+                    });
+                n.dirty = matches!(&n.pass,Pass::View(view) if view.animating());
+            }
             stats.animating |= n.dirty;
             n.changed = true;
             stats.drawn += 1;
@@ -315,4 +346,64 @@ fn cached_layers_repaint_only_dependent_outputs() {
     assert!(g.set_layer(output, 1, layer(output, 1.)).is_err());
     g.clear();
     assert!(g.texture(base).is_none());
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn hdr_layers_preserve_superwhite_and_animate_without_cpu_sampling() {
+    use crate::{
+        paint::{Canvas, Color},
+        shader::{Shader, ShaderParams, viewport},
+        snapshot::read_rgba,
+    };
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut graph = RenderGraph::half_float(&gpu, 3 * 32 * 32 * 8);
+    let mut list = DisplayList::default();
+    let bounds = Rect::new(0., 0., 32., 32.);
+    list.fill(bounds, 0., Color::rgbaf(2., 0., 0., 1.));
+    let base = graph.add([32, 32], Pass::List(list)).unwrap();
+    let mut ui=Ui::parse("<Box/>","Box{background:blue;animation:appear 1s linear forwards}@keyframes appear{from{opacity:0}to{opacity:1}}").unwrap();
+    ui.try_layout(32., 32.).unwrap();
+    let layer = ui.gpu_keyframes(&gpu, graph.format()).unwrap();
+    let motion = graph
+        .add([32, 32], Pass::Keyframes(Box::new(layer)))
+        .unwrap();
+    let output = graph
+        .add(
+            [32, 32],
+            Pass::Composite(
+                [base, motion]
+                    .map(|source| Layer {
+                        source,
+                        bounds,
+                        opacity: 1.,
+                    })
+                    .into(),
+            ),
+        )
+        .unwrap();
+    let sample=Shader::sampled(&gpu,"fn shade(uv:vec2f)->vec4f{let pixel=sample_source(uv);return vec4f(pixel.r*0.25,0.,pixel.b,1.);}",wgpu::TextureFormat::Rgba8Unorm,graph.texture(output).unwrap()).unwrap();
+    let mut canvas = Canvas::new(&gpu);
+    let dst = viewport(&gpu, &mut canvas, "probe", 32, 32).unwrap();
+    for (ms, r, b) in [(0, 128, 0), (500, 64, 128), (1000, 0, 255), (1200, 0, 255)] {
+        let stats = graph.render(output, 1., Duration::from_millis(ms)).unwrap();
+        assert_eq!(stats.texture_bytes, 3 * 32 * 32 * 8);
+        assert_eq!(stats.animating, ms < 1000);
+        assert_eq!(
+            stats.drawn,
+            match ms {
+                0 => 3,
+                1200 => 0,
+                _ => 2,
+            }
+        );
+        sample.render(&gpu, &dst, ShaderParams::default()).unwrap();
+        let px = read_rgba(&gpu, &dst).unwrap();
+        let i = 16 * 33 * 4;
+        assert!(
+            px[i].abs_diff(r) <= 1 && px[i + 2].abs_diff(b) <= 1,
+            "{ms} {:?}",
+            &px[i..i + 4]
+        );
+    }
 }

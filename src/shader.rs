@@ -74,15 +74,17 @@ impl Shader {
         format: wgpu::TextureFormat,
         source: &wgpu::Texture,
     ) -> Result<Self, String> {
-        if source.format() != wgpu::TextureFormat::Rgba8Unorm
-            || !source
-                .usage()
-                .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+        if !matches!(
+            source.format(),
+            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba16Float
+        ) || !source
+            .usage()
+            .contains(wgpu::TextureUsages::TEXTURE_BINDING)
             || source.dimension() != wgpu::TextureDimension::D2
             || source.depth_or_array_layers() != 1
             || source.sample_count() != 1
         {
-            return Err("expected a sampleable RGBA8 2D texture".into());
+            return Err("expected a sampleable RGBA8 or RGBA16Float 2D texture".into());
         }
         Self::compile(gpu, wgsl, format, Some(source))
     }
