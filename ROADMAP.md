@@ -62,7 +62,7 @@ Each row records a working deliverable and its remaining limitations. These are 
 | 44. CSS | [Nested cascade layers and nine math functions](CSS_SUPPORT.md) | 334 standard names, 42 draft names and an extension. The 500-name stretch target and broader conformance remain open |
 | 45. Animation | [Springs, inertia, repeat and blend](src/choreography.rs), fractional animation iterations | Hardware frame pacing checks at 120–240 Hz |
 | 46–47. Widgets and workspace | [Tab stacks, splits, floating panels and persistent Forge layouts](docs/widgets.md) | Cross-window tab transfer, extended controls and full keyboard accessibility |
-| 48. Media | [Static glTF and GLB meshes, orbit and triangle selection](integrations/README.md), FFmpeg frames and GPU upload | Shared Bevy render textures, transform gizmos, skinning and synchronized playback |
+| 48. Media | [Static glTF and GLB meshes, orbit, picking and transform handles](integrations/README.md), FFmpeg frames and GPU upload | Shared Bevy render textures, per-node transforms, skinning and synchronized playback |
 | 49. Desktop | Window placement restoration, lifecycle hooks and native services | Mixed-DPI hardware, compositor and assistive technology checks |
 | 50. DevTools | [Frame counters, styles, event categories and JSON trace](docs/engine.md) | GPU captures, heap profiling and dependency graph |
 | 51. Studio | [Linked appearances, independent windows, material graph and WGSL export](docs/studio.md) | Independent scenes per board, component variants, arbitrary graph serialization |

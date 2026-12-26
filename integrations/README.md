@@ -17,18 +17,33 @@ The Bevy example uses Bevy 0.20 ECS, input and Winit with its own wgpu 31 presen
 
 ## GLFW model viewer
 
+![Selected glTF face with local axis handles](glfw/selected.png)
+
 The default octahedron requires no assets. To inspect a trusted local glTF or GLB file, supply its path after `--`.
 
 ```sh
 cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/tetrahedron.gltf
 ```
 
-Right-drag to orbit, scroll to zoom, and left-click to highlight the nearest triangle. Click empty space to clear the selection. **Play** also spins the camera. The viewer centers the default scene, applies node transforms, and draws static triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient. Materials, textures, animation, skinning and other primitive modes are outside this sample. Picking tests each triangle on the CPU. External buffer references are resolved from the model's directory.
+Right-drag to orbit, scroll to zoom, and left-click to highlight the nearest triangle. Click empty space to clear the selection. **Play** also spins the camera. Select a face to reveal local X, Y and Z handles. The entire normalized mesh moves as a single object. Changes last for the session and never rewrite the original glTF file.
+
+| Tool | Gesture |
+| --- | --- |
+| **W** Move | Drag a colored handle along the projected axis. |
+| **E** Rotate | Drag across the axis. The top readout shows XYZ Euler angles in degrees. |
+| **R** Scale | Drag along an axis to resize it between 0.05× and 20×. |
+| **Z** / **Y** | Undo or redo a completed gesture. Holds up to 100 changes. |
+| **F** | Reset the model pose, including when the model is offscreen. |
+| **Esc** | Cancel a drag, or exit when idle. |
+
+The toolbar also selects the active tool. Camera movement pauses during a drag. An axis nearly aligned with the camera can be hidden. Orbit to separate the handles. Focus loss and framebuffer changes cancel a drag.
+
+The viewer centers the default scene, applies node transforms, and draws static triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient. Materials, textures, animation, skinning and other primitive modes are outside this sample. Picking tests each triangle on the CPU. External buffer references are resolved from the model's directory.
 
 ## Checks
 
 ```sh
-cargo test --manifest-path integrations/glfw/Cargo.toml
+cargo test --locked --manifest-path integrations/glfw/Cargo.toml -- --include-ignored
 for host in sdl3 glfw bevy; do
     CANTO_SMOKE=1 cargo run --manifest-path "integrations/$host/Cargo.toml" || exit 1
 done
