@@ -87,6 +87,7 @@ border-right-color
 border-right-radius
 border-right-style
 border-right-width
+border-spacing
 border-start-end-radius
 border-start-start-radius
 border-style
@@ -101,6 +102,8 @@ border-width
 bottom
 box-shadow
 box-sizing
+break-after
+break-before
 clear
 clip
 clip-path
@@ -108,7 +111,12 @@ clip-rule
 color
 color-interpolation-filters
 color-scheme
+column-count
+column-fill
 column-gap
+column-span
+column-width
+columns
 contain
 contain-intrinsic-block-size
 contain-intrinsic-height
@@ -339,6 +347,7 @@ stroke-miterlimit
 stroke-opacity
 stroke-width
 tab-size
+table-layout
 text-align
 text-align-last
 text-decoration

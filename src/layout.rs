@@ -1,11 +1,17 @@
 //! CSS layout properties. Context-dependent units are resolved before this step.
 use std::str::FromStr;
+mod table;
+pub(crate) use table::arrange_table;
+mod columns;
+pub(crate) use columns::ColumnLayout;
 mod subgrid;
 pub(crate) use subgrid::resolve_subgrid;
 
 /// Values Taffy cannot distinguish after parsing (notably normal vs zero gap).
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct Flow {
+    pub columns: columns::Columns,
+    pub table: table::Table,
     pub subgrid_columns: bool,
     pub subgrid_rows: bool,
     pub column_gap_specified: bool,
@@ -379,6 +385,9 @@ fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
 
 pub(crate) fn apply(l: &mut Style, flow: &mut Flow, key: &str, v: &str) -> Result<bool, String> {
     let v = v.trim();
+    if flow.columns.set(key, v)? {
+        return Ok(true);
+    }
     let key = match key {
         "grid-gap" => "gap",
         "grid-row-gap" => "row-gap",
@@ -405,7 +414,9 @@ pub(crate) fn apply(l: &mut Style, flow: &mut Flow, key: &str, v: &str) -> Resul
         };
     }
     match key {
-        "display" => l.display = parse(v)?,
+        "display" => flow.table.display(l, v)?,
+        "table-layout" => flow.table.layout(v)?,
+        "border-spacing" => flow.table.spacing(v)?,
         "box-sizing" => l.box_sizing = parse(v)?,
         "direction" => l.direction = parse(v)?,
         "position" => l.position = parse(v)?,

@@ -469,6 +469,7 @@ impl Sheet {
         }
         s.decoration.validate_masks()?;
         s.finish_containment()?;
+        s.flow.table.finish(&mut s.layout);
         if let Some(v) = s.computed.get("offset-rotate") {
             s.path.set_rotate(v)?;
         }

@@ -11,6 +11,15 @@ const STANDARD: &[(&str, &str)] = &[
          transform-style:preserve-3d; backface-visibility:hidden; offset-anchor:center;",
     ),
     (
+        "table",
+        "table-layout:fixed; border-spacing:4px 8px;",
+    ),
+    (
+        "multi-column flow",
+        "columns:12em 3; column-count:2; column-width:120px;
+         column-fill:balance; column-span:all; break-before:column; break-after:avoid-column;",
+    ),
+    (
         "containers and floats",
         "container: card / size; container-name: card; container-type:inline-size;
          contain-intrinsic-size: 200px 90px; contain-intrinsic-width:210px;
@@ -324,7 +333,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (334, 42, 1)
+        (343, 42, 1)
     );
 }
 
