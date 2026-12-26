@@ -454,3 +454,71 @@ mod gpu_tests {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn overlay_preserves_host_pixels_and_handles_scaled_input() {
+    use crate::{
+        paint::{Canvas, Color, Paint, Rect},
+        snapshot::read_rgba,
+        ui::{Action, Pointer, Ui},
+        window::Gpu,
+    };
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("host scene"),
+        size: wgpu::Extent3d {
+            width: 128,
+            height: 64,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let mut canvas = Canvas::from_wgpu(&gpu.device, &gpu.queue);
+    let mut ui = Ui::parse(
+        &format!("<Hud><Button id='fire'/>{}</Hud>", "<Box/>".repeat(15)),
+        "Hud{flex-direction:row} Button,Box{width:3px;height:12px;background:red}",
+    )
+    .unwrap();
+    ui.try_layout(64., 32.).unwrap();
+    ui.pointer(1., 4., Pointer::Down);
+    assert_eq!(
+        ui.pointer(1., 4., Pointer::Up),
+        Some(Action::Click("fire".into()))
+    );
+    for scale in [0., -1., f32::NAN, f32::INFINITY] {
+        assert!(canvas.overlay(&target, scale, |_, _| panic!()).is_err());
+    }
+    for batch in [true, false] {
+        canvas.set_batching(batch);
+        canvas.frame(&gpu, &target, 1., |c, r| {
+            c.rect(r, 0., &Paint::color(Color::rgb(12, 34, 56)))
+        });
+        canvas
+            .overlay(&target, 2., |c, r| {
+                assert_eq!([r.w, r.h], [64., 32.]);
+                ui.draw_at(c, std::time::Duration::ZERO, |_, _| {});
+                c.rect(
+                    Rect::new(4., 16., 6., 6.),
+                    0.,
+                    &Paint::color(Color::rgb(0, 255, 0)),
+                );
+            })
+            .unwrap();
+        assert_eq!(canvas.batch_stats().instances > 0, batch);
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        let pixel = |x: usize, y: usize| {
+            let i = (y * 128 + x) * 4;
+            &pixels[i..i + 4]
+        };
+        assert_eq!(pixel(2, 8), [255, 0, 0, 255]);
+        assert_eq!(pixel(12, 38), [0, 255, 0, 255]);
+        assert_eq!(pixel(112, 40), [12, 34, 56, 255]);
+    }
+}

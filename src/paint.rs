@@ -82,8 +82,12 @@ pub struct Canvas {
 }
 impl Canvas {
     pub fn new(gpu: &Gpu) -> Self {
+        Self::from_wgpu(&gpu.device, &gpu.queue)
+    }
+    /// Share an existing device and its queue. The host owns presentation.
+    pub fn from_wgpu(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let mut vg =
-            femtovg::Canvas::new(WGPURenderer::new(gpu.device.clone(), gpu.queue.clone())).unwrap();
+            femtovg::Canvas::new(WGPURenderer::new(device.clone(), queue.clone())).unwrap();
         let sans = vg
             .add_font_mem(include_bytes!("../fonts/inter.ttf"))
             .unwrap();
@@ -98,8 +102,8 @@ impl Canvas {
             },
             frame: None,
             size: None,
-            device: gpu.device.clone(),
-            queue: gpu.queue.clone(),
+            device: device.clone(),
+            queue: queue.clone(),
             boxes: Default::default(),
             stats: Default::default(),
             batch_enabled: true,
@@ -136,35 +140,70 @@ impl Canvas {
     }
     pub fn frame(
         &mut self,
-        gpu: &Gpu,
+        _gpu: &Gpu,
         target: &wgpu::Texture,
         scale: f32,
         draw: impl FnOnce(&mut Self, Rect),
     ) {
         self.render_region(
-            gpu,
             target,
             scale,
             [0, 0, target.width(), target.height()],
-            Color::black(),
+            Some(Color::black()),
             draw,
         )
+    }
+    /// Draw over an initialized host texture on this canvas's device.
+    /// Submit scene commands first. This submits the overlay without presenting.
+    pub fn overlay(
+        &mut self,
+        target: &wgpu::Texture,
+        scale: f32,
+        draw: impl FnOnce(&mut Self, Rect),
+    ) -> Result<(), String> {
+        if !scale.is_finite()
+            || scale <= 0.
+            || !(target.width().max(target.height()) as f32 / scale).is_finite()
+        {
+            return Err("invalid overlay scale".into());
+        }
+        if !target
+            .usage()
+            .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+            || !matches!(
+                target.format(),
+                wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm
+            )
+            || target.dimension() != wgpu::TextureDimension::D2
+            || target.sample_count() != 1
+            || target.mip_level_count() != 1
+            || target.depth_or_array_layers() != 1
+        {
+            return Err("expected a single-layer, single-sample RGBA8 or BGRA8 Unorm 2D render attachment with one mip".into());
+        }
+        self.render_region(
+            target,
+            scale,
+            [0, 0, target.width(), target.height()],
+            None,
+            draw,
+        );
+        Ok(())
     }
     /// Clear to transparent black for a window with `with_transparent(true)`.
     /// Apply alpha to the background fill to keep controls opaque.
     pub fn transparent_frame(
         &mut self,
-        gpu: &Gpu,
+        _gpu: &Gpu,
         target: &wgpu::Texture,
         scale: f32,
         draw: impl FnOnce(&mut Self, Rect),
     ) {
         self.render_region(
-            gpu,
             target,
             scale,
             [0, 0, target.width(), target.height()],
-            Color::rgba(0, 0, 0, 0),
+            Some(Color::rgba(0, 0, 0, 0)),
             draw,
         )
     }
@@ -173,7 +212,7 @@ impl Canvas {
     /// For a new swapchain image or a resized target use a full frame.
     pub fn frame_region(
         &mut self,
-        gpu: &Gpu,
+        _gpu: &Gpu,
         target: &wgpu::Texture,
         scale: f32,
         damage: Rect,
@@ -188,21 +227,19 @@ impl Canvas {
             return;
         }
         self.render_region(
-            gpu,
             target,
             scale,
             [x, y, right - x, bottom - y],
-            Color::black(),
+            Some(Color::black()),
             draw,
         )
     }
     fn render_region(
         &mut self,
-        gpu: &Gpu,
         target: &wgpu::Texture,
         scale: f32,
         scissor: [u32; 4],
-        clear: Color,
+        clear: Option<Color>,
         draw: impl FnOnce(&mut Self, Rect),
     ) {
         let (w, h) = (target.width(), target.height());
@@ -212,8 +249,8 @@ impl Canvas {
             self.vg.set_size(w, h, scale);
             self.size = Some(size);
         }
-        let defer_black = scissor == [0, 0, w, h] && clear == Color::black();
-        if !defer_black {
+        let defer_black = scissor == [0, 0, w, h] && clear == Some(Color::black());
+        if !defer_black && let Some(clear) = clear {
             self.vg.clear_rect(x, y, width, height, clear);
         }
         self.vg.save();
@@ -236,7 +273,7 @@ impl Canvas {
         self.frame = None;
         self.vg.restore();
         if let Some(commands) = self.vg.flush_to_output(target) {
-            gpu.queue.submit([commands]);
+            self.queue.submit([commands]);
         }
     }
     /// Disable to compare against the original vector rasterizer.

@@ -1,0 +1,3 @@
+Hud { padding: 16px; }
+Button { width: 100px; height: 36px; background: #26344a; color: white; border-radius: 8px; text-align: center; }
+Button:active { background: #665ba4; }
