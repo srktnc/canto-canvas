@@ -1,5 +1,5 @@
 //! Shared presentation and input for the single-window examples.
-pub use canto_canvas::ui::Pointer;
+pub use canto_canvas::{paint, ui::Pointer};
 use canto_canvas::{
     paint::Canvas,
     ui::{Action, Ui},
@@ -136,6 +136,20 @@ impl<'w> Host<'w> {
         self.config.format
     }
 
+    /// Logical HUD coordinates and extent, with the same DPI conversion as pointer().
+    pub fn logical(&self, cursor: (f64, f64)) -> ([f32; 2], [f32; 2]) {
+        (
+            [
+                cursor.0 as f32 * self.conversion.0,
+                cursor.1 as f32 * self.conversion.1,
+            ],
+            [
+                self.config.width as f32 / self.scale,
+                self.config.height as f32 / self.scale,
+            ],
+        )
+    }
+
     pub fn render(&mut self) -> Result<()> {
         self.render_with(|_, _, _, _, _| {})
     }
@@ -143,6 +157,17 @@ impl<'w> Host<'w> {
     pub fn render_with(
         &mut self,
         draw: impl FnOnce(&Device, &Queue, &mut CommandEncoder, &Texture, bool),
+    ) -> Result<()> {
+        self.render_layers(|d, q, e, t, play| {
+            draw(d, q, e, t, play);
+            |_: &mut Canvas, _: paint::Rect| {}
+        })
+    }
+
+    /// Draw the scene, then its logical controls beneath the shared HUD.
+    pub fn render_layers<F: FnOnce(&mut Canvas, paint::Rect)>(
+        &mut self,
+        draw: impl FnOnce(&Device, &Queue, &mut CommandEncoder, &Texture, bool) -> F,
     ) -> Result<()> {
         if !self.visible {
             return Ok(());
@@ -199,7 +224,7 @@ impl<'w> Host<'w> {
             })],
             ..Default::default()
         });
-        draw(
+        let overlay = draw(
             &self.device,
             &self.queue,
             &mut encoder,
@@ -207,7 +232,8 @@ impl<'w> Host<'w> {
             self.playing,
         );
         self.queue.submit([encoder.finish()]);
-        self.canvas.overlay(&frame.texture, self.scale, |c, _| {
+        self.canvas.overlay(&frame.texture, self.scale, |c, rect| {
+            overlay(c, rect);
             self.hud.draw_at(c, self.start.elapsed(), |_, _| {});
         })?;
         self.queue.present(frame);
