@@ -267,6 +267,7 @@ dependencies = [
  "image",
  "imgref",
  "kurbo",
+ "memmap2",
  "png",
  "pollster",
  "resvg",
@@ -277,6 +278,7 @@ dependencies = [
  "serde_json",
  "taffy",
  "unicode-bidi",
+ "unicode-properties",
  "unicode-segmentation",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -284,6 +286,7 @@ dependencies = [
  "web-time",
  "wgpu 31.0.1",
  "winit",
+ "zune-jpeg",
 ]
 
 [[package]]
