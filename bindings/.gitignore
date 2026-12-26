@@ -1,0 +1,4 @@
+/target/
+/dotnet/bin/
+/dotnet/obj/
+__pycache__/
