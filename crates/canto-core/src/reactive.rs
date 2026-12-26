@@ -208,7 +208,6 @@ impl<T> Signal<T> {
 }
 
 /// Lazily recomputed, shared read-only value.
-#[derive(Clone)]
 pub struct Computed<T> {
     watch: Rc<Observer>,
     calculate: Rc<dyn Fn() -> T>,
@@ -221,8 +220,24 @@ pub fn computed<T>(f: impl Fn() -> T + 'static) -> Computed<T> {
         value: Rc::default(),
     }
 }
-impl<T: Clone> Computed<T> {
-    pub fn get(&self) -> T {
+impl<T> Clone for Computed<T> {
+    fn clone(&self) -> Self {
+        Self {
+            watch: self.watch.clone(),
+            calculate: self.calculate.clone(),
+            value: self.value.clone(),
+        }
+    }
+}
+impl<T> Computed<T> {
+    pub fn get(&self) -> T
+    where
+        T: Clone,
+    {
+        self.with(Clone::clone)
+    }
+    /// Borrow a cached value while tracking the reader, even for non-Clone data.
+    pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         if let Kind::Memo(source) = &self.watch.kind {
             source.track();
         }
@@ -230,11 +245,12 @@ impl<T: Clone> Computed<T> {
             let value = self.watch.run(|| (self.calculate)());
             self.value.replace(Some(value));
         }
-        self.value
-            .borrow()
-            .as_ref()
-            .expect("recursive computed value")
-            .clone()
+        read(
+            self.value
+                .borrow()
+                .as_ref()
+                .expect("recursive computed value"),
+        )
     }
 }
 
@@ -301,6 +317,27 @@ impl<T: PartialEq> Inbox<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn borrowed_memos_track_batched_changes_without_cloning_data() {
+        struct Rows(Vec<usize>);
+        let count = signal(2);
+        let rows = computed({
+            let count = count.clone();
+            move || Rows((0..count.get()).collect())
+        });
+        let lengths = signal(Vec::new());
+        let _effect = effect({
+            let lengths = lengths.clone();
+            let rows = rows.clone();
+            move || lengths.update(|v| v.push(rows.with(|r| r.0.len())))
+        });
+        batch(|| {
+            count.set(4);
+            count.set(9);
+        });
+        assert_eq!(lengths.get(), vec![2, 9]);
+        assert_eq!(rows.with(|r| r.0[8]), 8);
+    }
     #[test]
     fn diamond_is_consistent_and_computation_is_lazy() {
         let x = signal(2);

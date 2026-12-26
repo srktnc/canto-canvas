@@ -250,11 +250,14 @@ impl Ui {
         }
     }
     pub fn set_text(&mut self, id: &str, text: &str) -> bool {
-        let Some(el) = self.get_mut(id) else {
+        let Some(&index) = self.index.get(id) else {
             return false;
         };
+        let el = &mut self.elements[index];
         if el.text != text {
-            el.text = text.into();
+            self.revision = revision();
+            el.dirty = true;
+            text.clone_into(&mut el.text);
             let node = el.node;
             self.tree.mark_dirty(node).unwrap();
             self.size = None;
@@ -941,6 +944,19 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repeated_text_preserves_retained_geometry() {
+        let mut ui = Ui::parse("<Text id='counter'>10</Text>", "").unwrap();
+        ui.layout(300., 100.);
+        let before = ui.revision;
+        assert!(!ui.set_text("missing", "10"));
+        assert!(ui.set_text("counter", "10"));
+        assert_eq!(ui.revision, before);
+        assert_eq!(ui.size, Some((300., 100.)));
+        assert!(ui.set_text("counter", "11"));
+        assert_ne!(ui.revision, before);
+        assert!(ui.size.is_none());
+    }
     #[test]
     fn paint_only_hover_skips_subtree_transforms() {
         let mut ui = Ui::parse(
