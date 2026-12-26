@@ -150,7 +150,7 @@ impl App {
         Ok(component)
     }
     pub fn run(self) -> Result<(), String> {
-        self.run_with_canvas(|_, _| Ok(()), |_, _| {})
+        self.run_recoverable(|_, _| Ok(()), |_, _| {})
     }
     /// Set up persistent resources once and paint each custom Canvas node.
     /// Initialization errors return through the same path as window failures.
@@ -158,6 +158,25 @@ impl App {
         self,
         init: impl FnOnce(&Gpu, &mut Canvas) -> Result<(), String>,
         draw: impl FnMut(&mut Canvas, &crate::ui::Element) + 'static,
+    ) -> Result<(), String> {
+        self.launch(init, draw, None)
+    }
+    /// Re-run the same resource setup on device replacement. The component,
+    /// listeners and current signal values survive the swap.
+    pub fn run_recoverable(
+        self,
+        init: impl Fn(&Gpu, &mut Canvas) -> Result<(), String> + 'static,
+        draw: impl FnMut(&mut Canvas, &crate::ui::Element) + 'static,
+    ) -> Result<(), String> {
+        let init: Restore = std::rc::Rc::new(init);
+        let first = init.clone();
+        self.launch(move |g, c| first(g, c), draw, Some(init))
+    }
+    fn launch(
+        self,
+        init: impl FnOnce(&Gpu, &mut Canvas) -> Result<(), String>,
+        draw: impl FnMut(&mut Canvas, &crate::ui::Element) + 'static,
+        restore: Option<Restore>,
     ) -> Result<(), String> {
         let attrs = Window::default_attributes()
             .with_title(&self.title)
@@ -168,6 +187,7 @@ impl App {
             let mut canvas = Canvas::new(gpu);
             init(gpu, &mut canvas)?;
             Ok(AppScene {
+                restore: restore.clone(),
                 component,
                 canvas,
                 draw: Box::new(draw),
@@ -180,8 +200,10 @@ impl App {
         })
     }
 }
+type Restore = std::rc::Rc<dyn Fn(&Gpu, &mut Canvas) -> Result<(), String>>;
 type Draw = Box<dyn FnMut(&mut Canvas, &crate::ui::Element)>;
 struct AppScene {
+    restore: Option<Restore>,
     draw: Draw,
     component: Component,
     canvas: Canvas,
@@ -192,6 +214,19 @@ struct AppScene {
     modifiers: ModifiersState,
 }
 impl Scene for AppScene {
+    fn restore_gpu(&mut self, gpu: &Gpu) -> Result<(), String> {
+        let restore = self
+            .restore
+            .as_ref()
+            .ok_or("one-shot initializer cannot restore the canvas. Use run_recoverable")?;
+        let mut canvas = Canvas::new(gpu);
+        restore(gpu, &mut canvas)?;
+        self.canvas = canvas;
+        self.contacts.cancel();
+        self.component.events.cancel(&mut self.component.ui);
+        self.followup = true;
+        Ok(())
+    }
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32) {
         self.component.sync();
         let ui = &mut self.component.ui;
@@ -365,4 +400,37 @@ mod tests {
         c.events.pointer(&mut c.ui, x, y, Pointer::Up);
         assert!(!c.sync());
     }
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn resource_recreation_preserves_component_state() {
+    let instance = wgpu::Instance::default();
+    let first = Gpu::try_new(&instance, None).unwrap().0;
+    let next = Gpu::try_new(&instance, None).unwrap().0;
+    let mut app = AppScene {
+        restore: Some(std::rc::Rc::new(|_, canvas| {
+            canvas.load_image(
+                "badge",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>"#,
+            )
+        })),
+        draw: Box::new(|_, _| {}),
+        component: App::from_ui(Ui::parse("<Text id='status'>Ready</Text>", "").unwrap())
+            .build()
+            .unwrap(),
+        canvas: Canvas::new(&first),
+        cursor: (0., 0.),
+        last_size: None,
+        followup: false,
+        contacts: Default::default(),
+        modifiers: Default::default(),
+    };
+    app.component.ui.set_text("status", "Updated");
+    app.restore_gpu(&next).unwrap();
+    assert!(app.canvas.image("badge").is_some());
+    assert_eq!(app.component.ui.get("status").unwrap().text, "Updated");
+    app.restore = Some(std::rc::Rc::new(|_, _| Err("missing asset".into())));
+    assert_eq!(app.restore_gpu(&first).unwrap_err(), "missing asset");
+    assert!(app.canvas.image("badge").is_some());
 }

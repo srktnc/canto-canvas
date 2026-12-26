@@ -46,6 +46,11 @@ type UserEvent = ();
 
 pub trait Scene {
     fn mounted(&mut self, _window: &Window) {}
+    /// Called on the native event-loop thread before drawing on a replacement
+    /// device. Rebuild all resource handles here. CPU state stays in the scene.
+    fn restore_gpu(&mut self, _gpu: &Gpu) -> Result<(), String> {
+        Err("device lost: this scene has no GPU resource restoration callback".into())
+    }
     /// Persist window state before a normal close while the window is live.
     fn closing(&mut self, _window: &Window) {}
     /// Let a custom title bar dismiss only its own window.
@@ -69,7 +74,23 @@ pub trait Scene {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn monitor_loss(device: &wgpu::Device, window: &Arc<Window>) -> Arc<std::sync::atomic::AtomicBool> {
+    let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let pending = flag.clone();
+    let window = Arc::downgrade(window);
+    device.set_device_lost_callback(move |_, _| {
+        pending.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(w) = window.upgrade() {
+            w.request_redraw()
+        }
+    });
+    flag
+}
+
 struct Display<S> {
+    #[cfg(not(target_arch = "wasm32"))]
+    lost: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(feature = "desktop")]
     access: Option<accesskit_winit::Adapter>,
     instance: wgpu::Instance,
@@ -80,7 +101,55 @@ struct Display<S> {
     scene: S,
 }
 
+fn configuration(
+    surface: &wgpu::Surface<'_>,
+    adapter: &wgpu::Adapter,
+    transparent: bool,
+) -> Result<wgpu::SurfaceConfiguration, String> {
+    let mut config = surface
+        .get_default_config(&adapter, 1, 1)
+        .ok_or("no supported surface format")?;
+    let caps = surface.get_capabilities(&adapter);
+    config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
+    let formats = caps.formats;
+    if let Some(format) = formats.into_iter().find(|f| {
+        matches!(
+            f,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+        )
+    }) {
+        config.format = format;
+    }
+    config.present_mode = wgpu::PresentMode::AutoVsync;
+    if transparent
+        && caps
+            .alpha_modes
+            .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+    {
+        config.alpha_mode = wgpu::CompositeAlphaMode::PreMultiplied;
+    }
+    Ok(config)
+}
 impl<S: Scene> Display<S> {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn recover(&mut self) -> Result<(), String> {
+        if !self.lost.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(());
+        }
+        let (gpu, adapter) = Gpu::try_new(&self.instance, Some(&self.surface))?;
+        let config = configuration(
+            &self.surface,
+            &adapter,
+            self.config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied,
+        )?;
+        let lost = monitor_loss(&gpu.device, &self.window);
+        self.scene.restore_gpu(&gpu)?;
+        self.lost = lost;
+        self.config = config;
+        self.gpu = gpu;
+        self.resize();
+        Ok(())
+    }
     fn resize(&mut self) {
         let size = self.window.inner_size();
         self.config.width = size.width;
@@ -163,28 +232,7 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> Result<S, String>> App<S, F> {
                 .create_surface(window.clone())
                 .map_err(|e| format!("create surface: {e}"))?;
             let (gpu, adapter) = Gpu::try_new(&instance, Some(&surface))?;
-            let mut config = surface
-                .get_default_config(&adapter, 1, 1)
-                .ok_or("no supported surface format")?;
-            let caps = surface.get_capabilities(&adapter);
-            config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
-            let formats = caps.formats;
-            if let Some(format) = formats.into_iter().find(|f| {
-                matches!(
-                    f,
-                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-                )
-            }) {
-                config.format = format;
-            }
-            config.present_mode = wgpu::PresentMode::AutoVsync;
-            if transparent
-                && caps
-                    .alpha_modes
-                    .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
-            {
-                config.alpha_mode = wgpu::CompositeAlphaMode::PreMultiplied;
-            }
+            let config = configuration(&surface, &adapter, transparent)?;
             let mut scene = (self.init)(&gpu, index)?;
             #[cfg(feature = "desktop")]
             let access = scene.accessible_ui().map(|_| {
@@ -193,6 +241,8 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> Result<S, String>> App<S, F> {
             scene.mounted(&window);
             window.set_visible(visible);
             let mut display = Display {
+                #[cfg(not(target_arch = "wasm32"))]
+                lost: monitor_loss(&gpu.device, &window),
                 #[cfg(feature = "desktop")]
                 access,
                 instance,
@@ -250,6 +300,12 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> Result<S, String>> ApplicationHandler<UserE
             a.process_event(&d.window, &event);
         }
         let closing = matches!(event, WindowEvent::CloseRequested);
+        #[cfg(not(target_arch = "wasm32"))]
+        if !closing && let Err(e) = d.recover() {
+            self.error = Some(e);
+            events.exit();
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => {}
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => d.resize(),
