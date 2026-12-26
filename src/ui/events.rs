@@ -1,0 +1,449 @@
+//! Input routing for a retained tree. Keep one dispatcher per view.
+//! Register on the empty id to observe the root, even when it has a name.
+use super::{Action, Pointer, Ui};
+use std::collections::HashMap;
+pub use winit::keyboard::{Key, ModifiersState, NamedKey};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventPhase {
+    Capture,
+    Bubble,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum EventKind {
+    PointerDown(f32, f32),
+    PointerMove(f32, f32),
+    PointerUp(f32, f32),
+    PointerCancel,
+    Drag { x: f32, y: f32, dx: f32, dy: f32 },
+    Wheel(f32, f32),
+    KeyDown(Key, ModifiersState),
+    KeyUp(Key, ModifiersState),
+    Focus,
+    Blur,
+    Click,
+    Slide(f32),
+    Custom(String, String),
+    Mount,
+    Update,
+    Unmount,
+}
+
+/// Capture walks from root to target. Bubble visits the same nodes in reverse.
+pub struct Event {
+    pub kind: EventKind,
+    pub target: String,
+    pub current_target: String,
+    pub phase: EventPhase,
+    stopped: bool,
+    prevented: bool,
+}
+impl Event {
+    /// Finish listeners on this node, then stop walking the tree.
+    pub fn stop_propagation(&mut self) {
+        self.stopped = true
+    }
+    /// Suppress the default behavior of raw pointer, wheel or key input.
+    /// Click, Slide, focus and lifecycle events report completed changes.
+    pub fn prevent_default(&mut self) {
+        self.prevented = true
+    }
+    pub fn default_prevented(&self) -> bool {
+        self.prevented
+    }
+}
+
+type Listener = (EventPhase, Box<dyn FnMut(&mut Event, &mut Ui)>);
+#[derive(Default)]
+pub struct Events {
+    listeners: HashMap<String, Vec<Listener>>,
+    capture: Option<(usize, f32, f32)>,
+    trap: Option<String>,
+}
+
+impl Ui {
+    pub fn focused_id(&self) -> Option<&str> {
+        self.focus.map(|i| self.elements[i].id.as_str())
+    }
+    pub(super) fn interactive(&self, i: usize) -> bool {
+        std::iter::successors(Some(i), |&j| self.elements[j].parent).all(|j| {
+            let e = &self.elements[j];
+            !e.disabled && !e.style.hidden && e.style.layout.display != taffy::Display::None
+        })
+    }
+}
+
+impl Events {
+    pub fn on(
+        &mut self,
+        id: impl Into<String>,
+        phase: EventPhase,
+        f: impl FnMut(&mut Event, &mut Ui) + 'static,
+    ) {
+        self.listeners
+            .entry(id.into())
+            .or_default()
+            .push((phase, Box::new(f)));
+    }
+
+    fn dispatch(&mut self, ui: &mut Ui, target: usize, kind: EventKind) -> bool {
+        if self.listeners.is_empty() {
+            return true;
+        }
+        let Some(element) = ui.elements.get(target) else {
+            return false;
+        };
+        let mut event = Event {
+            kind,
+            target: element.id.clone(),
+            current_target: String::new(),
+            phase: EventPhase::Capture,
+            stopped: false,
+            prevented: false,
+        };
+        let path: Vec<_> =
+            std::iter::successors(Some(target), |&i| ui.elements[i].parent).collect();
+        for phase in [EventPhase::Capture, EventPhase::Bubble] {
+            event.phase = phase;
+            for offset in 0..path.len() {
+                let i = path[if phase == EventPhase::Capture {
+                    path.len() - 1 - offset
+                } else {
+                    offset
+                }];
+                let Some(e) = ui.elements.get(i) else {
+                    return false;
+                };
+                event.current_target.clone_from(&e.id);
+                let id = event.current_target.clone();
+                let mut visit = |id: &str| {
+                    if let Some(handlers) = self.listeners.get_mut(id) {
+                        for (p, f) in handlers {
+                            if *p == phase {
+                                f(&mut event, ui);
+                            }
+                        }
+                    }
+                };
+                if i == 0 {
+                    visit("");
+                }
+                if !id.is_empty() {
+                    visit(&id);
+                }
+                if event.stopped {
+                    return !event.prevented;
+                }
+            }
+        }
+        !event.prevented
+    }
+
+    /// Emit a named application event. Returns false on a missing target or veto.
+    pub fn emit(&mut self, ui: &mut Ui, id: &str, name: &str, detail: impl Into<String>) -> bool {
+        let target = if id.is_empty() {
+            0
+        } else if let Some(&i) = ui.index.get(id) {
+            i
+        } else {
+            return false;
+        };
+        self.dispatch(ui, target, EventKind::Custom(name.into(), detail.into()))
+    }
+    pub(crate) fn lifecycle(&mut self, ui: &mut Ui, kind: EventKind) {
+        self.dispatch(ui, 0, kind);
+    }
+    pub(super) fn in_scope(&self, ui: &Ui, i: usize) -> bool {
+        self.trap.as_ref().is_none_or(|id| {
+            ui.index
+                .get(id)
+                .is_some_and(|&j| (j..ui.elements[j].subtree_end).contains(&i))
+        })
+    }
+    fn focusable(&self, ui: &Ui, i: usize) -> bool {
+        matches!(ui.elements[i].tag.as_str(), "Button" | "Slider")
+            && self.in_scope(ui, i)
+            && ui.interactive(i)
+    }
+    pub(super) fn changed_focus(&mut self, ui: &mut Ui, old: Option<usize>) {
+        if old != ui.focus {
+            ui.revision = super::revision();
+            if let Some(i) = old {
+                self.dispatch(ui, i, EventKind::Blur);
+            }
+            if let Some(i) = ui.focus {
+                self.dispatch(ui, i, EventKind::Focus);
+            }
+        }
+    }
+    pub fn focus(&mut self, ui: &mut Ui, id: &str) -> bool {
+        let Some(&i) = ui.index.get(id) else {
+            return false;
+        };
+        if !self.focusable(ui, i) {
+            return false;
+        }
+        let old = ui.focus.replace(i);
+        self.changed_focus(ui, old);
+        true
+    }
+    /// Restrict focus and pointer input to one subtree, e.g. an open dialog.
+    /// Reject unknown ids and empty traps without changing the previous trap.
+    pub fn trap_focus(&mut self, ui: &mut Ui, id: Option<&str>) -> bool {
+        let Some(id) = id else {
+            self.trap = None;
+            return true;
+        };
+        let Some(&root) = ui.index.get(id) else {
+            return false;
+        };
+        let old = self.trap.replace(id.into());
+        let Some(first) = (root..ui.elements[root].subtree_end).find(|&i| self.focusable(ui, i))
+        else {
+            self.trap = old;
+            return false;
+        };
+        self.cancel(ui);
+        if ui.focus.is_none_or(|i| !self.focusable(ui, i)) {
+            let before = ui.focus.replace(first);
+            self.changed_focus(ui, before);
+        }
+        true
+    }
+    pub(super) fn notify_action(&mut self, ui: &mut Ui, action: &Action) {
+        let (id, kind) = match action {
+            Action::Click(id) => (id, EventKind::Click),
+            Action::Slide(id, v) => (id, EventKind::Slide(*v)),
+        };
+        if let Some(&i) = ui.index.get(id) {
+            ui.revision = super::revision();
+            self.dispatch(ui, i, kind);
+        }
+    }
+    pub fn cancel(&mut self, ui: &mut Ui) {
+        ui.cancel();
+        if let Some((i, _, _)) = self.capture.take() {
+            self.dispatch(ui, i, EventKind::PointerCancel);
+        }
+    }
+    /// A down captures the hit node until up or cancellation, including drags
+    /// outside its bounds. Button activation still requires a release inside.
+    pub fn pointer(&mut self, ui: &mut Ui, x: f32, y: f32, phase: Pointer) -> Option<Action> {
+        if phase == Pointer::Down {
+            self.cancel(ui);
+        }
+        let target = self
+            .capture
+            .map(|c| c.0)
+            .or_else(|| ui.inspect_at(x, y))
+            .unwrap_or(0);
+        if target >= ui.elements.len() || !self.in_scope(ui, target) || !ui.interactive(target) {
+            self.cancel(ui);
+            return None;
+        }
+        let kind = match phase {
+            Pointer::Down => EventKind::PointerDown(x, y),
+            Pointer::Move => EventKind::PointerMove(x, y),
+            Pointer::Up => EventKind::PointerUp(x, y),
+        };
+        if !self.dispatch(ui, target, kind) {
+            if phase == Pointer::Up {
+                self.cancel(ui);
+            }
+            return None;
+        }
+        match phase {
+            Pointer::Down => self.capture = Some((target, x, y)),
+            Pointer::Move => {
+                if let Some((i, px, py)) = self.capture {
+                    self.capture = Some((i, x, y));
+                    if !self.dispatch(
+                        ui,
+                        i,
+                        EventKind::Drag {
+                            x,
+                            y,
+                            dx: x - px,
+                            dy: y - py,
+                        },
+                    ) {
+                        return None;
+                    }
+                }
+            }
+            Pointer::Up => self.capture = None,
+        }
+        let old = ui.focus;
+        let action = ui.pointer(x, y, phase);
+        if self.trap.is_some() && ui.focus.is_none_or(|i| !self.focusable(ui, i)) {
+            ui.focus = old;
+        }
+        self.changed_focus(ui, old);
+        if let Some(a) = &action {
+            self.notify_action(ui, a);
+        }
+        action
+    }
+    pub fn wheel(&mut self, ui: &mut Ui, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+        let Some(i) = ui.inspect_at(x, y) else {
+            return false;
+        };
+        self.in_scope(ui, i)
+            && self.dispatch(ui, i, EventKind::Wheel(dx, dy))
+            && ui.scroll(x, y, dx, dy)
+    }
+    pub fn key(
+        &mut self,
+        ui: &mut Ui,
+        key: Key,
+        modifiers: ModifiersState,
+        down: bool,
+    ) -> Option<Action> {
+        let target = ui.focus.unwrap_or(0);
+        if !down {
+            self.dispatch(ui, target, EventKind::KeyUp(key, modifiers));
+            return None;
+        }
+        if !self.dispatch(ui, target, EventKind::KeyDown(key.clone(), modifiers)) {
+            return None;
+        }
+        if key == Key::Named(NamedKey::Tab) {
+            let len = ui.elements.len();
+            let backwards = modifiers.shift_key();
+            let start = ui.focus.unwrap_or(if backwards { 0 } else { len - 1 });
+            let old = ui.focus;
+            ui.focus = (1..=len)
+                .map(|n| {
+                    if backwards {
+                        (start + len - n) % len
+                    } else {
+                        (start + n) % len
+                    }
+                })
+                .find(|&i| self.focusable(ui, i));
+            self.changed_focus(ui, old);
+            return None;
+        }
+        if key == Key::Named(NamedKey::Escape) {
+            self.cancel(ui);
+            return None;
+        }
+        let i = ui.focus?;
+        if !self.focusable(ui, i) {
+            return None;
+        }
+        let e = &mut ui.elements[i];
+        let action = match (e.tag.as_str(), key) {
+            ("Button", Key::Named(NamedKey::Enter | NamedKey::Space)) => {
+                Action::Click(e.id.clone())
+            }
+            ("Slider", Key::Named(name)) => {
+                e.value = match name {
+                    NamedKey::ArrowRight | NamedKey::ArrowUp => e.value + 0.05,
+                    NamedKey::ArrowLeft | NamedKey::ArrowDown => e.value - 0.05,
+                    NamedKey::Home => 0.,
+                    NamedKey::End => 1.,
+                    _ => return None,
+                }
+                .clamp(0., 1.);
+                Action::Slide(e.id.clone(), e.value)
+            }
+            _ => return None,
+        };
+        self.notify_action(ui, &action);
+        Some(action)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, rc::Rc};
+    fn view() -> Ui {
+        let mut ui = Ui::parse("<Window><Button id='save'>Save</Button><Box id='dialog'><Button id='bad' disabled='true'/><Button id='ok'/><Slider id='level'/></Box><Box id='gone'><Button id='hidden'/></Box></Window>", "Button,Slider{width:100px;height:30px}#gone{display:none}").unwrap();
+        ui.layout(300., 300.);
+        ui
+    }
+    #[test]
+    fn route_order_and_prevention() {
+        let mut ui = view();
+        let mut ev = Events::default();
+        let log = Rc::new(RefCell::new(vec![]));
+        for id in ["", "dialog", "ok"] {
+            for phase in [EventPhase::Capture, EventPhase::Bubble] {
+                let seen = log.clone();
+                ev.on(id, phase, move |e, _| {
+                    seen.borrow_mut().push(id);
+                    if phase == EventPhase::Bubble && id == "dialog" {
+                        e.prevent_default();
+                        e.stop_propagation();
+                    }
+                });
+            }
+        }
+        assert!(!ev.emit(&mut ui, "ok", "submit", "yes"));
+        assert_eq!(*log.borrow(), ["", "dialog", "ok", "ok", "dialog"]);
+    }
+    #[test]
+    fn keyboard_focus_is_modal_and_skips_disabled_and_hidden() {
+        let mut ui = view();
+        let mut ev = Events::default();
+        assert!(ev.trap_focus(&mut ui, Some("dialog")));
+        assert_eq!(ui.focused_id(), Some("ok"));
+        assert!(!ev.focus(&mut ui, "save"));
+        assert!(!ev.trap_focus(&mut ui, Some("gone")));
+        ev.key(
+            &mut ui,
+            Key::Named(NamedKey::Tab),
+            ModifiersState::SHIFT,
+            true,
+        );
+        assert_eq!(ui.focused_id(), Some("level"));
+        assert_eq!(
+            ev.key(
+                &mut ui,
+                Key::Named(NamedKey::ArrowUp),
+                ModifiersState::empty(),
+                true
+            ),
+            Some(Action::Slide("level".into(), 0.05))
+        );
+        ev.trap_focus(&mut ui, None);
+        ev.key(
+            &mut ui,
+            Key::Named(NamedKey::Tab),
+            ModifiersState::empty(),
+            true,
+        );
+        assert_eq!(ui.focused_id(), Some("save"));
+        ev.on("", EventPhase::Capture, |e, _| e.prevent_default());
+        assert_eq!(
+            ev.key(
+                &mut ui,
+                Key::Named(NamedKey::Enter),
+                ModifiersState::empty(),
+                true
+            ),
+            None
+        );
+    }
+    #[test]
+    fn drag_outside_and_cancel() {
+        let mut ui = view();
+        let mut ev = Events::default();
+        let log = Rc::new(RefCell::new(vec![]));
+        let seen = log.clone();
+        ev.on("save", EventPhase::Bubble, move |e, _| match e.kind {
+            EventKind::Drag { dx, .. } => seen.borrow_mut().push(dx),
+            EventKind::PointerCancel => seen.borrow_mut().push(0.),
+            _ => (),
+        });
+        let (x, y) = ui.get("save").unwrap().bounds.center();
+        ev.pointer(&mut ui, x, y, Pointer::Down);
+        ev.pointer(&mut ui, x + 400., y, Pointer::Move);
+        ev.cancel(&mut ui);
+        assert_eq!(ev.pointer(&mut ui, x, y, Pointer::Up), None);
+        assert_eq!(*log.borrow(), [400., 0.]);
+    }
+}
