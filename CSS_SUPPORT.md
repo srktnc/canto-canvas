@@ -32,6 +32,8 @@ Generated content is fixed at mount. Compiled views retain precomputed rule indi
 
 ## 2. Layout
 
+At a fixed viewport, local class and inline changes resolve the span containing affected subtrees. Sibling combinators and `:has()` can trigger a full selector scan. State changes also rescan selectors, while style resolution skips unchanged matches outside the affected span. Layout reuses the existing Taffy tree and skips measurement for paint-only changes on empty boxes. Text-bearing nodes use conservative remeasurement. Order changes, parent-dependent expressions and container queries can require broader work. `Ui::layout_stats()` reports style resolutions, layout passes and leaf callbacks from the last uncached layout.
+
 [Layout values](src/layout.rs) · [Measurement and hit testing](src/ui.rs)
 
 - Containers default to flex columns with `flex-shrink: 0`. Supported `display` modes include flex, grid, block and none. `box-sizing` and `direction` pass through to Taffy.

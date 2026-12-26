@@ -23,3 +23,25 @@ fn attribute_flags_and_custom_property_case() {
     ui.try_layout(100., 100.).unwrap();
     assert_eq!(ui.elements()[1].bounds.w, 14.);
 }
+
+#[test]
+fn stable_local_changes_skip_unrelated_reflow() {
+    let mut ui = Ui::parse(
+        "<Window><Box id='a'/><Box id='b'/><Box id='c'/></Window>",
+        "Box{height:14px} .paint{background:red} .larger{height:24px} .last{order:3}",
+    )
+    .unwrap();
+    ui.try_layout(200., 200.).unwrap();
+    ui.set_class("a", "paint");
+    ui.try_layout(200., 200.).unwrap();
+    assert_eq!(ui.layout_stats().layout_passes, 0);
+    assert_eq!(ui.layout_stats().styles_resolved, 1);
+    ui.set_class("a", "larger");
+    ui.try_layout(200., 200.).unwrap();
+    assert_eq!(ui.layout_stats().layout_passes, 1);
+    assert_eq!(ui.get("b").unwrap().bounds.y, 24.);
+    ui.set_class("a", "last");
+    ui.try_layout(200., 200.).unwrap();
+    assert_eq!(ui.get("a").unwrap().bounds.y, 28.);
+    assert_eq!(ui.get("b").unwrap().bounds.y, 0.);
+}

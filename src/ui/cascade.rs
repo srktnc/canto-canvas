@@ -3,8 +3,21 @@ use super::*;
 use crate::css::{self, Decl, Subject};
 use std::ops::Range;
 
+/// Counts for the last layout that performed work. Cached calls preserve them.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LayoutStats {
+    pub styles_resolved: usize,
+    pub layout_passes: usize,
+    pub leaves_measured: usize,
+}
+#[derive(Default)]
+pub(super) struct Changes {
+    pub measure: bool,
+    pub reorder: bool,
+}
 #[derive(Default)]
 pub(super) struct Cascade {
+    pub(super) stats: LayoutStats,
     pub(super) xml: bool,
     attrs: HashMap<usize, Vec<(String, String)>>,
     inline: HashMap<usize, Vec<Decl>>,
@@ -94,6 +107,9 @@ impl Subject for Live<'_> {
     }
 }
 impl Ui {
+    pub fn layout_stats(&self) -> LayoutStats {
+        self.cascade.stats
+    }
     /// Skip unsupported declarations on matched rules, preserving strict
     /// validation for malformed syntax and value errors.
     pub fn parse_tolerant(xml: &str, css: &str) -> Result<Self, String> {
@@ -275,7 +291,12 @@ impl Ui {
             self.layout(w, h);
         }
     }
-    pub(super) fn resolve_changes(&mut self, w: f32, h: f32, pass: usize) -> Result<(), String> {
+    pub(super) fn resolve_changes(
+        &mut self,
+        w: f32,
+        h: f32,
+        pass: usize,
+    ) -> Result<Changes, String> {
         let range = if self.size == Some((w, h)) && !self.sheet.parent_dependent {
             self.cascade.dirty.clone().unwrap_or(0..self.elements.len())
         } else {
@@ -314,19 +335,41 @@ impl Ui {
             }
             next.push(style);
         }
-        for (el, style) in self.elements[start..].iter_mut().zip(next) {
+        let mut changes = Changes::default();
+        self.cascade.stats.styles_resolved += next.len();
+        for (i, (el, style)) in self.elements[start..].iter_mut().zip(next).enumerate() {
+            let index = start + i;
+            let layout = style.layout != el.style.layout;
+            changes.reorder |= style.order != el.style.order || style.z != el.style.z;
+            let text = (!el.text.is_empty() || self.paragraphs.contains_key(&index))
+                && (style.size != el.style.size
+                    || style.weight != el.style.weight
+                    || style.computed != el.style.computed);
+            if layout || text {
+                changes.measure = true;
+                if let Some(p) = self.paragraphs.get(&index) {
+                    p.invalidate();
+                }
+                if layout && index != 0 {
+                    self.tree.set_style(el.node, style.layout.clone()).unwrap();
+                } else {
+                    self.tree.mark_dirty(el.node).unwrap();
+                }
+            }
+            let old = el.visual;
             if !style.is_dynamic() {
                 el.motion = None;
             }
             if el.motion.is_none() {
                 el.visual = style.base;
             }
+            el.dirty |= layout
+                || !old.same_geometry(&el.visual)
+                || self.sheet.depth_order
+                || style.inverse_perspective != el.style.inverse_perspective;
             el.style = style;
-            self.tree
-                .set_style(el.node, el.style.layout.clone())
-                .unwrap();
         }
-        Ok(())
+        Ok(changes)
     }
 }
 #[cfg(test)]

@@ -420,27 +420,26 @@ impl Sheet {
                     } else if !k.starts_with("animation-")
                         && !k.starts_with("transition-")
                         && !matches!(k, "translate" | "rotate" | "scale")
+                        && let Err(message) = s.set(k, v)
                     {
-                        if let Err(message) = s.set(k, v) {
-                            if let Some(warnings) = &self.warnings
-                                && message.starts_with("unsupported CSS:")
-                            {
-                                let (line, column) = d.location;
-                                let mut warnings = warnings.borrow_mut();
-                                if !warnings.iter().any(|w| {
-                                    (w.line, w.column, w.property.as_str()) == (line, column, k)
-                                }) {
-                                    warnings.push(crate::stylesheet::CssWarning {
-                                        line,
-                                        column,
-                                        property: k.to_owned(),
-                                        message,
-                                    });
-                                }
-                                continue;
+                        if let Some(warnings) = &self.warnings
+                            && message.starts_with("unsupported CSS:")
+                        {
+                            let (line, column) = d.location;
+                            let mut warnings = warnings.borrow_mut();
+                            if !warnings.iter().any(|w| {
+                                (w.line, w.column, w.property.as_str()) == (line, column, k)
+                            }) {
+                                warnings.push(crate::stylesheet::CssWarning {
+                                    line,
+                                    column,
+                                    property: k.to_owned(),
+                                    message,
+                                });
                             }
-                            return Err(message);
+                            continue;
                         }
+                        return Err(message);
                     }
                     s.computed.insert(k.into(), v.into());
                 }
