@@ -85,6 +85,7 @@ pub struct Canvas {
     pub serif: FontId,
     pub(crate) emoji: crate::typography::emoji::Cache,
     pub(crate) fonts: std::collections::HashMap<u64, FontId>,
+    residency: assets::Residency,
     images: std::collections::HashMap<String, femtovg::ImageId>,
 }
 impl Canvas {
@@ -116,16 +117,25 @@ impl Canvas {
             batch_enabled: true,
             sans,
             serif,
+            residency: Default::default(),
             images: Default::default(),
             emoji: Default::default(),
             fonts: Default::default(),
         }
     }
     pub fn image(&self, name: &str) -> Option<femtovg::ImageId> {
+        self.residency.touch(name);
         self.images.get(name).copied()
     }
     pub fn register_image(&mut self, name: &str, id: femtovg::ImageId) {
-        self.images.insert(name.to_owned(), id);
+        let managed = self.residency.forget(name);
+        if let Some(old) = self.images.insert(name.to_owned(), id)
+            && managed
+            && old != id
+            && !self.images.values().any(|v| *v == old)
+        {
+            self.vg.delete_image(old);
+        }
     }
     /// Register a PNG, JPEG, GIF, WebP or SVG by name. Stylesheets do not open files.
     pub fn load_image(&mut self, name: &str, data: &[u8]) -> Result<(), String> {

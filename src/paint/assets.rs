@@ -4,7 +4,9 @@ use image::{AnimationDecoder, ImageDecoder, ImageFormat, ImageReader, Limits};
 use resvg::tiny_skia::{IntSize, Pixmap};
 use std::{collections::VecDeque, io::Cursor, time::Duration};
 
+mod residency;
 mod stream;
+pub(super) use residency::Residency;
 pub use stream::JpegPreview;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 fn limits() -> Limits {
@@ -78,6 +80,7 @@ impl Canvas {
         if self.frame.is_some() {
             return Err("unload images between frames".into());
         }
+        self.residency.forget(name);
         let Some(id) = self.images.remove(name) else {
             return Ok(false);
         };
