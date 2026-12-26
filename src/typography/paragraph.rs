@@ -119,63 +119,72 @@ impl Paragraph {
             let style = RunStyle::new(s, &span.style);
             let paint = style.paint(fonts, None);
             let source = &self.text[span.range.clone()];
-            for (offset, word) in source.split_word_bound_indices() {
-                let start = span.range.start + offset;
-                if matches!(word, "\n" | "\r" | "\r\n") {
-                    layout.push(line);
-                    line = Line::new(start + word.len(), s.text.leading(s.size));
-                    continue;
-                }
-                let mut cursor = start;
-                let end = start + word.len();
-                let (width, h) = match &span.image {
-                    Some((_, w, h)) => (*w, *h),
-                    None => (fonts.width(word, &paint), style.text.leading(style.size)),
-                };
-                if !line.runs.is_empty() && line.w + width > limit {
-                    layout.push(line);
-                    line = Line::new(cursor, s.text.leading(s.size));
-                }
-                while cursor < end {
-                    let (mut stop, mut w) = (end, width);
-                    if width > limit && span.image.is_none() {
-                        // Scan this fragment only. Re-shaping the entire remaining
-                        // suffix on each narrow line is quadratic in the word length.
-                        stop = cursor;
-                        for g in self.text[cursor..end].graphemes(true) {
-                            let next = stop + g.len();
-                            let advance = fonts.width(&self.text[cursor..next], &paint);
-                            if stop > cursor && advance > limit {
-                                break;
-                            }
-                            stop = next;
-                            w = advance;
-                        }
+            let levels = &bidi.levels[span.range.clone()];
+            for (part, emoji) in mixed::parts(source, levels) {
+                for (offset, word) in source[part.clone()].split_word_bound_indices() {
+                    let start = span.range.start + part.start + offset;
+                    if matches!(word, "\n" | "\r" | "\r\n") {
+                        layout.push(line);
+                        line = Line::new(start + word.len(), s.text.leading(s.size));
+                        continue;
                     }
-                    let part = &self.text[cursor..stop];
-                    let map = if span.image.is_some() {
-                        None
-                    } else {
-                        fonts
-                            .ctx
-                            .measure_text(0., 0., part, &paint)
-                            .ok()
-                            .map(|m| LineMap::new(part, &m))
+                    let mut cursor = start;
+                    let end = start + word.len();
+                    let (width, h) = match &span.image {
+                        Some((_, w, h)) => (*w, *h),
+                        None if emoji.is_some() => (
+                            style.size + paint.letter_spacing(),
+                            style.text.leading(style.size),
+                        ),
+                        None => (
+                            fonts.text_width(word, &paint),
+                            style.text.leading(style.size),
+                        ),
                     };
-                    line.runs.push(Run {
-                        index,
-                        range: cursor..stop,
-                        w,
-                        h,
-                        map,
-                        level: bidi.levels[cursor],
-                    });
-                    line.w += w;
-                    line.h = line.h.max(h);
-                    cursor = stop;
-                    if cursor < end {
+                    if !line.runs.is_empty() && line.w + width > limit {
                         layout.push(line);
                         line = Line::new(cursor, s.text.leading(s.size));
+                    }
+                    while cursor < end {
+                        let (mut stop, mut w) = (end, width);
+                        if width > limit && span.image.is_none() && emoji.is_none() {
+                            // Scan this fragment only. Re-shaping the entire remaining
+                            // suffix on each narrow line is quadratic in the word length.
+                            stop = cursor;
+                            for g in self.text[cursor..end].graphemes(true) {
+                                let next = stop + g.len();
+                                let advance = fonts.text_width(&self.text[cursor..next], &paint);
+                                if stop > cursor && advance > limit {
+                                    break;
+                                }
+                                stop = next;
+                                w = advance;
+                            }
+                        }
+                        let part = &self.text[cursor..stop];
+                        let map = if span.image.is_some() || emoji.is_some() {
+                            None
+                        } else {
+                            fonts.ctx.measure_text(0., 0., part, &paint).ok().map(|m| {
+                                LineMap::directional(part, &m, bidi.levels[cursor].is_rtl())
+                            })
+                        };
+                        line.runs.push(Run {
+                            index,
+                            emoji,
+                            range: cursor..stop,
+                            w,
+                            h,
+                            map,
+                            level: bidi.levels[cursor],
+                        });
+                        line.w += w;
+                        line.h = line.h.max(h);
+                        cursor = stop;
+                        if cursor < end {
+                            layout.push(line);
+                            line = Line::new(cursor, s.text.leading(s.size));
+                        }
                     }
                 }
             }
@@ -258,7 +267,14 @@ impl Paragraph {
                     && let Some(id) = c.image(name)
                 {
                     c.rect(b, 0., &Paint::image(id, b.x, b.y, b.w, b.h, 0., 1.));
-                } else {
+                } else if run
+                    .emoji
+                    .and_then(|id| {
+                        let style = &layout.styles[run.index];
+                        emoji::draw(c, id, b, style.size, style.color.a)
+                    })
+                    .is_none()
+                {
                     let text = &self.text[run.range.clone()];
                     let p = &paints[run.index];
                     s.decoration.text_shadows(c, b, text, p, Align::Left);
@@ -380,6 +396,7 @@ impl Line {
     }
 }
 struct Run {
+    emoji: Option<rustybuzz::ttf_parser::GlyphId>,
     index: usize,
     range: Range<usize>,
     w: f32,
@@ -415,6 +432,31 @@ mod tests {
         assert_ne!(before.w, after.w);
         assert_eq!(fonts.fallback, ["custom"]);
     }
+    #[test]
+    fn mixed_word_and_neutral_links_follow_paragraph_direction() {
+        let fonts = Fonts::default();
+        let s = Style::default();
+        let mut p = Paragraph::new();
+        p.push_text("אבabc", Default::default())
+            .push_text(
+                " ",
+                SpanStyle {
+                    link: Some("gap".into()),
+                    ..Default::default()
+                },
+            )
+            .push_text("גד", Default::default());
+        let layout = p.layout(&fonts, &s, None);
+        let runs = &layout.lines[0].runs;
+        assert_eq!(
+            runs.iter().map(|r| r.range.clone()).collect::<Vec<_>>(),
+            [8..12, 7..8, 4..7, 0..4]
+        );
+        let r = Rect::new(0., 0., layout.w, layout.h);
+        let x = runs[0].w + runs[1].w * 0.2;
+        assert_eq!(p.hit(&fonts, &s, r, x, 1.), (8, Some("gap")));
+    }
+
     #[test]
     fn visual_order_and_atomic_wrapping_preserve_source_offsets() {
         let fonts = Fonts::default();

@@ -112,6 +112,67 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a GPU and system color emoji font"]
+    fn system_emoji_reach_plain_and_rich_gpu_text() {
+        use crate::{paint::Canvas, ui::SurfaceCache, window::Gpu};
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let mut canvas = Canvas::new(&gpu);
+        let mut cache = SurfaceCache::default();
+        let mut ui = Ui::parse(
+            "<Text id='t'/>",
+            "Text{background:black;color:white;text-align:left;font-size:40px}",
+        )
+        .unwrap();
+        let text = "🦀👩🏽‍💻";
+        ui.set_text("t", text);
+        for (rich, scale) in [(false, 1.), (true, 1.), (true, 2.)] {
+            if rich {
+                let mut paragraph = Paragraph::new();
+                paragraph.push_text(
+                    text,
+                    SpanStyle {
+                        link: Some("emoji".into()),
+                        ..Default::default()
+                    },
+                );
+                ui.set_paragraph("t", paragraph).unwrap();
+            }
+            let w = (100. * scale) as u32;
+            cache
+                .render(
+                    &gpu,
+                    &mut canvas,
+                    &mut ui,
+                    [w, (60. * scale) as u32],
+                    scale,
+                    Default::default(),
+                )
+                .unwrap();
+            let data = crate::snapshot::read_rgba(&gpu, cache.texture().unwrap()).unwrap();
+            for i in 0..2 {
+                let size = (40. * scale) as usize;
+                let colored = data
+                    .as_chunks::<4>()
+                    .0
+                    .chunks_exact(w as usize)
+                    .flat_map(|row| &row[i * size..(i + 1) * size])
+                    .filter(|p| p[0].abs_diff(p[1]).max(p[1].abs_diff(p[2])) > 40)
+                    .count();
+                assert!(
+                    colored > size * size / 10,
+                    "{rich} {scale} cluster {i} had {colored} colored pixels"
+                );
+            }
+            if rich {
+                assert_eq!(ui.link_at(66., 30.), Some("emoji"));
+            }
+            ui.pointer(41., 30., Pointer::Down);
+            ui.pointer(79., 30., Pointer::Up);
+            assert_eq!(ui.selected_text(), Some("👩🏽‍💻"));
+        }
+    }
+
+    #[test]
     #[ignore = "requires a GPU"]
     fn rich_runs_and_replaced_inline_images_reach_gpu() {
         use crate::{

@@ -1,5 +1,7 @@
 //! Shared metrics and wrapping for Taffy measurement and GPU text drawing.
 pub(crate) mod emoji;
+mod mixed;
+pub(crate) use mixed::MixedLine;
 pub(crate) mod paragraph;
 use crate::{
     paint::{Align, Canvas, Color, Paint, Rect},
@@ -96,7 +98,18 @@ impl Fonts {
         }
     }
 
+    fn mixed(&self, text: &str, p: &Paint) -> Option<MixedLine> {
+        MixedLine::new(text, p, |part| self.ctx.measure_text(0., 0., part, p).ok())
+    }
+
     fn width(&self, text: &str, paint: &Paint) -> f32 {
+        if let Some(line) = self.mixed(text, paint) {
+            return line.width;
+        }
+        self.text_width(text, paint)
+    }
+
+    fn text_width(&self, text: &str, paint: &Paint) -> f32 {
         if text.is_empty() {
             return 0.;
         }
@@ -843,11 +856,15 @@ impl TextStyle {
         else {
             return 0;
         };
-        let source = &text[line.start..line.end];
-        let Ok(metrics) = fonts.ctx.measure_text(0., 0., source, &p) else {
+        let visible = &line.visible;
+        let map = if let Some(mixed) = fonts.mixed(visible, &p) {
+            mixed.map(visible)
+        } else if let Ok(metrics) = fonts.ctx.measure_text(0., 0., visible, &p) {
+            LineMap::new(visible, &metrics)
+        } else {
             return display.source(line.start);
         };
-        display.source(line.start + LineMap::new(source, &metrics).hit(x - line.bounds.x))
+        display.source((line.start + map.hit(x - line.bounds.x)).min(line.end))
     }
 
     pub fn draw(
@@ -869,17 +886,23 @@ impl TextStyle {
                 continue;
             }
             let b = line.bounds;
+            let mixed = fonts.mixed(&line.visible, &metrics);
             if self.selectable
                 && let Some(range) = &selection
             {
                 let lo = range.start.max(line.start);
                 let hi = range.end.min(line.end);
                 if lo < hi && text.is_char_boundary(lo) && text.is_char_boundary(hi) {
-                    let source = &text[line.start..line.end];
-                    if let Ok(layout) = fonts.ctx.measure_text(0., 0., source, &metrics) {
-                        for (x, w) in LineMap::new(source, &layout)
-                            .highlight(lo - line.start..hi - line.start)
-                        {
+                    let visible = &line.visible;
+                    let map = mixed.as_ref().map(|m| m.map(visible)).or_else(|| {
+                        fonts
+                            .ctx
+                            .measure_text(0., 0., visible, &metrics)
+                            .ok()
+                            .map(|m| LineMap::new(visible, &m))
+                    });
+                    if let Some(map) = map {
+                        for (x, w) in map.highlight(lo - line.start..hi - line.start) {
                             c.rect(
                                 Rect::new(b.x + x, b.y, w, b.h),
                                 1.,
@@ -889,9 +912,13 @@ impl TextStyle {
                     }
                 }
             }
-            s.decoration
-                .text_shadows(c, b, &line.visible, &paint, Align::Left);
-            c.text(b, &line.visible, paint.clone(), Align::Left);
+            if let Some(mixed) = mixed {
+                mixed.draw(c, b, &line.visible, &paint, Some(s));
+            } else {
+                s.decoration
+                    .text_shadows(c, b, &line.visible, &paint, Align::Left);
+                c.text(b, &line.visible, paint.clone(), Align::Left);
+            }
             if self.decoration.custom() {
                 let mid = b.y + b.h * 0.5;
                 if self.decorate.underline {
@@ -929,8 +956,14 @@ struct Cell {
 }
 impl LineMap {
     pub fn new(line: &str, metrics: &femtovg::TextMetrics) -> Self {
-        let mut stops = Vec::new();
         let levels = unicode_bidi::ParagraphBidiInfo::new(line, None).levels;
+        Self::build(line, metrics, |i| levels[i].is_rtl())
+    }
+    fn directional(line: &str, metrics: &femtovg::TextMetrics, rtl: bool) -> Self {
+        Self::build(line, metrics, |_| rtl)
+    }
+    fn build(line: &str, metrics: &femtovg::TextMetrics, rtl_at: impl Fn(usize) -> bool) -> Self {
+        let mut stops = Vec::new();
         let mut boundaries: Vec<_> = line.grapheme_indices(true).map(|(i, _)| i).collect();
         if boundaries.is_empty() {
             return Self::default();
@@ -959,7 +992,7 @@ impl LineMap {
         boundaries.push(line.len());
         for (start, left, right) in clusters {
             let end = logical[logical.partition_point(|g| *g <= start)];
-            let rtl = levels[boundaries[start]].is_rtl();
+            let rtl = rtl_at(boundaries[start]);
             let step = (right - left) / (end - start) as f32;
             for i in start..end {
                 let k = if rtl { end - 1 - (i - start) } else { i };

@@ -1,5 +1,8 @@
 use super::Document;
-use crate::{paint::*, typography::LineMap};
+use crate::{
+    paint::*,
+    typography::{LineMap, MixedLine},
+};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 use arboard::Clipboard;
 use std::ops::Range;
@@ -258,7 +261,13 @@ impl Editor {
         }
         p
     }
+    fn mixed(c: &Canvas, text: &str, p: &Paint) -> Option<MixedLine> {
+        MixedLine::new(text, p, |part| c.vg.measure_text(0., 0., part, p).ok())
+    }
     fn caret_map(&self, c: &Canvas, text: &str, p: &Paint) -> LineMap {
+        if let Some(mixed) = Self::mixed(c, text, p) {
+            return mixed.map(text);
+        }
         c.vg.measure_text(0., 0., text, p)
             .map(|m| LineMap::new(text, &m))
             .unwrap_or_default()
@@ -628,7 +637,15 @@ impl Editor {
                     );
                 }
             }
-            c.text(line, text, paint.clone(), Align::Left);
+            let mixed = Self::mixed(c, text, &paint);
+            let draw = |c: &mut Canvas, p: &Paint| {
+                if let Some(mixed) = &mixed {
+                    mixed.draw(c, line, text, p, None);
+                } else {
+                    c.text(line, text, p.clone(), Align::Left);
+                }
+            };
+            draw(c, &paint);
             if self.is_folded(i) {
                 c.text(
                     Rect::new(r.x + r.w - 60., y, 46., LEADING),
@@ -644,7 +661,7 @@ impl Editor {
                     let x = line.x + offset;
                     c.vg.save();
                     c.vg.intersect_scissor(x, y, width, LEADING);
-                    c.text(line, text, p.clone(), Align::Left);
+                    draw(c, &p);
                     if span.underline {
                         c.rect(
                             Rect::new(x, y + LEADING - 3., width, 1.),
@@ -660,9 +677,14 @@ impl Editor {
             let mut caret = self.caret_rect;
             if !self.preedit.text.is_empty() {
                 let s = &self.preedit.text;
-                let width =
-                    c.vg.measure_text(0., 0., s, &paint)
-                        .map_or(0., |m| m.width());
+                let mixed = Self::mixed(c, s, &paint);
+                let width = mixed.as_ref().map_or_else(
+                    || {
+                        c.vg.measure_text(0., 0., s, &paint)
+                            .map_or(0., |m| m.width())
+                    },
+                    |m| m.width,
+                );
                 let mut pre = Rect::new(caret.x, caret.y - 3., width + 4., LEADING);
                 pre.x = pre.x.min(r.x + r.w - pre.w).max(r.x);
                 c.rect(pre, 1., &Paint::color(Color::hex("2d2541")));
@@ -677,7 +699,11 @@ impl Editor {
                         );
                     }
                 }
-                c.text(pre, s, paint.clone(), Align::Left);
+                if let Some(mixed) = mixed {
+                    mixed.draw(c, pre, s, &paint, None);
+                } else {
+                    c.text(pre, s, paint.clone(), Align::Left);
+                }
                 c.rect(
                     Rect::new(pre.x, pre.y + LEADING - 2., pre.w, 1.),
                     0.,
