@@ -14,7 +14,8 @@ pub struct Viewer {
     pub pitch: f32,
     pub distance: f32,
     selected: Option<usize>,
-    pub click: Option<Vec2>,
+    pub camera: Mat4,
+    pub gizmo: crate::gizmo::Gizmo,
     previous: Instant,
 }
 impl Viewer {
@@ -34,7 +35,7 @@ impl Viewer {
         });
         let uniforms = device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 80,
+            size: 144,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -89,9 +90,22 @@ impl Viewer {
             pitch: 0.25,
             distance: 3.,
             selected: None,
-            click: None,
+            camera: Mat4::IDENTITY,
+            gizmo: Default::default(),
             previous: Instant::now(),
         }
+    }
+    pub fn press(&mut self, point: Vec2, size: Vec2) {
+        if !self
+            .gizmo
+            .press(point, size, self.camera, self.selected.is_some())
+        {
+            let ndc = point / size * Vec2::new(2., -2.) + Vec2::new(-1., 1.);
+            self.selected = pick(&self.faces, self.camera * self.gizmo.pose.matrix(), ndc);
+        }
+    }
+    pub fn controls(&self, c: &mut canto_host::paint::Canvas, r: canto_host::paint::Rect) {
+        self.gizmo.paint(c, r, self.camera, self.selected.is_some())
     }
     pub fn draw(
         &mut self,
@@ -102,7 +116,7 @@ impl Viewer {
         playing: bool,
     ) {
         let now = Instant::now();
-        if playing {
+        if playing && !self.gizmo.active() {
             self.yaw += now.duration_since(self.previous).as_secs_f32() * 0.5;
         }
         self.previous = now;
@@ -112,15 +126,19 @@ impl Viewer {
             Vec3::ZERO,
             Vec3::Y,
         );
-        let matrix = glam::camera::rh::proj::directx::perspective(
+        self.camera = glam::camera::rh::proj::directx::perspective(
             0.8,
             target.width() as f32 / target.height() as f32,
             0.05,
             40.,
         ) * view;
-        if let Some(point) = self.click.take() {
-            self.selected = pick(&self.faces, matrix, point);
-        }
+        let model = self.gizmo.pose.matrix();
+        let matrix = self.camera * model;
+        queue.write_buffer(
+            &self.uniforms,
+            64,
+            bytemuck::cast_slice(&model.inverse().transpose().to_cols_array()),
+        );
         queue.write_buffer(
             &self.uniforms,
             0,
@@ -128,7 +146,7 @@ impl Viewer {
         );
         queue.write_buffer(
             &self.uniforms,
-            64,
+            128,
             &self.selected.map_or(u32::MAX, |x| x as u32).to_ne_bytes(),
         );
         if self
@@ -176,5 +194,57 @@ impl Viewer {
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.draw(0..self.faces.len() as u32 * 3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use canto_canvas::{
+        paint::Canvas,
+        window::{Gpu, Scene},
+    };
+    struct Preview {
+        viewer: Viewer,
+        canvas: Canvas,
+    }
+    impl Scene for Preview {
+        fn render(&mut self, g: &Gpu, target: &Texture, scale: f32) {
+            self.canvas.frame(g, target, scale, |c, r| {
+                use canto_canvas::paint::{Color, Paint};
+                c.rect(r, 0., &Paint::color(Color::rgb(10, 20, 36)));
+            });
+            let mut encoder = g.device.create_command_encoder(&Default::default());
+            self.viewer
+                .draw(&g.device, &g.queue, &mut encoder, target, false);
+            g.queue.submit([encoder.finish()]);
+            let size = Vec2::new(target.width() as f32, target.height() as f32) / scale;
+            self.viewer.press(size * 0.5, size);
+            assert!(self.viewer.selected.is_some());
+            let mut encoder = g.device.create_command_encoder(&Default::default());
+            self.viewer
+                .draw(&g.device, &g.queue, &mut encoder, target, false);
+            g.queue.submit([encoder.finish()]);
+            self.canvas
+                .overlay(target, scale, |c, r| self.viewer.controls(c, r))
+                .unwrap();
+        }
+    }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn selected_mesh_preview() {
+        let faces = crate::model::load(std::path::Path::new("tetrahedron.gltf")).unwrap();
+        let output = std::env::var_os("CANTO_PREVIEW").map(std::path::PathBuf::from);
+        let file = output.clone().unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("canto-preview-{}.png", std::process::id()))
+        });
+        canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
+            viewer: Viewer::new(&g.device, TextureFormat::Rgba8Unorm, faces),
+            canvas: Canvas::new(g),
+        })
+        .unwrap();
+        if output.is_none() {
+            std::fs::remove_file(file).unwrap();
+        }
     }
 }

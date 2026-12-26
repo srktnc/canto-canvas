@@ -282,6 +282,7 @@ name = "canto-glfw"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "canto-canvas",
  "canto-host",
  "glam",
  "glfw",

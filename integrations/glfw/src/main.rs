@@ -1,3 +1,5 @@
+mod gizmo;
+use gizmo::Mode;
 mod model;
 mod viewer;
 use canto_host::{Host, Pointer, Result};
@@ -9,6 +11,7 @@ fn main() -> Result<()> {
     let (mut window, events) = glfw
         .create_window(960, 540, "Canto · GLFW", glfw::WindowMode::Windowed)
         .ok_or("GLFW could not open a window")?;
+    window.set_size_limits(Some(540), Some(360), None, None);
     window.set_all_polling(true);
     let mut host = Host::new(&window)?;
     let faces = if let Some(path) = std::env::args_os().nth(1) {
@@ -35,16 +38,28 @@ fn main() -> Result<()> {
         )?;
         for (_, event) in glfw::flush_messages(&events) {
             match event {
+                WindowEvent::Key(Key::Escape, _, Action::Press, _) if viewer.gizmo.active() => {
+                    viewer.gizmo.cancel()
+                }
+                WindowEvent::Key(key, _, Action::Press, _) if key != Key::Escape => match key {
+                    Key::W => viewer.gizmo.mode(Mode::Move),
+                    Key::E => viewer.gizmo.mode(Mode::Rotate),
+                    Key::R => viewer.gizmo.mode(Mode::Scale),
+                    Key::Z | Key::Y => viewer.gizmo.history(key == Key::Y),
+                    Key::F => viewer.gizmo.reset(),
+                    _ => (),
+                },
                 WindowEvent::Close | WindowEvent::Key(Key::Escape, _, Action::Press, _) => {
                     return Ok(());
                 }
                 WindowEvent::CursorPos(x, y) => {
-                    if dragging {
+                    if dragging && !viewer.gizmo.active() {
                         viewer.yaw -= (x - cursor.0) as f32 * 0.01;
                         viewer.pitch =
                             (viewer.pitch + (y - cursor.1) as f32 * 0.01).clamp(-1.5, 1.5);
                     }
                     cursor = (x, y);
+                    viewer.gizmo.motion(host.logical(cursor).0.into());
                     host.pointer(x as f32, y as f32, Pointer::Move)?;
                 }
                 WindowEvent::MouseButton(MouseButton::Button1, action, _) => {
@@ -53,10 +68,10 @@ fn main() -> Result<()> {
                         && h > 0
                         && !host.over_button(cursor.0 as f32, cursor.1 as f32)
                     {
-                        viewer.click = Some(glam::Vec2::new(
-                            2. * cursor.0 as f32 / w as f32 - 1.,
-                            1. - 2. * cursor.1 as f32 / h as f32,
-                        ));
+                        let (p, size) = host.logical(cursor);
+                        viewer.press(p.into(), size.into());
+                    } else if action == Action::Release {
+                        viewer.gizmo.release();
                     }
                     host.pointer(
                         cursor.0 as f32,
@@ -71,17 +86,23 @@ fn main() -> Result<()> {
                 WindowEvent::MouseButton(MouseButton::Button2, action, _) => {
                     dragging = action == Action::Press
                 }
-                WindowEvent::Scroll(_, delta) => {
+                WindowEvent::Scroll(_, delta) if !viewer.gizmo.active() => {
                     viewer.distance = (viewer.distance - delta as f32 * 0.2).clamp(1.2, 12.)
                 }
-                WindowEvent::Focus(false) => {
+                WindowEvent::Focus(false)
+                | WindowEvent::FramebufferSize(..)
+                | WindowEvent::ContentScale(..) => {
+                    viewer.gizmo.cancel();
                     dragging = false;
                     host.cancel();
                 }
                 _ => {}
             }
         }
-        host.render_with(|d, q, e, t, play| viewer.draw(d, q, e, t, play))?;
+        host.render_layers(|d, q, e, t, play| {
+            viewer.draw(d, q, e, t, play);
+            |c, r| viewer.controls(c, r)
+        })?;
         if std::env::var_os("CANTO_SMOKE").is_some() {
             break;
         }

@@ -16,3 +16,6 @@ glam = "0.33"
 gltf = "1.4"
 wgpu = "31"
 bytemuck = "1"
+
+[dev-dependencies]
+canto-canvas = { path = "../.." }
