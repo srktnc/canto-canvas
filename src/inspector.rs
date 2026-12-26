@@ -18,6 +18,9 @@ const MINT: &str = "78edc6";
 pub struct Inspector {
     visible: bool,
     times: VecDeque<f32>,
+    frames: VecDeque<serde_json::Value>,
+    events: VecDeque<&'static str>,
+    performance: bool,
 }
 
 fn panel(view: Rect, cursor_x: f32, rows: usize) -> Rect {
@@ -95,6 +98,29 @@ impl Inspector {
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
         self.times.clear();
+        self.frames.clear();
+        self.events.clear();
+    }
+    pub fn toggle_performance(&mut self) {
+        if !self.visible {
+            self.toggle();
+            self.performance = true;
+        } else {
+            self.performance = !self.performance;
+        }
+    }
+    /// Record an event kind without storing text input or pointer coordinates.
+    pub fn event(&mut self, kind: &'static str) {
+        if self.visible {
+            if self.events.len() == HISTORY {
+                self.events.pop_front();
+            }
+            self.events.push_back(kind);
+        }
+    }
+    /// The CPU duration excludes the inspector, GPU execution and presentation.
+    pub fn trace(&self) -> serde_json::Value {
+        serde_json::json!({"version":1,"frames":self.frames,"recent_events":self.events})
     }
 
     /// Pass CPU time spent generating this frame's draw commands before inspection.
@@ -108,6 +134,12 @@ impl Inspector {
         }
         let ms = cpu.as_secs_f32() * 1000.;
         self.times.push_back(ms);
+        let b = c.batch_stats();
+        let scene = ui.scene_stats();
+        if self.frames.len() == HISTORY {
+            self.frames.pop_front();
+        }
+        self.frames.push_back(serde_json::json!({"cpu_ms":ms,"draws":b.draws,"instances":b.instances,"reused":b.reused,"uploads":b.uploaded_instances,"transforms":scene.transforms,"sampled":scene.sampled}));
         let picked = ui.inspect_at(cursor.0, cursor.1);
         c.vg.save();
         outlines(c, ui, picked);
@@ -116,6 +148,22 @@ impl Inspector {
             .flat_map(|i| ui.computed(i))
             .collect::<Vec<_>>();
         props.sort_unstable_by_key(|(k, _)| *k);
+        let metrics;
+        if self.performance {
+            metrics = [
+                ("Box draws".to_string(), b.draws.to_string()),
+                ("Instances".into(), b.instances.to_string()),
+                ("Retained".into(), b.reused.to_string()),
+                ("Uploaded".into(), b.uploaded_instances.to_string()),
+                ("Transforms".into(), scene.transforms.to_string()),
+                ("Motion samples".into(), scene.sampled.to_string()),
+                (
+                    "Last input".into(),
+                    self.events.back().copied().unwrap_or("—").to_owned(),
+                ),
+            ];
+            props = metrics.iter().map(|(k, v)| (k, v)).collect();
+        }
         let capacity = ((view.h - 332. - 2. * PAD) / ROW).floor() as usize;
         let rows = props.len().max(1).min(capacity).min(12);
         let card = panel(view, cursor.0, rows);
@@ -167,7 +215,18 @@ impl Inspector {
         label(c, row(34.), &tag, INK, 19., Align::Left);
         label(c, row(61.), &bounds, MUTED, 13., Align::Left);
         split(c, 94.);
-        label(c, row(106.), "Computed CSS", INK, 14., Align::Left);
+        label(
+            c,
+            row(106.),
+            if self.performance {
+                "Frame counters"
+            } else {
+                "Computed CSS"
+            },
+            INK,
+            14.,
+            Align::Left,
+        );
         let count = if props.len() > rows {
             format!("{} of {}", rows, props.len())
         } else {
@@ -257,6 +316,22 @@ impl Inspector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn event_trace_is_bounded_and_opt_in() {
+        let mut inspector = Inspector::default();
+        inspector.event("key");
+        assert!(inspector.events.is_empty());
+        inspector.toggle_performance();
+        for _ in 0..80 {
+            inspector.event("move");
+        }
+        assert_eq!(
+            inspector.trace()["recent_events"].as_array().unwrap().len(),
+            HISTORY
+        );
+        inspector.toggle();
+        assert!(inspector.events.is_empty());
+    }
     #[test]
     fn overlay_avoids_the_pointer_and_preserves_screen_margins() {
         let viewport = Rect::new(0., 0., 880., 660.);

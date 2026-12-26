@@ -220,6 +220,12 @@ impl Scene for Studio {
         self.ui.animating() || (!self.state.paused && !self.state.dragging)
     }
     fn event(&mut self, window: &Window, event: WindowEvent) {
+        match &event {
+            WindowEvent::MouseInput { .. } => self.inspector.event("button"),
+            WindowEvent::MouseWheel { .. } => self.inspector.event("wheel"),
+            WindowEvent::KeyboardInput { .. } => self.inspector.event("keyboard"),
+            _ => (),
+        }
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(window.scale_factor());
@@ -267,6 +273,8 @@ impl Scene for Studio {
                         self.state.change(Action::Click("play".into()));
                         self.last = None;
                     }
+                    Key::Named(NamedKey::F2) => self.inspector.toggle_performance(),
+                    Key::Named(NamedKey::F3) => println!("{}", self.inspector.trace()),
                     Key::Named(NamedKey::F1) | Key::Character("i" | "I") => self.inspector.toggle(),
                     Key::Character("t" | "T") => self.dark = !self.dark,
                     Key::Character("r" | "R") => self.ui.restart_animations(),
