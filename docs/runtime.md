@@ -90,3 +90,9 @@ fn main() -> Result<(), String> {
 ```
 
 Use `build()` in place of `run()` to load, mount and lay out the component without a window or GPU. The runtime loader expands nested includes, slots and scoped styles. Typed props, XML event bindings, conditionals and loops use the [build-time compiler](components.md). For reactive data, attach a binding in `.setup(move |c| c.bind_text("status", move || message.get()))`. The native runner dispatches primary mouse and single-touch input, wheel events and logical keys. A second touch cancels the active press. Use a custom Scene for multiple windows, mobile lifecycle hooks or custom Canvas painting.
+
+## Embedded sources and drawing
+
+Use `App::from_ui(Ui::parse(include_str!("main.ui"), include_str!("main.css"))?)` for packaged strings or pass an already compiled Ui. Choose either a prepared view or file paths. `App::run_with_canvas` accepts an initialization callback returning `Result<(), String>` and a custom drawing callback for Canvas elements. The latter receives the canvas and current element. See the [drawing and asset guide](rendering.md).
+
+Primary pointer transitions emit PointerEnter and PointerLeave on the hit element. Consecutive clicks on the same button within four logical pixels and 400 ms emit DoubleClick after the second Click. Secondary presses send ContextMenu. The app emits Resize on first render and logical size changes. After a frame the app sends queued [animation events](text-motion.md) to listeners. Custom hosts may drain them directly or call `events.animations(&mut ui)` and request a follow-up frame when it returns true.

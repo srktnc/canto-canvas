@@ -29,6 +29,24 @@ canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0
 
 ## Try the development branch
 
+[Application API and events](docs/runtime.md) · [Rendering and assets](docs/rendering.md) · [Rich text and motion](docs/text-motion.md)
+
+```rust
+use canto_canvas::prelude::*;
+
+fn main() -> Result<(), String> {
+    let ui = Ui::parse(
+        "<Window><Button id='save'>Save</Button><Text id='status'>Ready</Text></Window>",
+        "Window{padding:24px;gap:12px} Button{height:48px;background:#25355d;color:white}",
+    )?;
+    App::from_ui(ui).title("Notes").size(640, 420)
+        .on_click("save", |ui| { ui.set_text("status", "Saved"); })
+        .run()
+}
+```
+
+This example changes the status label in memory. The APIs above require the development branch.
+
 [Engine integration guide](docs/engine.md) · [SDL3, GLFW and Bevy](integrations/README.md) · [Language bindings](bindings/README.md) · [Measured results](comparisons/engine/summary.csv)
 
 ![Canto Studio material graph and shader preview](docs/material-graph.png)

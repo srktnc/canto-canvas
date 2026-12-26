@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a native application builder, routed events, accessibility metadata and reactive component scopes.
+- Add runtime CSS edits, optional declaration diagnostics, incremental layout counters and conformance tests.
+- Support mixed inline content, link hit testing, reduced motion and keyframe lifecycle events.
+- Record drawing lists and compose retained GPU layers. Bound image decoding and instance buffer caches.
+
 - Split out canto-core, add a bounded render worker and support embedding over existing GPU scenes.
 - Add SDL3, GLFW and Bevy host examples, a glTF viewport, local video decoding and CPU previews.
 - Add dockable workspace tabs, linked Studio styles, a material graph and multi-document windows.

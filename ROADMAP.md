@@ -70,3 +70,27 @@ Each row records a working deliverable and its remaining limitations. These are 
 | 53. Bindings | [C ABI, C++, Python, C#, LuaJIT and Node.js](bindings/README.md) | Long-lived native sessions, plugin ABI and compatibility freeze |
 | 54. Benchmarks | [Matched results and stress tests](docs/engine.md#measurements) | More frameworks, real editor traces, idle power, latency and sustained memory checks |
 | 55. Release | [CI, packages](docs/release.md), deterministic parser mutations and layout stress | Public API freeze, long-running fuzzing, release signing and hardware qualification. Registry upload belongs to the maintainer. |
+
+## Library development, phases 56–72
+
+These are scoped implementation and validation results on the development branch. Each row identifies a limit to consider before adoption.
+
+| Phase | Available | Scope and next checks |
+| --- | --- | --- |
+| 56. Display lists | [Recorded fills, labels, images and clips](docs/rendering.md) | Opt-in recording. Conservative occlusion handles covered fills. |
+| 57. Compositor | [Ordered GPU passes](src/paint/graph.rs) share cached inputs and update alpha and bounds separately | RGBA8 targets with fixed dimensions. No general HDR pipeline. |
+| 58. Memory | Shared box pipelines, bounded idle runs, transient buffer recycling and indexed animation tracks | Total VRAM and zero-allocation frames remain unverified. |
+| 59. Invalidation | [Class, variable, state and inline changes](src/ui/cascade.rs) | Relational selectors can scan the whole view. Compiled views retain static selector metadata. |
+| 60. CSS | [Opt-in diagnostics and state selectors](CSS_SUPPORT.md) | Property count remains 334 plus drafts and an extension. Unsupported values can still fail. |
+| 61. Layout | Local edits reuse stable layout and transform information | Full scans and reflow remain possible with parent-dependent rules. |
+| 62. Text | [Mixed spans, images, links and grapheme-safe selections](docs/text-motion.md) | GPU paragraphs, explicit image-backed emoji and limited mixed-direction text. |
+| 63. Input | [Capture, bubble, pointer, keyboard, focus, context and custom events](docs/runtime.md) | Single primary pointer and a fixed double-click threshold. |
+| 64. Components | Lifecycle, batched bindings, keyed row scopes and cleanup | State reconciliation operates separately from compiled XML repetition. |
+| 65. Animation | Keyframe events, interruption, reduced motion and bounded history | The host still samples CSS on its frame clock. |
+| 66. Assets | [Native decode worker, animated frames and CPU LRU](docs/rendering.md) | AVIF, progressive decoding and managed GPU eviction remain open. |
+| 67. Accessibility | Runtime roles, labels, live regions, keyboard navigation and focus trapping | Native screen reader matrix and coverage for custom widgets remain open. |
+| 68. Application API | [App builder](src/app.rs) accepts files, embedded views and custom painting | One native window per builder. |
+| 69. Profiling | [Typed samples, memory counters and timing percentiles](src/inspector.rs) | CPU timings and instance bytes cover only part of a frame. |
+| 70. Portability | Fallible adapter and window initialization, surface restoration and CI | Device-loss recovery and physical hardware testing remain open. |
+| 71. Conformance | [Computed outcomes and incremental versus fresh layout](tests/css_conformance.rs) | A focused regression suite, with no browser-wide conformance claim. |
+| 72. Production checks | [Public API pipeline](tests/runtime_pipeline.rs), GPU readbacks, doctests and package verification | A stable release requires API review, sustained device tests and distribution signing. |
