@@ -22,14 +22,20 @@ impl Gpu {
         instance: &wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> (Self, wgpu::Adapter) {
+        Self::try_new(instance, surface).expect("GPU initialization failed")
+    }
+    pub fn try_new(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<(Self, wgpu::Adapter), String> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: surface,
             ..Default::default()
         }))
-        .expect("no compatible GPU");
+        .map_err(|e| format!("GPU adapter: {e}"))?;
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-            .expect("GPU unavailable");
-        (Self { device, queue }, adapter)
+            .map_err(|e| format!("GPU device: {e}"))?;
+        Ok((Self { device, queue }, adapter))
     }
 }
 
@@ -96,9 +102,9 @@ impl<S: Scene> Display<S> {
             self.window.request_redraw();
         }
     }
-    fn render(&mut self) {
+    fn render(&mut self) -> Result<(), String> {
         if self.config.width == 0 || self.config.height == 0 {
-            return;
+            return Ok(());
         }
         match self.surface.get_current_texture() {
             Frame::Success(frame) | Frame::Suboptimal(frame) => {
@@ -121,17 +127,19 @@ impl<S: Scene> Display<S> {
                 self.surface = self
                     .instance
                     .create_surface(self.window.clone())
-                    .expect("restore surface");
+                    .map_err(|e| format!("surface restore: {e}"))?;
                 self.resize()
             }
             Frame::Timeout => self.window.request_redraw(),
             Frame::Occluded => (),
-            Frame::Validation => panic!("surface validation failed"),
+            Frame::Validation => return Err("surface validation failed".into()),
         }
+        Ok(())
     }
 }
 
 struct App<S, F> {
+    error: Option<String>,
     attrs: Vec<winit::window::WindowAttributes>,
     init: F,
     windows: std::collections::HashMap<WindowId, Display<S>>,
@@ -139,27 +147,25 @@ struct App<S, F> {
     proxy: winit::event_loop::EventLoopProxy<UserEvent>,
 }
 
-impl<S: Scene, F: Fn(&Gpu, usize) -> S> ApplicationHandler<UserEvent> for App<S, F> {
-    #[cfg(target_os = "android")]
-    fn suspended(&mut self, _: &ActiveEventLoop) {
-        // NativeActivity can destroy its ANativeWindow on suspension.
-        self.windows.clear();
-        self.attrs = vec![Window::default_attributes()];
-    }
-    fn resumed(&mut self, events: &ActiveEventLoop) {
+impl<S: Scene, F: Fn(&Gpu, usize) -> Result<S, String>> App<S, F> {
+    fn start(&mut self, events: &ActiveEventLoop) -> Result<(), String> {
         for (index, attrs) in self.attrs.drain(..).enumerate() {
             let visible = attrs.visible;
             let transparent = attrs.transparent;
             let attrs = attrs.with_visible(false);
-            let window = Arc::new(events.create_window(attrs).expect("create window"));
+            let window = Arc::new(
+                events
+                    .create_window(attrs)
+                    .map_err(|e| format!("create window: {e}"))?,
+            );
             let instance = wgpu::Instance::default();
             let surface = instance
                 .create_surface(window.clone())
-                .expect("create surface");
-            let (gpu, adapter) = Gpu::new(&instance, Some(&surface));
+                .map_err(|e| format!("create surface: {e}"))?;
+            let (gpu, adapter) = Gpu::try_new(&instance, Some(&surface))?;
             let mut config = surface
                 .get_default_config(&adapter, 1, 1)
-                .expect("surface format");
+                .ok_or("no supported surface format")?;
             let caps = surface.get_capabilities(&adapter);
             config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
             let formats = caps.formats;
@@ -179,7 +185,7 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> S> ApplicationHandler<UserEvent> for App<S,
             {
                 config.alpha_mode = wgpu::CompositeAlphaMode::PreMultiplied;
             }
-            let mut scene = (self.init)(&gpu, index);
+            let mut scene = (self.init)(&gpu, index)?;
             #[cfg(feature = "desktop")]
             let access = scene.accessible_ui().map(|_| {
                 accesskit_winit::Adapter::with_event_loop_proxy(events, &window, self.proxy.clone())
@@ -198,6 +204,23 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> S> ApplicationHandler<UserEvent> for App<S,
             };
             display.resize();
             self.windows.insert(display.window.id(), display);
+        }
+        Ok(())
+    }
+}
+impl<S: Scene, F: Fn(&Gpu, usize) -> Result<S, String>> ApplicationHandler<UserEvent>
+    for App<S, F>
+{
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        // NativeActivity can destroy its ANativeWindow on suspension.
+        self.windows.clear();
+        self.attrs = vec![Window::default_attributes()];
+    }
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if let Err(e) = self.start(events) {
+            self.error = Some(e);
+            events.exit();
         }
     }
     #[cfg(feature = "desktop")]
@@ -230,7 +253,12 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> S> ApplicationHandler<UserEvent> for App<S,
         match event {
             WindowEvent::CloseRequested => {}
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => d.resize(),
-            WindowEvent::RedrawRequested => d.render(),
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = d.render() {
+                    self.error = Some(e);
+                    events.exit();
+                }
+            }
             WindowEvent::Occluded(false) => d.window.request_redraw(),
             other => d.scene.event(&d.window, other),
         }
@@ -262,19 +290,37 @@ pub fn run_windows<S: Scene>(
     attrs: Vec<winit::window::WindowAttributes>,
     init: impl Fn(&Gpu, usize) -> S,
 ) -> Result<(), winit::error::EventLoopError> {
+    run_native(attrs, |gpu, i| Ok(init(gpu, i)))?.map_err(|e| {
+        eprintln!("{e}");
+        winit::error::EventLoopError::ExitFailure(1)
+    })
+}
+
+/// Return adapter, native surface and application initialization errors to the caller.
+pub fn try_run_windows<S: Scene>(
+    attrs: Vec<winit::window::WindowAttributes>,
+    init: impl Fn(&Gpu, usize) -> Result<S, String>,
+) -> Result<(), String> {
+    run_native(attrs, init).map_err(|e| e.to_string())?
+}
+fn run_native<S: Scene>(
+    attrs: Vec<winit::window::WindowAttributes>,
+    init: impl Fn(&Gpu, usize) -> Result<S, String>,
+) -> Result<Result<(), String>, winit::error::EventLoopError> {
     if attrs.is_empty() {
-        return Ok(());
+        return Ok(Ok(()));
     }
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
-    #[cfg(feature = "desktop")]
-    let proxy = event_loop.create_proxy();
-    event_loop.run_app(&mut App {
+    let mut app = App {
+        error: None,
         attrs,
         init,
         windows: Default::default(),
         #[cfg(feature = "desktop")]
-        proxy,
-    })
+        proxy: event_loop.create_proxy(),
+    };
+    event_loop.run_app(&mut app)?;
+    Ok(app.error.map_or(Ok(()), Err))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -289,8 +335,9 @@ pub fn run_android<S: Scene>(
         .with_android_app(app)
         .build()?;
     event_loop.run_app(&mut App {
+        error: None,
         attrs: vec![Window::default_attributes()],
-        init: move |gpu: &Gpu, _| init(gpu),
+        init: move |gpu: &Gpu, _| Ok(init(gpu)),
         windows: Default::default(),
     })
 }

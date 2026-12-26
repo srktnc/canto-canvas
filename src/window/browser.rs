@@ -17,9 +17,18 @@ impl<S: Scene + 'static, F: FnOnce(&Gpu) -> S + 'static> ApplicationHandler for 
             return;
         }
         self.starting = true;
-        let canvas = self.canvas.take().unwrap();
+        let canvas = self.canvas.as_ref().unwrap().clone();
         let attrs = Window::default_attributes().with_canvas(Some(canvas.clone()));
-        let window = Arc::new(events.create_window(attrs).expect("create web window"));
+        let window = match events.create_window(attrs) {
+            Ok(w) => Arc::new(w),
+            Err(err) => {
+                if let Some(parent) = canvas.parent_element() {
+                    parent.set_text_content(Some(&format!("Window: {err}")));
+                }
+                events.exit();
+                return;
+            }
+        };
         let slot = self.display.clone();
         let init = self.init.take().unwrap();
         wasm_bindgen_futures::spawn_local(async move {
@@ -45,7 +54,15 @@ impl<S: Scene + 'static, F: FnOnce(&Gpu) -> S + 'static> ApplicationHandler for 
                     d.scene.closing(&d.window);
                     events.exit()
                 }
-                WindowEvent::RedrawRequested => d.render(),
+                WindowEvent::RedrawRequested => {
+                    if let Err(err) = d.render() {
+                        if let Some(parent) = self.canvas.as_ref().and_then(|c| c.parent_element())
+                        {
+                            parent.set_text_content(Some(&err));
+                        }
+                        events.exit();
+                    }
+                }
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => d.resize(),
                 other => d.scene.event(&d.window, other),
             }
