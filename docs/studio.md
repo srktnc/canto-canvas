@@ -104,3 +104,11 @@ cargo run --features desktop --bin canto-studio -- --open target/new-postcard/vi
 ```
 
 Export folders must be new. Snapshot mode captures the editor at 1280 × 824. Opening a file on the command line uses the same importer as the window.
+
+## Material graph and independent documents
+
+![A live shader preview and editable material nodes](material-graph.png)
+
+Run `cargo run --features desktop --bin canto-studio -- --graph`. Connect an orange output to a blue input. Drag node bodies to move them and empty space to pan. Click a blue port to remove its connection. Scroll to zoom. **R** resets the graph. **E** writes the last valid WGSL shade function to a new file for `Shader::new`. Invalid chains leave the previous preview running. The palette has two procedural sources, two operations and one output. Graph edits live in memory.
+
+Pass `--open FILE` several times to open up to eight independent documents with their own windows, assets, selection and undo history. Export each separately. Board sizes within one document still share its layer tree. Snapshot and export accept a single input.

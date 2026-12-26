@@ -4,6 +4,7 @@ use binding::{Binding, Kind};
 mod design;
 mod draft;
 mod layout;
+mod material;
 mod panels;
 mod project;
 mod source;
@@ -1005,26 +1006,52 @@ impl Scene for App {
 }
 fn main() {
     let mut args = std::env::args_os().skip(1);
+    let mut graph = false;
     let mut capture = None;
-    let mut open = None;
+    let mut open = Vec::new();
     let mut source = false;
     let mut export = None;
     while let Some(option) = args.next() {
         match option.to_str() {
+            Some("--graph") => graph = true,
             Some("--source") => source = true,
             Some("--snapshot") => capture = Some(args.next().expect("PNG path")),
-            Some("--open") => open = Some(args.next().expect(".ui, .css or .canto path")),
+            Some("--open") => open.push(args.next().expect(".ui, .css or .canto path")),
             Some("--export") => export = Some(args.next().expect("new directory")),
             _ => {
                 eprintln!(
-                    "Usage: canto-studio [--open FILE] [--source] [--snapshot FILE | --export NEW_FOLDER]"
+                    "Usage: canto-studio [--graph] [--open FILE] [--source] [--snapshot FILE | --export NEW_FOLDER]"
                 );
                 std::process::exit(2)
             }
         }
     }
+    if graph {
+        if export.is_some() || !open.is_empty() || source {
+            eprintln!("Graph mode accepts only --snapshot");
+            std::process::exit(2)
+        }
+        if let Some(path) = capture {
+            snapshot(path, 1100, 824, 1., |g| material::Material::new(g, true)).unwrap()
+        } else {
+            window::run_windows(
+                vec![
+                    window::attributes("Canto Studio · Material graph")
+                        .with_inner_size(winit::dpi::LogicalSize::new(1100, 824))
+                        .with_min_inner_size(winit::dpi::LogicalSize::new(800, 740)),
+                ],
+                |g, _| material::Material::new(g, false),
+            )
+            .unwrap()
+        }
+        return;
+    }
+    if open.len() > 8 || (open.len() > 1 && (export.is_some() || capture.is_some())) {
+        eprintln!("Use up to eight inputs or one for export or snapshot");
+        std::process::exit(2);
+    }
     if let Some(path) = export {
-        let result = if let Some(input) = open {
+        let result = if let Some(input) = open.first() {
             let input = Path::new(&input);
             Project::read(input).and_then(|p| {
                 let images = p.read_assets(input)?;
@@ -1039,9 +1066,9 @@ fn main() {
         }
         return;
     }
-    let create = |gpu: &Gpu| {
+    let create = |gpu: &Gpu, index: usize| {
         let mut app = App::new(gpu);
-        if let Some(path) = &open
+        if let Some(path) = open.get(index)
             && let Err(e) = app.studio.load(&mut app.canvas, Path::new(path))
         {
             eprintln!("Open failed: {e}");
@@ -1053,15 +1080,24 @@ fn main() {
         app
     };
     if let Some(path) = capture {
-        snapshot(path, 1280, 824, 1., create).unwrap();
+        snapshot(path, 1280, 824, 1., |g| create(g, 0)).unwrap();
     } else {
         window::run_windows(
-            vec![
-                window::attributes("Canto Studio")
-                    .with_inner_size(winit::dpi::LogicalSize::new(1280, 824))
-                    .with_min_inner_size(winit::dpi::LogicalSize::new(1030, 740)),
-            ],
-            |gpu, _| create(gpu),
+            (0..open.len().max(1))
+                .map(|i| {
+                    let title = open
+                        .get(i)
+                        .and_then(|f| Path::new(f).file_name())
+                        .map_or_else(
+                            || "Canto Studio".to_owned(),
+                            |f| format!("Canto Studio · {}", f.to_string_lossy()),
+                        );
+                    window::attributes(&title)
+                        .with_inner_size(winit::dpi::LogicalSize::new(1280, 824))
+                        .with_min_inner_size(winit::dpi::LogicalSize::new(1030, 740))
+                })
+                .collect(),
+            create,
         )
         .unwrap()
     }
