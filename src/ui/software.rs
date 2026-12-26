@@ -1,31 +1,13 @@
 //! Headless CPU path for solid-color UI and single-line text.
 use super::{Element, Ui};
-use crate::paint::{Align, Color, Rect};
-use resvg::tiny_skia::{FillRule, Paint, Path, PathBuilder, Pixmap, Transform};
-use rustybuzz::{
-    Face, UnicodeBuffer,
-    ttf_parser::{GlyphId, OutlineBuilder},
+use crate::{
+    paint::{Align, Color, Rect},
+    typography::Glyph,
 };
+use resvg::tiny_skia::{FillRule, Paint, Path, PathBuilder, Pixmap, Transform};
+use rustybuzz::{Face, UnicodeBuffer, ttf_parser::GlyphId};
 use std::time::Duration;
 
-struct Glyph(PathBuilder);
-impl OutlineBuilder for Glyph {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.0.move_to(x, y)
-    }
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.0.line_to(x, y)
-    }
-    fn quad_to(&mut self, a: f32, b: f32, x: f32, y: f32) {
-        self.0.quad_to(a, b, x, y)
-    }
-    fn curve_to(&mut self, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) {
-        self.0.cubic_to(a, b, c, d, x, y)
-    }
-    fn close(&mut self) {
-        self.0.close()
-    }
-}
 fn fill(dst: &mut Pixmap, path: &Path, color: Color, opacity: f32, matrix: Transform) {
     let mut paint = Paint::default();
     let byte = |v: f32| (v * 255.).round() as u8;

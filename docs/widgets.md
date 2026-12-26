@@ -52,7 +52,7 @@ The editor consumes `WindowEvent::Ime` preedit and commit events. Call `Editor::
 
 `Editor::highlight` takes a function that maps a row and its text to colored or underlined ranges. The bundled Rust highlighter is a line-local demonstration. It has no cross-line parser state. See Canto Code below for a tree-sitter-backed example.
 
-Retained labels cache their most recent wrap for text up to 8,192 bytes and 128 lines. FemtoVG handles bidi shaping and glyph atlases. Selection follows visual glyph clusters, with evenly divided advances inside multi-grapheme ligatures. Keyboard movement is logical. Font coverage determines script and emoji availability. The editor accepts a registered FemtoVG font ID in `Editor::font`. Color emoji and complete platform-specific IME behavior have not been verified.
+Retained labels cache their most recent wrap for text up to 8,192 bytes and 128 lines. FemtoVG handles bidi shaping and glyph atlases. Selection follows visual glyph clusters, with evenly divided advances inside multi-grapheme ligatures. Keyboard movement is logical. Font coverage determines script and emoji availability. The editor accepts a registered FemtoVG font ID in `Editor::font`. GPU labels and the editor use [system color emoji](text-motion.md#system-color-emoji) where available. Complete platform-specific IME behavior remains unverified.
 
 ## Color Atlas
 

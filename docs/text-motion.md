@@ -16,7 +16,7 @@ fn main() -> Result<(), String> {
             ..Default::default()
         })
         .push_image("arrow", 14., 14.)
-        .push_emoji("👩🏽‍💻", "developer", 20.)?;
+        .push_text(" 👩🏽‍💻", SpanStyle::default());
     ui.set_paragraph("intro", p)?;
     ui.try_layout(320., 80.)?;
     assert!(ui.select_text("intro", 4, 13));
@@ -26,9 +26,8 @@ fn main() -> Result<(), String> {
 ```
 
 Supply named SVG or PNG assets through `Canvas::load_image` before drawing.
-An inline image occupies a U+FFFC object replacement character. The emoji
-variant preserves a single Unicode grapheme for selection and falls back
-to the font stack when the image is absent. The library ships Inter and DM
+An inline image occupies a U+FFFC object replacement character.
+The library ships Inter and DM
 Serif Display. Register fonts covering the other scripts you need through
 `Ui::register_font`. Span families take priority, followed by the two
 bundled families and registered fallbacks in registration order. The paint
@@ -47,6 +46,28 @@ invalidate it. Runs are vertically centered on each line. Rich paragraphs
 support inherited fonts, line height, alignment, wrapping and shadows.
 Plain-text case transformations, line clamping, custom decoration patterns
 and ellipsis do not apply to rich runs. The simple CPU renderer uses plain text.
+
+## System color emoji
+
+Plain GPU text leaves, `Paragraph::push_text` and editor lines automatically
+use supported system emoji. Canto shapes each extended grapheme as a unit.
+A matching color glyph occupies one em plus letter spacing. Selection and
+copy preserve the original sequence, including skin tones and joiners.
+U+FE0F requests emoji presentation and U+FE0E requests text presentation.
+
+Canto looks for Apple Color Emoji on macOS, Segoe UI Emoji on Windows
+and Noto Color Emoji in common Linux and Android font directories.
+It supports embedded PNG strikes and solid COLR/CPAL layers. The canvas
+selects a strike for the display scale and retains up to 256 recently used
+textures between frames. No system fonts are redistributed. Coverage varies
+with the installed font. Missing glyphs, unsupported sequences and complex
+COLRv1 effects fall back to ordinary text.
+
+For fixed artwork, use `p.push_emoji("👩🏽‍💻", "developer", 20.)?` and
+register the image named `developer` on the canvas. The named image takes
+precedence while the Unicode sequence remains available for copy. If the
+image is missing, the system emoji and text fallbacks still apply.
+The low-level `Canvas::text` and simple CPU renderer use their own font paths.
 
 ## Drive and interrupt keyframes
 

@@ -1,4 +1,5 @@
 //! System color glyphs. Keep the font across canvases, but never share a GPU handle.
+mod layers;
 use super::*;
 use femtovg::ImageId;
 use rustybuzz::{
@@ -24,6 +25,15 @@ fn system_font() -> Option<&'static [u8]> {
 fn system_font() -> Option<&'static [u8]> {
     static DATA: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     DATA.get_or_init(|| {
+        #[cfg(target_os = "windows")]
+        if let Some(root) = std::env::var_os("WINDIR") {
+            let path = std::path::PathBuf::from(root)
+                .join("Fonts")
+                .join("seguiemj.ttf");
+            if let Ok(data) = std::fs::read(path) {
+                return Some(data);
+            }
+        }
         [
             "/system/fonts/NotoColorEmoji.ttf",
             "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
@@ -75,7 +85,10 @@ fn shape(g: &str) -> Option<GlyphId> {
         return None;
     };
     let id = GlyphId(info.glyph_id.try_into().ok()?);
-    (id.0 != 0 && face.glyph_raster_image(id, 32)?.format == RasterImageFormat::PNG).then_some(id)
+    (id.0 != 0
+        && (face.is_color_glyph(id)
+            || face.glyph_raster_image(id, 32)?.format == RasterImageFormat::PNG))
+        .then_some(id)
 }
 
 pub(super) fn glyph(g: &str) -> Option<GlyphId> {
@@ -125,16 +138,27 @@ impl Cache {
 
 pub(super) fn draw(c: &mut Canvas, id: GlyphId, b: Rect, size: f32, alpha: f32) -> Option<()> {
     let px = (size * c.vg.transform().average_scale()).ceil() as u16;
-    let image = font()?.glyph_raster_image(id, px)?;
-    let key = (id, image.pixels_per_em);
+    let face = font()?;
+    let image = face.glyph_raster_image(id, px);
+    let (strike, width, height) = if let Some(img) = &image {
+        (img.pixels_per_em, img.width, img.height)
+    } else {
+        let edge = px.clamp(16, 256).next_multiple_of(8);
+        (edge, edge, edge)
+    };
+    let key = (id, strike);
     c.emoji.tick = c.emoji.tick.wrapping_add(1);
     let (handle, tick) = match c.emoji.images.entry(key) {
         std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
         std::collections::hash_map::Entry::Vacant(e) => {
-            if image.format != RasterImageFormat::PNG || image.width.max(image.height) > 512 {
-                return None;
-            }
-            let pixels = resvg::tiny_skia::Pixmap::decode_png(image.data).ok()?;
+            let pixels = if let Some(image) = image {
+                if image.format != RasterImageFormat::PNG || width.max(height) > 512 {
+                    return None;
+                }
+                resvg::tiny_skia::Pixmap::decode_png(image.data).ok()?
+            } else {
+                layers::raster(face, id, strike)?
+            };
             let raw: &[rgb::RGBA8] = rgb::FromSlice::as_rgba(pixels.data());
             let handle =
                 c.vg.create_image(
@@ -146,11 +170,8 @@ pub(super) fn draw(c: &mut Canvas, id: GlyphId, b: Rect, size: f32, alpha: f32) 
         }
     };
     *tick = c.emoji.tick;
-    let scale = size / f32::from(image.width.max(image.height));
-    let (w, h) = (
-        f32::from(image.width) * scale,
-        f32::from(image.height) * scale,
-    );
+    let scale = size / f32::from(width.max(height));
+    let (w, h) = (f32::from(width) * scale, f32::from(height) * scale);
     let r = Rect::new(b.x + (size - w) * 0.5, b.y + (b.h - h) * 0.5, w, h);
     let paint = Paint::image(*handle, r.x, r.y, w, h, 0., alpha);
     c.rect(r, 0., &paint);
