@@ -274,6 +274,9 @@ impl Ui {
         let Some(&index) = self.index.get(id) else {
             return false;
         };
+        if self.cascade.xml && self.elements[index].text.is_empty() != text.is_empty() {
+            self.request_rematch(index);
+        }
         let el = &mut self.elements[index];
         if self.paragraphs.remove(&index).is_some() || el.text != text {
             self.revision = revision();

@@ -45,3 +45,27 @@ fn stable_local_changes_skip_unrelated_reflow() {
     assert_eq!(ui.get("a").unwrap().bounds.y, 28.);
     assert_eq!(ui.get("b").unwrap().bounds.y, 0.);
 }
+
+#[test]
+fn mutation_rechecks_empty_and_keeps_neighboring_declarations() {
+    let mut ui = Ui::parse(
+        "<Window><Text id='msg' class='base' style='height:20px'/></Window>",
+        ".base{width:44px}.base:empty{width:55px}.base.on{width:77px}",
+    )
+    .unwrap();
+    ui.try_layout(200., 100.).unwrap();
+    assert_eq!(ui.get("msg").unwrap().bounds.w, 55.);
+    ui.set_text("msg", "ok");
+    ui.try_layout(200., 100.).unwrap();
+    assert_eq!(ui.get("msg").unwrap().bounds.w, 44.);
+    assert!(ui.toggle_class("msg", "on", true));
+    ui.try_layout(200., 100.).unwrap();
+    assert_eq!(ui.get("msg").unwrap().bounds.w, 77.);
+    assert!(!ui.toggle_class("msg", "two tokens", true));
+    assert!(ui.toggle_class("msg", "on", false));
+    ui.set_property("msg", "width", "80px").unwrap();
+    assert!(ui.set_property("msg", "width", "90px;height:90px").is_err());
+    ui.try_layout(200., 100.).unwrap();
+    let r = ui.get("msg").unwrap().bounds;
+    assert_eq!([r.w, r.h], [80., 20.]);
+}

@@ -181,6 +181,51 @@ impl Ui {
         self.request_rematch(i);
         true
     }
+    /// Enable or disable one class token without replacing the other classes.
+    /// Returns false for invalid tokens or missing XML metadata.
+    pub fn toggle_class(&mut self, id: &str, token: &str, enabled: bool) -> bool {
+        if token.is_empty() || token.chars().any(|c| c.is_ascii_whitespace()) || !self.cascade.xml {
+            return false;
+        }
+        let Some(&i) = self.index.get(id) else {
+            return false;
+        };
+        let old = self.attribute(i, "class").unwrap_or_default();
+        if old.split_ascii_whitespace().any(|c| c == token) == enabled {
+            return true;
+        }
+        let mut classes = old
+            .split_ascii_whitespace()
+            .filter(|c| *c != token)
+            .collect::<Vec<_>>();
+        if enabled {
+            classes.push(token)
+        }
+        self.set_class(id, &classes.join(" "))
+    }
+    /// Set one inline property. Parse exactly one declaration to avoid accidentally
+    /// applying additional declarations in a value. Resolution happens at layout.
+    pub fn set_property(&mut self, id: &str, name: &str, value: &str) -> Result<(), String> {
+        let i = *self
+            .index
+            .get(id)
+            .ok_or_else(|| format!("unknown element {id}"))?;
+        if name.starts_with("--") {
+            return self.set_variable(id, name, value);
+        }
+        let source = format!("{name}:{value}");
+        let mut decls = css::declarations(&css::tokens(&source)?)?;
+        if decls.len() != 1 || !decls[0].name.eq_ignore_ascii_case(name) {
+            return Err("expected one property".into());
+        }
+        self.sheet.note_dependencies(&source);
+        let decl = decls.remove(0);
+        let list = self.cascade.inline.entry(i).or_default();
+        list.retain(|d| d.name != decl.name);
+        list.push(decl);
+        self.cascade.mark(i, self.elements[i].subtree_end);
+        Ok(())
+    }
     /// Replace inline declarations. Value validation runs during try_layout.
     pub fn set_inline_style(&mut self, id: &str, style: &str) -> Result<(), String> {
         let i = *self
@@ -239,11 +284,13 @@ impl Ui {
         true
     }
     pub fn set_checked(&mut self, id: &str, checked: bool) -> bool {
+        if self.get(id).is_some_and(|el| el.checked == checked) {
+            return true;
+        }
         let Some(el) = self.get_mut(id) else {
             return false;
         };
         el.checked = checked;
-
         true
     }
     pub(super) fn request_rematch(&mut self, i: usize) {
