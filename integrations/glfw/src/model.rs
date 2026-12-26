@@ -26,7 +26,11 @@ fn visit(
                 .read_indices()
                 .map(|i| i.into_u32().collect())
                 .unwrap_or_else(|| (0..vertices.len() as u32).collect());
-            for face in indices.chunks_exact(3) {
+            let (faces, tail) = indices.as_chunks::<3>();
+            if !tail.is_empty() {
+                return Err("incomplete triangle indices".into());
+            }
+            for face in faces {
                 let mut triangle = [Vec3::ZERO; 3];
                 for (point, &index) in triangle.iter_mut().zip(face) {
                     *point = *vertices.get(index as usize).ok_or("invalid vertex index")?;
