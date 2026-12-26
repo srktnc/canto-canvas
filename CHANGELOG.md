@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Split out canto-core, add a bounded render worker and support embedding over existing GPU scenes.
+- Add SDL3, GLFW and Bevy host examples, a glTF viewport, local video decoding and CPU previews.
+- Add dockable workspace tabs, linked Studio styles, a material graph and multi-document windows.
+- Improve IME text editing, CSS math and layers, fractional animation and inspector counters.
+- Add language bridge examples, mobile preview packaging and larger regression workloads.
+
 - Cache retained render bundles and add named containers, local SVG effects and reloadable shader materials.
 - Add a journal example, named slots, two-way bindings, grid and tree models, graphs and plots.
 - Extend Studio with nested groups, snapping, layout tools, paint controls and typed bindings.

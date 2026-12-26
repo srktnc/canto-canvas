@@ -31,7 +31,9 @@ cargo build --locked --target aarch64-apple-ios-sim --example portable
 cargo check --locked --target aarch64-linux-android --example orbit_android
 ```
 
-The first command after setup links a simulator executable. The Android check covers the [NativeActivity entry point](../examples/portable/android.rs). A host APK needs an NDK-linked `liborbit_android.so` in the matching ABI directory and the [manifest](../examples/portable/AndroidManifest.xml). Device installation, signing, lifecycle testing and physical gamepad checks remain open.
+The first command after setup links a simulator executable. The Android check covers the [NativeActivity entry point](../examples/portable/android.rs). After the iOS build, run `python3 tools/ios-preview.py` on macOS to produce `target/mobile/Orbit.app`. With an available booted simulator use `xcrun simctl install booted target/mobile/Orbit.app` and `xcrun simctl launch booted dev.canto.orbit`.
+
+For an arm64 Android APK, set ANDROID_HOME and ANDROID_NDK_HOME, install platform 35 and build tools 35.0.0, and put a JDK and zip on PATH. Run `sh tools/android-preview.sh`. It checks the native entry point, packs the [manifest](../examples/portable/AndroidManifest.xml), aligns the APK and verifies a disposable local signature. Each build has a new key, so it cannot update an existing installation in place. Physical device, lifecycle and gamepad checks and store signing remain open.
 
 ## Local tools
 

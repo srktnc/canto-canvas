@@ -9,4 +9,4 @@ Run `cargo run --locked --example host` with a GPU adapter. [The headless exampl
 
 The initialized target must belong to the same device. Use a 2D RGBA8 or BGRA8 Unorm render attachment with one layer, mip and sample. Unsupported descriptors and invalid scales return an error before drawing. An opaque UI background still covers the host scene. Render the scene anew before each overlay to avoid accumulating translucent pixels.
 
-This path accepts wgpu 31 textures. Raw Vulkan handles, foreign queues, SDL3, GLFW and Bevy adapters remain separate integration work.
+This path accepts wgpu 31 textures. See [SDL3, GLFW and Bevy examples](../integrations/README.md). Raw Vulkan handles and foreign queues require separate interop.

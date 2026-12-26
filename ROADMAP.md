@@ -47,6 +47,26 @@ One local run per build on an Apple M4 Max using Metal, 1280 × 800, 20 warmups 
 | Phase | Implemented | Remaining scope |
 | --- | --- | --- |
 | 39. Modules | [canto-core](crates/canto-core/src/lib.rs) isolates geometry, signals, memoization and virtual scrolling. The canvas re-exports existing paths. | Separate further subsystems where independent consumers justify it. |
-| 40. Host integration | [A host-owned wgpu device and overlay](docs/embedding.md) with physical input conversion and deterministic frame time | SDL3, GLFW and Bevy adapters. Native Vulkan handles require a separate interop design. |
+| 40. Host integration | [A host-owned wgpu device and overlay](docs/embedding.md) with physical input conversion and deterministic frame time | See the newer host examples below. Native Vulkan handles require a separate interop design. |
 | 41. Rendering | Paint-only animations skip subtree matrix updates. A pixel test checks preservation of the underlying scene on both drawing paths. | Render threading, broader damage tracking and measured frame budgets. |
 | 42. Reactivity | `Computed::with` borrows cached results, including non-Clone values. Repeated identical text preserves cached layout. | Incremental layout for changed content and frame scheduling across views. |
+
+## Work since the first integration preview
+
+Each row records a working deliverable and its remaining limitations. These are development milestones. A stable release still requires the checks below.
+
+| Phase | Available | Remaining |
+| --- | --- | --- |
+| 39–42. Host and rendering | [SDL3, GLFW and Bevy](integrations/README.md), bounded worker and selective text relayout | Native Vulkan interoperability, broad incremental layout and GPU budgets |
+| 43. Text | Grapheme-aware editing, Unicode word motion, IME selection ranges and fallback editor fonts | Color emoji, document-wide rich text and native IME matrix |
+| 44. CSS | [Nested cascade layers and nine math functions](CSS_SUPPORT.md) | 334 standard names, 42 draft names and an extension. The 500-name stretch target and broader conformance remain open |
+| 45. Animation | [Springs, inertia, repeat and blend](src/choreography.rs), fractional animation iterations | Hardware frame pacing checks at 120–240 Hz |
+| 46–47. Widgets and workspace | [Tab stacks, splits, floating panels and persistent Forge layouts](docs/widgets.md) | Cross-window tab transfer, extended controls and full keyboard accessibility |
+| 48. Media | [Static glTF and GLB meshes, orbit and triangle selection](integrations/README.md), FFmpeg frames and GPU upload | Shared Bevy render textures, transform gizmos, skinning and synchronized playback |
+| 49. Desktop | Window placement restoration, lifecycle hooks and native services | Mixed-DPI hardware, compositor and assistive technology checks |
+| 50. DevTools | [Frame counters, styles, event categories and JSON trace](docs/engine.md) | GPU captures, heap profiling and dependency graph |
+| 51. Studio | [Linked appearances, independent windows, material graph and WGSL export](docs/studio.md) | Independent scenes per board, component variants, arbitrary graph serialization |
+| 52. Platforms | [Mobile preview builds](docs/portable.md), WebGPU and CPU PNG rendering | Hardware validation, embedded footprint and full software rendering |
+| 53. Bindings | [C ABI, C++, Python, C#, LuaJIT and Node.js](bindings/README.md) | Long-lived native sessions, plugin ABI and compatibility freeze |
+| 54. Benchmarks | [Matched results and stress tests](docs/engine.md#measurements) | More frameworks, real editor traces, idle power, latency and sustained memory checks |
+| 55. Release | [CI, packages](docs/release.md), deterministic parser mutations and layout stress | Public API freeze, long-running fuzzing, release signing and hardware qualification. Registry upload belongs to the maintainer. |

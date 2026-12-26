@@ -29,6 +29,10 @@ canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0
 
 ## Try the development branch
 
+[Engine integration guide](docs/engine.md) · [SDL3, GLFW and Bevy](integrations/README.md) · [Language bindings](bindings/README.md) · [Measured results](comparisons/engine/summary.csv)
+
+![Canto Studio material graph and shader preview](docs/material-graph.png)
+
 The following examples require the main branch. The RC2 tag above preserves the earlier API.
 
 | Demo | Command |
