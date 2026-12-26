@@ -38,6 +38,41 @@ impl DisplayList {
     pub fn clip(&mut self, r: Rect, children: DisplayList) {
         self.items.push(Op::Clip(r, children))
     }
+    /// Remove fully covered fills behind a later opaque, square-cornered
+    /// rectangle. Only call for normal source-over replay at unit scale or
+    /// larger. A two-pixel inset protects antialiased edges. Text can overhang
+    /// its layout box, so it is never removed. Call once after recording.
+    pub fn prune_occluded(&mut self) -> usize {
+        let mut removed = 0;
+        let mut cover: Option<Rect> = None;
+        self.items.reverse();
+        self.items.retain_mut(|op| {
+            match op {
+                Op::Fill(r, radius, ink) => {
+                    if r.w > 0.
+                        && r.h > 0.
+                        && cover.is_some_and(|c| {
+                            r.x >= c.x
+                                && r.y >= c.y
+                                && r.x + r.w <= c.x + c.w
+                                && r.y + r.h <= c.y + c.h
+                        })
+                    {
+                        removed += 1;
+                        return false;
+                    }
+                    if *radius == 0. && ink.a == 1. && r.w > 4. && r.h > 4. {
+                        cover = Some(r.inset(2.));
+                    }
+                }
+                Op::Clip(_, children) => removed += children.prune_occluded(),
+                _ => (),
+            }
+            true
+        });
+        self.items.reverse();
+        removed
+    }
     /// Return an error before drawing if any referenced image is missing.
     pub fn replay(&self, c: &mut Canvas) -> Result<(), String> {
         self.validate(c)?;
@@ -104,4 +139,20 @@ fn clips_restore_and_missing_images_are_atomic() {
     c.frame(&gpu, &target, 1., |c, _| list.replay(c).unwrap());
     let bytes = read_rgba(&gpu, &target).unwrap();
     assert_eq!((bytes[8 * 4], bytes[18 * 4], bytes[30 * 4]), (255, 0, 255));
+}
+
+#[test]
+fn occlusion_respects_rounding_opacity_and_edges() {
+    for (radius, alpha, expected) in [(0., 255, 1), (1., 255, 0), (0., 254, 0)] {
+        let mut list = DisplayList::default();
+        list.fill(Rect::new(4., 4., 12., 12.), 1., Color::white());
+        list.fill(Rect::new(0., 0., 40., 40.), 1., Color::white());
+        list.fill(
+            Rect::new(0., 0., 40., 40.),
+            radius,
+            Color::rgba(20, 10, 80, alpha),
+        );
+        assert_eq!(list.prune_occluded(), expected);
+        assert_eq!(list.prune_occluded(), 0);
+    }
 }

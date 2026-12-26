@@ -54,18 +54,22 @@ impl RenderGraph {
             scale: 0.,
         }
     }
+    fn check_layer(layer: Layer, index: usize) -> Result<(), String> {
+        let Rect { x, y, w, h } = layer.bounds;
+        if layer.source >= index
+            || !(0. ..=1.).contains(&layer.opacity)
+            || ![x, y, w, h].into_iter().all(f32::is_finite)
+            || w < 0.
+            || h < 0.
+        {
+            return Err("expected an earlier source and valid bounds and opacity".into());
+        }
+        Ok(())
+    }
     fn check(pass: &Pass, index: usize) -> Result<(), String> {
         if let Pass::Composite(layers) = pass {
             for layer in layers {
-                let Rect { x, y, w, h } = layer.bounds;
-                if layer.source >= index
-                    || !(0. ..=1.).contains(&layer.opacity)
-                    || ![x, y, w, h].into_iter().all(f32::is_finite)
-                    || w < 0.
-                    || h < 0.
-                {
-                    return Err("expected an earlier source and valid bounds and opacity".into());
-                }
+                Self::check_layer(*layer, index)?;
             }
         }
         Ok(())
@@ -125,6 +129,24 @@ impl RenderGraph {
         let node = self.nodes.get_mut(id).ok_or("unknown render pass")?;
         node.pass = pass;
         node.dirty = true;
+        Ok(())
+    }
+    /// Animate position, scale or opacity without rebuilding the input texture.
+    pub fn set_layer(&mut self, output: usize, slot: usize, layer: Layer) -> Result<(), String> {
+        Self::check_layer(layer, output)?;
+        let node = self.nodes.get_mut(output).ok_or("unknown output")?;
+        let Pass::Composite(inputs) = &mut node.pass else {
+            return Err("expected a composite pass".into());
+        };
+        let previous = inputs.get_mut(slot).ok_or("unknown layer")?;
+        let a = previous.bounds;
+        let b = layer.bounds;
+        if (previous.source, previous.opacity, a.x, a.y, a.w, a.h)
+            != (layer.source, layer.opacity, b.x, b.y, b.w, b.h)
+        {
+            *previous = layer;
+            node.dirty = true;
+        }
         Ok(())
     }
     pub fn view_mut(&mut self, id: usize) -> Option<&mut Ui> {
@@ -284,6 +306,13 @@ fn cached_layers_repaint_only_dependent_outputs() {
     assert_eq!(render(&mut g, output).drawn, 2);
     assert_eq!(render(&mut g, other).drawn, 1);
     assert_eq!(color(&g, other), [0, 255, 0, 255]);
+    assert_eq!(render(&mut g, output).drawn, 0);
+    g.set_layer(output, 1, layer(top, 0.25)).unwrap();
+    let update = render(&mut g, output);
+    assert_eq!((update.drawn, update.reused), (1, 2));
+    g.set_layer(output, 1, layer(top, 0.25)).unwrap();
+    assert_eq!(render(&mut g, output).drawn, 0);
+    assert!(g.set_layer(output, 1, layer(output, 1.)).is_err());
     g.clear();
     assert!(g.texture(base).is_none());
 }
