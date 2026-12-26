@@ -56,3 +56,37 @@ With the `desktop` feature, the App scene supplies an AccessKit tree and routes 
 ```
 
 On runtime XML, set `aria-label`, `aria-description`, image `alt`, `aria-hidden="true"` and `aria-live` (polite, assertive or off). Status and alert roles default to polite and assertive announcements. Use `ui.set_checked` for checkbox, switch, radio and tab buttons to expose current state. Click handlers own state changes. Other supported roles include link buttons, group, list, listitem, dialog, heading, navigation, tablist and tabpanel. Avoid placing focusable controls under `aria-hidden`. Use CSS `display:none` to remove content from both navigation and the accessibility tree. Generated views retain native Button, Slider, Image and Text semantics but lack the runtime XML attributes.
+
+## Single-window app
+
+Save this as `main.ui` in the working directory.
+
+```xml
+<Window>
+    <Button id="save">Save</Button>
+    <Text id="status" role="status">Ready</Text>
+</Window>
+```
+
+In `main.css`, set the layout and visible focus colors.
+
+```css
+Window { padding: 24px; gap: 16px; background: #18253a; color: white; }
+Button { width: 140px; height: 48px; background: #2555a6; }
+Button:focus-visible { background: #8b4513; }
+```
+
+Use this entry point in a Cargo project with a `canto-canvas` dependency.
+
+```rust
+use canto_canvas::prelude::*;
+
+fn main() -> Result<(), String> {
+    App::new().title("Tasks").size(1200, 800)
+        .view("main.ui").style("main.css")
+        .on_click("save", |ui| { ui.set_text("status", "Saved"); })
+        .run()
+}
+```
+
+Use `build()` in place of `run()` to load, mount and lay out the component without a window or GPU. The runtime loader expands nested includes, slots and scoped styles. Typed props, XML event bindings, conditionals and loops use the [build-time compiler](components.md). For reactive data, attach a binding in `.setup(move |c| c.bind_text("status", move || message.get()))`. The native runner dispatches primary mouse and single-touch input, wheel events and logical keys. A second touch cancels the active press. Use a custom Scene for multiple windows, mobile lifecycle hooks or custom Canvas painting.

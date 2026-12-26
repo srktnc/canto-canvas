@@ -1,0 +1,302 @@
+//! A single-window application built from a view and a style sheet.
+//!
+//! ```no_run
+//! use canto_canvas::prelude::*;
+//!
+//! fn main() -> Result<(), String> {
+//!     App::new().title("Tasks").size(1200, 800)
+//!         .view("main.ui").style("main.css")
+//!         .on_click("save", |ui| { ui.set_text("status", "Saved"); })
+//!         .run()
+//! }
+//! ```
+use crate::{
+    application::Component,
+    input::{Contacts, Gesture},
+    paint::Canvas,
+    ui::{
+        Pointer, Ui,
+        events::{Event, EventKind, EventPhase, Events, ModifiersState},
+    },
+    window::{self, Gpu, Scene},
+};
+use std::{cell::RefCell, path::PathBuf};
+use winit::{
+    dpi::LogicalSize,
+    event::{MouseButton, MouseScrollDelta, WindowEvent},
+    window::Window,
+};
+
+type Setup = Box<dyn FnOnce(&mut Component) -> Result<(), String>>;
+
+#[must_use]
+pub struct App {
+    title: String,
+    size: (u32, u32),
+    view: Option<PathBuf>,
+    style: Option<PathBuf>,
+    events: Events,
+    setup: Vec<Setup>,
+}
+impl Default for App {
+    fn default() -> Self {
+        Self {
+            title: "Canto Canvas".into(),
+            size: (1160, 740),
+            view: None,
+            style: None,
+            events: Events::default(),
+            setup: vec![],
+        }
+    }
+}
+impl App {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+    /// Initial dimensions in logical pixels.
+    pub fn size(mut self, width: u32, height: u32) -> Self {
+        self.size = (width, height);
+        self
+    }
+    pub fn view(mut self, path: impl Into<PathBuf>) -> Self {
+        self.view = Some(path.into());
+        self
+    }
+    pub fn style(mut self, path: impl Into<PathBuf>) -> Self {
+        self.style = Some(path.into());
+        self
+    }
+    pub fn on(
+        mut self,
+        id: impl Into<String>,
+        phase: EventPhase,
+        handler: impl FnMut(&mut Event, &mut Ui) + 'static,
+    ) -> Self {
+        self.events.on(id, phase, handler);
+        self
+    }
+    pub fn on_click(
+        self,
+        id: impl Into<String>,
+        mut handler: impl FnMut(&mut Ui) + 'static,
+    ) -> Self {
+        self.on(id, EventPhase::Bubble, move |e, ui| {
+            if e.kind == EventKind::Click {
+                handler(ui);
+            }
+        })
+    }
+    /// Install bindings and services after mount, before the first layout.
+    pub fn setup(
+        mut self,
+        init: impl FnOnce(&mut Component) -> Result<(), String> + 'static,
+    ) -> Self {
+        self.setup.push(Box::new(init));
+        self
+    }
+    /// Load and lay out the component without opening a native window.
+    pub fn build(self) -> Result<Component, String> {
+        if self.size.0 == 0 || self.size.1 == 0 {
+            return Err("window dimensions must be positive".into());
+        }
+        let view = self.view.ok_or("missing .ui view path")?;
+        let style = self.style.ok_or("missing .css style path")?;
+        let (xml, css) = crate::compiler::live_component(&view, &style)
+            .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
+        let ui = Ui::parse(&xml, &css)
+            .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
+        let mut component = Component::mount(ui, self.events);
+        for init in self.setup {
+            init(&mut component)?;
+        }
+        component.sync();
+        component
+            .ui
+            .try_layout(self.size.0 as f32, self.size.1 as f32)?;
+        Ok(component)
+    }
+    pub fn run(self) -> Result<(), String> {
+        let attrs = Window::default_attributes()
+            .with_title(&self.title)
+            .with_inner_size(LogicalSize::new(self.size.0, self.size.1));
+        let component = RefCell::new(Some(self.build()?));
+        window::try_run_windows(vec![attrs], move |gpu, _| {
+            Ok(AppScene {
+                component: component.take().ok_or("application already mounted")?,
+                canvas: Canvas::new(gpu),
+                cursor: (0., 0.),
+                contacts: Contacts::default(),
+                modifiers: ModifiersState::empty(),
+            })
+        })
+    }
+}
+struct AppScene {
+    component: Component,
+    canvas: Canvas,
+    cursor: (f32, f32),
+    contacts: Contacts,
+    modifiers: ModifiersState,
+}
+impl Scene for AppScene {
+    fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32) {
+        self.component.sync();
+        let ui = &mut self.component.ui;
+        self.canvas.frame(gpu, target, scale, |c, r| {
+            ui.layout(r.w, r.h);
+            ui.draw(c, |_, _| {});
+        });
+    }
+    fn animating(&self) -> bool {
+        self.component.pending() || self.component.ui.animating()
+    }
+    #[cfg(feature = "desktop")]
+    fn accessible_ui(&self) -> Option<&Ui> {
+        Some(&self.component.ui)
+    }
+    #[cfg(feature = "desktop")]
+    fn accessibility_action(&mut self, request: accesskit::ActionRequest) {
+        self.component
+            .events
+            .accessibility_action(&mut self.component.ui, request);
+    }
+    fn event(&mut self, w: &Window, event: WindowEvent) {
+        let ui = &mut self.component.ui;
+        let events = &mut self.component.events;
+        let (x, y) = self.cursor;
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let p = position.to_logical::<f32>(w.scale_factor());
+                self.cursor = (p.x, p.y);
+                events.pointer(ui, p.x, p.y, Pointer::Move);
+                w.set_cursor(ui.cursor_at(p.x, p.y));
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                events.pointer(
+                    ui,
+                    x,
+                    y,
+                    if state.is_pressed() {
+                        Pointer::Down
+                    } else {
+                        Pointer::Up
+                    },
+                );
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(a, b) => (a * 32., b * 32.),
+                    MouseScrollDelta::PixelDelta(p) => p.to_logical::<f32>(w.scale_factor()).into(),
+                };
+                events.wheel(ui, x, y, -dx, -dy);
+            }
+            WindowEvent::Touch(t) => match self.contacts.touch(&t, w.scale_factor()) {
+                Some(Gesture::Press(x, y)) => {
+                    events.pointer(ui, x, y, Pointer::Down);
+                }
+                Some(Gesture::Drag(x, y)) => {
+                    events.pointer(ui, x, y, Pointer::Move);
+                }
+                Some(Gesture::Release(x, y)) => {
+                    events.pointer(ui, x, y, Pointer::Up);
+                }
+                Some(Gesture::Cancel) => events.cancel(ui),
+                _ => return,
+            },
+            WindowEvent::ModifiersChanged(state) => {
+                self.modifiers = state.state();
+                return;
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                events.key(
+                    ui,
+                    event.logical_key,
+                    self.modifiers,
+                    event.state.is_pressed(),
+                );
+            }
+            WindowEvent::Focused(false) => {
+                self.contacts.cancel();
+                self.modifiers = ModifiersState::empty();
+                events.cancel(ui);
+            }
+            _ => return,
+        }
+        w.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        reactive::signal,
+        ui::events::{Key, NamedKey},
+    };
+    #[test]
+    fn invalid_input_fails_before_window_creation() {
+        assert!(
+            App::new()
+                .size(0, 500)
+                .run()
+                .unwrap_err()
+                .contains("positive")
+        );
+        assert!(
+            App::new()
+                .view("absent.ui")
+                .style("absent.css")
+                .build()
+                .err()
+                .unwrap()
+                .contains("absent.ui")
+        );
+    }
+    #[test]
+    fn file_view_reacts_to_activation_without_gpu() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/portable");
+        let count = signal(4);
+        let writer = count.clone();
+        let mut c = App::new()
+            .size(420, 360)
+            .view(base.join("view.ui"))
+            .style(base.join("view.css"))
+            .on_click("plus", move |_| writer.update(|n| *n += 1))
+            .setup(move |c| c.bind_text("count", move || count.get()))
+            .build()
+            .unwrap();
+        assert_eq!(c.ui.get("count").unwrap().text, "4");
+        assert!(c.events.focus(&mut c.ui, "plus"));
+        c.events.key(
+            &mut c.ui,
+            Key::Named(NamedKey::Enter),
+            ModifiersState::empty(),
+            true,
+        );
+        assert!(c.sync());
+        assert_eq!(c.ui.get("count").unwrap().text, "5");
+        c.ui.try_layout(420., 360.).unwrap();
+        let (x, y) = c.ui.get("plus").unwrap().bounds.center();
+        c.events.pointer(&mut c.ui, x, y, Pointer::Down);
+        c.events.pointer(&mut c.ui, x, y, Pointer::Up);
+        assert!(c.sync());
+        assert_eq!(c.ui.get("count").unwrap().text, "6");
+        c.events.on("", EventPhase::Capture, |e, _| {
+            if matches!(e.kind, EventKind::PointerDown(..)) {
+                e.prevent_default();
+            }
+        });
+        c.events.pointer(&mut c.ui, x, y, Pointer::Down);
+        c.events.pointer(&mut c.ui, x, y, Pointer::Up);
+        assert!(!c.sync());
+    }
+}
