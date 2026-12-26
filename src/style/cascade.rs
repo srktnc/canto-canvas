@@ -152,13 +152,16 @@ impl Sheet {
                     }
                     let mut selector = Selector::parse(subject)?;
                     if generated.is_some() {
-                        if selector.state != State::Base {
+                        if selector.live {
                             return Err("interactive generated content unsupported".into());
                         }
                         selector.specificity[2] += 1;
                     } else if declarations.iter().any(|d| d.name == "content") {
                         return Err("content requires ::before or ::after".into());
                     }
+                    selector.prepare(&declarations);
+                    self.live |= selector.live;
+                    self.nonlocal |= selector.nonlocal;
                     self.rules.push(Rule {
                         selector,
                         generated,
@@ -238,12 +241,13 @@ impl Sheet {
 
     /// The layer order reverses for !important. Rule order already contains
     /// specificity and source order; the stable sort preserves both.
-    pub(super) fn applicable(
-        &self,
+    pub(super) fn applicable<'a>(
+        &'a self,
+        inline: &'a [Decl],
         indices: &[usize],
         ctx: Context,
         scopes: Option<&Scope>,
-    ) -> Vec<(State, &Decl)> {
+    ) -> Vec<(State, &'a Decl)> {
         let mut props = vec![];
         for &i in indices {
             let rule = &self.rules[i];
@@ -255,13 +259,15 @@ impl Sheet {
                 }
             }) {
                 for d in &rule.props {
-                    props.push((rule.selector.state, d, rule.layer))
+                    props.push((rule.selector.state, d, rule.layer, false))
                 }
             }
         }
-        props.sort_by_key(|(_, d, layer)| {
+        props.extend(inline.iter().map(|d| (State::Base, d, UNLAYERED, true)));
+        props.sort_by_key(|(_, d, layer, inline)| {
             (
                 d.important,
+                *inline,
                 if d.important {
                     usize::MAX - *layer
                 } else {
@@ -270,7 +276,7 @@ impl Sheet {
             )
         });
         let mut out = Vec::<(State, &Decl, usize)>::with_capacity(props.len());
-        for (state, d, layer) in props {
+        for (state, d, layer, _) in props {
             if d.value.len() == 1 && d.value[0].raw == "revert-layer" {
                 out.retain(|(s, v, l)| *s != state || v.name != d.name || *l != layer);
             } else {

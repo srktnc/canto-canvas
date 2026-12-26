@@ -117,31 +117,34 @@ pub(crate) struct Sheet {
     deferred: HashMap<String, Vec<Part>>,
     pub parent_dependent: bool,
     pub responsive: bool,
+    pub live: bool,
+    pub nonlocal: bool,
     pub depth_order: bool,
 }
 impl Sheet {
     pub(crate) fn rule_count(&self) -> usize {
         self.rules.len()
     }
+    pub fn note_dependencies(&mut self, css: &str) {
+        self.depth_order |= css.contains("transform-style");
+        self.parent_dependent |= css.contains("@container")
+            || css.contains("cq")
+            || css.contains('%') && crate::values::MATH.iter().any(|s| css.contains(s));
+        self.responsive |= ["@media", "light-dark(", "vw", "vh", "vmin", "vmax"]
+            .iter()
+            .any(|s| css.contains(s))
+            || css.match_indices('v').any(|(i, _)| {
+                i > 0
+                    && css.as_bytes()[i - 1].is_ascii_digit()
+                    && css
+                        .as_bytes()
+                        .get(i + 1)
+                        .is_some_and(|c| matches!(c, b'i' | b'b'))
+            });
+    }
     pub fn parse(css: &str) -> Result<Self, String> {
-        let mut s = Self {
-            depth_order: css.contains("transform-style"),
-            parent_dependent: css.contains("@container")
-                || css.contains("cq")
-                || css.contains('%') && crate::values::MATH.iter().any(|s| css.contains(s)),
-            responsive: ["@media", "light-dark(", "vw", "vh", "vmin", "vmax"]
-                .iter()
-                .any(|s| css.contains(s))
-                || css.match_indices('v').any(|(i, _)| {
-                    i > 0
-                        && css.as_bytes()[i - 1].is_ascii_digit()
-                        && css
-                            .as_bytes()
-                            .get(i + 1)
-                            .is_some_and(|c| matches!(c, b'i' | b'b'))
-                }),
-            ..Default::default()
-        };
+        let mut s = Self::default();
+        s.note_dependencies(css);
         let mut parts = css::tokens(css)?;
         if css.contains("@function") {
             parts = functions::expand(&parts)?
@@ -151,7 +154,7 @@ impl Sheet {
         s.rules.sort_by_key(|rule| rule.selector.specificity);
         Ok(s)
     }
-    pub fn matching(&self, node: roxmltree::Node<'_, '_>) -> Vec<usize> {
+    pub fn matching(&self, node: impl css::Subject) -> Vec<usize> {
         self.rules
             .iter()
             .enumerate()
@@ -178,7 +181,7 @@ impl Sheet {
             return Ok(None);
         }
         let Some((_, decl)) = self
-            .applicable(&rules, Context::default(), None)
+            .applicable(&[], &rules, Context::default(), None)
             .into_iter()
             .rev()
             .find(|(_, d)| d.name == "content")
@@ -205,11 +208,21 @@ impl Sheet {
         }
         Ok(Some((rules, text)))
     }
+    #[cfg(test)]
     pub fn resolve(
         &self,
         rules: &[usize],
         parent: Option<&Style>,
+        ctx: Context,
+    ) -> Result<Style, String> {
+        self.resolve_inline(rules, parent, ctx, &[])
+    }
+    pub fn resolve_inline(
+        &self,
+        rules: &[usize],
+        parent: Option<&Style>,
         mut ctx: Context,
+        inline: &[Decl],
     ) -> Result<Style, String> {
         let mut s = Style::default();
         if let Some(p) = parent {
@@ -239,7 +252,7 @@ impl Sheet {
             let height = Scope::nearest(Some(scope), None, 2).map_or(ctx.viewport.1, |v| v.1);
             ctx.container = Some((width, height));
         }
-        let mut props = self.applicable(rules, ctx, ancestors.as_deref());
+        let mut props = self.applicable(inline, rules, ctx, ancestors.as_deref());
         // CSS all preserves custom properties and the writing direction.
         if let Some(i) = props
             .iter()

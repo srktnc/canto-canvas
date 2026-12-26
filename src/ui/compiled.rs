@@ -84,13 +84,14 @@ impl Ui {
         if rules.iter().any(|&i| i >= self.sheet.rule_count()) {
             return Err("stale compiled CSS rule index".into());
         }
-        let style = self.sheet.resolve(
+        let style = self.sheet.resolve_inline(
             &rules,
             parent.map(|i| &self.elements[i].style),
             crate::values::Context {
                 root: self.elements.first().map_or(14., |r| r.style.size),
                 ..Default::default()
             },
+            self.cascade.inline(index),
         )?;
         style.validate_projection(parent.is_none() && tag == "ProjectedScene")?;
         let node = self

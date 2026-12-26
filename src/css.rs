@@ -1,7 +1,51 @@
 //! Tokenize once. Delimiters inside functions, strings and attribute selectors
 //! never split a declaration or a selector list.
 use cssparser::{ParseError, Parser, Token};
-use roxmltree::Node;
+/// Navigation is in document order even when paint and flex order change.
+pub(crate) trait Subject: Copy {
+    fn tag(&self) -> &str;
+    fn attr(&self, name: &str) -> Option<&str>;
+    fn empty(self) -> bool;
+    fn parent_element(self) -> Option<Self>;
+    fn next_sibling_element(self) -> Option<Self>;
+    fn prev_sibling_element(self) -> Option<Self>;
+    fn first_child_element(self) -> Option<Self>;
+    fn state(self, _name: &str) -> bool {
+        false
+    }
+}
+impl Subject for roxmltree::Node<'_, '_> {
+    fn tag(&self) -> &str {
+        self.tag_name().name()
+    }
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.attribute(name)
+    }
+    fn empty(self) -> bool {
+        !self.has_children()
+    }
+    fn parent_element(self) -> Option<Self> {
+        roxmltree::Node::parent_element(&self)
+    }
+    fn next_sibling_element(self) -> Option<Self> {
+        roxmltree::Node::next_sibling_element(&self)
+    }
+    fn prev_sibling_element(self) -> Option<Self> {
+        roxmltree::Node::prev_sibling_element(&self)
+    }
+    fn first_child_element(self) -> Option<Self> {
+        self.first_element_child()
+    }
+}
+fn siblings<N: Subject>(node: N, reverse: bool) -> impl Iterator<Item = N> {
+    std::iter::successors(Some(node), move |n| {
+        if reverse {
+            n.next_sibling_element()
+        } else {
+            n.prev_sibling_element()
+        }
+    })
+}
 
 #[derive(Clone, Debug)]
 pub struct Part {
@@ -158,7 +202,7 @@ enum Atom {
     },
 }
 impl Atom {
-    fn test(&self, n: Node<'_, '_>) -> bool {
+    fn test(&self, n: impl Subject) -> bool {
         match self {
             Self::Simple(p) => atom(p, n),
             Self::Logical { negate, list } => list.iter().any(|s| s.matches(n)) != *negate,
@@ -171,14 +215,9 @@ impl Atom {
                 typed,
                 reverse,
             } => {
-                let index = |child: &Node<'_, '_>| {
-                    child.is_element() && (!*typed || child.tag_name() == n.tag_name())
-                };
-                let i = if *reverse {
-                    n.next_siblings().filter(index).count()
-                } else {
-                    n.prev_siblings().filter(index).count()
-                };
+                let i = siblings(n, *reverse)
+                    .filter(|c| !*typed || c.tag() == n.tag())
+                    .count();
                 let delta = i as i64 - i64::from(*b);
                 let a = i64::from(*a);
                 if a == 0 {
@@ -195,6 +234,8 @@ pub struct Selector {
     compounds: Vec<Vec<Atom>>,
     joins: Vec<char>,
     pub state: State,
+    pub live: bool,
+    pub nonlocal: bool,
     pub specificity: [u16; 3],
 }
 impl Selector {
@@ -203,6 +244,8 @@ impl Selector {
             compounds: vec![],
             joins: vec![],
             state: State::Base,
+            live: false,
+            nonlocal: false,
             specificity: [0; 3],
         };
         let mut left = trim(parts);
@@ -241,9 +284,8 @@ impl Selector {
                                     parts = trim(&parts[1..]);
                                 }
                                 let sel = Self::parse(parts)?;
-                                if sel.state != State::Base {
-                                    return Err("stateful pseudo-classes in selector functions are unsupported".into());
-                                }
+                                s.live |= sel.live;
+                                s.nonlocal |= sel.nonlocal || name == "has(";
                                 specificity = specificity.max(sel.specificity);
                                 selectors.push((relation, sel));
                             }
@@ -292,24 +334,16 @@ impl Selector {
                             });
                             continue;
                         }
-                        let state = match ps.raw.as_str() {
-                            "hover" => State::Hover,
-                            "active" => State::Active,
-                            "checked" => State::Checked,
-                            "focus" => State::Focus,
+                        match name {
+                            "hover" | "active" | "checked" | "focus" | "focus-visible"
+                            | "focus-within" => s.live = true,
                             "root" | "first-child" | "last-child" | "only-child"
-                            | "only-of-type" | "disabled" | "enabled" | "empty" => {
-                                let mut pseudo = ps.clone();
-                                pseudo.raw.insert(0, ':');
-                                atoms.push(Atom::Simple(pseudo));
-                                continue;
-                            }
+                            | "only-of-type" | "disabled" | "enabled" | "empty" => (),
                             other => return Err(format!("unsupported pseudo-class {other}")),
-                        };
-                        if n != left.len() || s.state != State::Base {
-                            return Err("state must occur once on the target".into());
                         }
-                        s.state = state;
+                        let mut pseudo = ps.clone();
+                        pseudo.raw.insert(0, ':');
+                        atoms.push(Atom::Simple(pseudo));
                     }
                     _ => {
                         match p.raw.as_str() {
@@ -326,6 +360,7 @@ impl Selector {
             left = trim(&left[n..]);
             if let Some(op) = left.first() {
                 if matches!(op.raw.as_str(), ">" | "+" | "~") {
+                    s.nonlocal |= op.raw != ">";
                     s.joins.push(op.raw.chars().next().unwrap());
                     left = trim(&left[1..]);
                     if left.is_empty() {
@@ -341,32 +376,73 @@ impl Selector {
         }
         Ok(s)
     }
-    pub fn matches(&self, node: Node<'_, '_>) -> bool {
+    // A single visual state on the target can use the existing motion sampler.
+    pub fn prepare(&mut self, props: &[Decl]) {
+        if !self.live
+            || !props.iter().all(|d| {
+                matches!(
+                    d.name.as_str(),
+                    "background" | "background-color" | "transform" | "opacity" | "offset-distance"
+                )
+            })
+        {
+            return;
+        }
+        let Some(target) = self.compounds.last_mut() else {
+            return;
+        };
+        let mut found = None;
+        for (i, atom) in target.iter().enumerate() {
+            if let Atom::Simple(p) = atom {
+                let state = match p.raw.as_str() {
+                    ":hover" => State::Hover,
+                    ":active" => State::Active,
+                    ":checked" => State::Checked,
+                    ":focus" => State::Focus,
+                    _ => continue,
+                };
+                if found.replace((i, state)).is_some() {
+                    return;
+                }
+            }
+        }
+        if let Some((i, state)) = found {
+            target.remove(i);
+            self.state = state;
+            self.live = self.compounds.iter().flatten().any(|a| match a {
+                Atom::Simple(p) => matches!(
+                    p.raw.as_str(),
+                    ":hover"
+                        | ":focus"
+                        | ":checked"
+                        | ":active"
+                        | ":focus-within"
+                        | ":focus-visible"
+                ),
+                Atom::Logical { list, .. } => list.iter().any(|s| s.live),
+                Atom::Has(list) => list.iter().any(|(_, s)| s.live),
+                _ => false,
+            });
+        }
+    }
+    pub fn matches(&self, node: impl Subject) -> bool {
         self.test(self.compounds.len() - 1, node)
     }
     // Relative selectors in :has() start at the subject. Traversing forwards
     // keeps descendant matches scoped to it, including chained combinators.
-    fn forward(&self, subject: Node<'_, '_>, relation: char, i: usize) -> bool {
-        let candidate = |n: Node<'_, '_>| {
+    fn forward<N: Subject>(&self, subject: N, relation: char, i: usize) -> bool {
+        let candidate = |n: N| {
             self.compounds[i].iter().all(|atom| atom.test(n))
                 && (i + 1 == self.compounds.len() || self.forward(n, self.joins[i], i + 1))
         };
         match relation {
-            '>' => subject.children().filter(Node::is_element).any(candidate),
             '+' => subject.next_sibling_element().is_some_and(candidate),
-            '~' => subject
-                .next_siblings()
-                .skip(1)
-                .filter(Node::is_element)
-                .any(candidate),
-            _ => subject
-                .descendants()
-                .skip(1)
-                .filter(Node::is_element)
-                .any(candidate),
+            '~' => siblings(subject, true).skip(1).any(candidate),
+            _ => std::iter::successors(subject.first_child_element(), |n| n.next_sibling_element())
+                .any(|n| candidate(n) || (relation == ' ' && self.forward(n, ' ', i))),
         }
     }
-    fn test(&self, i: usize, node: Node<'_, '_>) -> bool {
+    fn test(&self, i: usize, node: impl Subject) -> bool {
         if !self.compounds[i].iter().all(|p| p.test(node)) {
             return false;
         }
@@ -377,35 +453,25 @@ impl Selector {
         match self.joins[i - 1] {
             '>' => node.parent_element().is_some_and(previous),
             '+' => node.prev_sibling_element().is_some_and(previous),
-            '~' => node
-                .prev_siblings()
-                .skip(1)
-                .filter(Node::is_element)
-                .any(previous),
-            _ => node
-                .ancestors()
-                .skip(1)
-                .filter(Node::is_element)
-                .any(previous),
+            '~' => siblings(node, false).skip(1).any(previous),
+            _ => std::iter::successors(node.parent_element(), |n| n.parent_element()).any(previous),
         }
     }
 }
-fn atom(p: &Part, n: Node<'_, '_>) -> bool {
+fn atom(p: &Part, n: impl Subject) -> bool {
     match p.raw.as_str() {
         "*" => true,
         ":root" => n.parent_element().is_none(),
         ":first-child" => n.prev_sibling_element().is_none(),
         ":last-child" => n.next_sibling_element().is_none(),
         ":only-child" => n.prev_sibling_element().is_none() && n.next_sibling_element().is_none(),
-        ":disabled" => n.has_attribute("disabled"),
-        ":enabled" => !n.has_attribute("disabled"),
-        ":empty" => !n.has_children(),
-        ":only-of-type" => n.parent().is_some_and(|p| {
-            p.children()
-                .filter(|child| child.is_element() && child.tag_name() == n.tag_name())
-                .count()
-                == 1
-        }),
+        ":disabled" => n.attr("disabled").is_some(),
+        ":enabled" => n.attr("disabled").is_none(),
+        ":empty" => n.empty(),
+        ":only-of-type" => ![false, true]
+            .into_iter()
+            .any(|rev| siblings(n, rev).skip(1).any(|child| child.tag() == n.tag())),
+        name if name.starts_with(':') => n.state(name),
         "[" => {
             let parts: Vec<_> = p
                 .children
@@ -414,8 +480,8 @@ fn atom(p: &Part, n: Node<'_, '_>) -> bool {
                 .filter(|s| *s != " ")
                 .collect();
             match parts.as_slice() {
-                [name] => n.has_attribute(*name),
-                [name, op, value] => n.attribute(*name).is_some_and(|actual| {
+                [name] => n.attr(name).is_some(),
+                [name, op, value] => n.attr(name).is_some_and(|actual| {
                     let value = value.trim_matches(['\'', '"']);
                     match *op {
                         "=" => actual == value,
@@ -435,13 +501,13 @@ fn atom(p: &Part, n: Node<'_, '_>) -> bool {
                 _ => false,
             }
         }
-        name if name.starts_with('#') => n.attribute("id") == Some(&name[1..]),
+        name if name.starts_with('#') => n.attr("id") == Some(&name[1..]),
         name if name.starts_with('.') => n
-            .attribute("class")
+            .attr("class")
             .unwrap_or("")
             .split_whitespace()
             .any(|c| c == &name[1..]),
-        name => n.tag_name().name() == name,
+        name => n.tag() == name,
     }
 }
 

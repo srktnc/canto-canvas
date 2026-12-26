@@ -1,0 +1,367 @@
+//! Retained XML attributes, live selector matching and inline declarations.
+use super::*;
+use crate::css::{self, Decl, Subject};
+use std::ops::Range;
+
+#[derive(Default)]
+pub(super) struct Cascade {
+    pub(super) xml: bool,
+    attrs: HashMap<usize, Vec<(String, String)>>,
+    inline: HashMap<usize, Vec<Decl>>,
+    states: (Option<usize>, Option<usize>, Option<usize>, bool),
+    pub(super) hovered: Option<usize>,
+    rematch: Option<Range<usize>>,
+    pub(super) dirty: Option<Range<usize>>,
+}
+impl Cascade {
+    pub(super) fn inline(&self, i: usize) -> &[Decl] {
+        self.inline.get(&i).map_or(&[], Vec::as_slice)
+    }
+    fn mark(&mut self, i: usize, end: usize) {
+        let range = self.dirty.get_or_insert(i..end);
+        range.start = range.start.min(i);
+        range.end = range.end.max(end);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Live<'a>(&'a Ui, usize);
+impl Live<'_> {
+    fn at(self, i: usize) -> Self {
+        Self(self.0, i)
+    }
+    fn contains(self, i: Option<usize>) -> bool {
+        i.is_some_and(|j| (self.1..self.0.elements[self.1].subtree_end).contains(&j))
+    }
+    fn real(self) -> bool {
+        !self.0.elements[self.1].tag.starts_with("::")
+    }
+}
+impl Subject for Live<'_> {
+    fn tag(&self) -> &str {
+        &self.0.elements[self.1].tag
+    }
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.0.attribute(self.1, name)
+    }
+    fn empty(self) -> bool {
+        let el = &self.0.elements[self.1];
+        el.text.is_empty()
+            && el
+                .children
+                .iter()
+                .all(|&j| !self.at(j).real() && self.at(j).tag() != "::text")
+    }
+    fn parent_element(self) -> Option<Self> {
+        self.0.elements[self.1].parent.map(|j| self.at(j))
+    }
+    fn next_sibling_element(self) -> Option<Self> {
+        let j = self.0.elements[self.1].subtree_end;
+        (j < self.0.elements[self.parent_element()?.1].subtree_end && self.at(j).real())
+            .then(|| self.at(j))
+    }
+    fn prev_sibling_element(self) -> Option<Self> {
+        let p = self.parent_element()?.1;
+        let mut j = self.1 - 1;
+        if j == p {
+            return None;
+        }
+        while self.0.elements[j].parent != Some(p) {
+            j = self.0.elements[j].parent?;
+        }
+        self.at(j).real().then(|| self.at(j))
+    }
+    fn first_child_element(self) -> Option<Self> {
+        let mut i = self.1 + 1;
+        while i < self.0.elements[self.1].subtree_end {
+            if self.at(i).real() {
+                return Some(self.at(i));
+            }
+            i = self.0.elements[i].subtree_end;
+        }
+        None
+    }
+    fn state(self, name: &str) -> bool {
+        match name {
+            ":hover" => self.contains(self.0.cascade.hovered),
+            ":active" => self.contains(self.0.pressed),
+            ":focus" => self.0.focus == Some(self.1),
+            ":focus-visible" => self.0.focus == Some(self.1) && self.0.focus_visible,
+            ":focus-within" => self.contains(self.0.focus),
+            ":checked" => self.0.elements[self.1].checked,
+            _ => false,
+        }
+    }
+}
+impl Ui {
+    /// Read an unqualified attribute on a runtime XML element.
+    pub fn attribute(&self, index: usize, name: &str) -> Option<&str> {
+        self.cascade
+            .attrs
+            .get(&index)?
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    pub(super) fn retain_attributes(
+        &mut self,
+        i: usize,
+        node: roxmltree::Node<'_, '_>,
+    ) -> Result<(), String> {
+        if node.attributes().len() > 0 {
+            self.cascade.attrs.insert(
+                i,
+                node.attributes()
+                    .filter(|a| a.namespace().is_none())
+                    .map(|a| (a.name().to_owned(), a.value().to_owned()))
+                    .collect(),
+            );
+        }
+        if let Some(style) = node.attribute("style") {
+            self.cascade
+                .inline
+                .insert(i, css::declarations(&css::tokens(style)?)?);
+            self.sheet.note_dependencies(style);
+        }
+        Ok(())
+    }
+    /// Replace the class attribute of a runtime XML element. Compiled nodes have no XML metadata.
+    pub fn set_class(&mut self, id: &str, classes: &str) -> bool {
+        let Some(&i) = self.index.get(id) else {
+            return false;
+        };
+        if !self.cascade.xml {
+            return false;
+        }
+        let attrs = self.cascade.attrs.entry(i).or_default();
+        if let Some((_, old)) = attrs.iter_mut().find(|(name, _)| name == "class") {
+            if old == classes {
+                return true;
+            }
+            classes.clone_into(old);
+        } else {
+            attrs.push(("class".into(), classes.into()));
+        }
+        self.request_rematch(i);
+        true
+    }
+    /// Replace inline declarations. Value validation runs during try_layout.
+    pub fn set_inline_style(&mut self, id: &str, style: &str) -> Result<(), String> {
+        let i = *self
+            .index
+            .get(id)
+            .ok_or_else(|| format!("unknown element {id}"))?;
+        let decls = css::declarations(&css::tokens(style)?)?;
+        self.sheet.note_dependencies(style);
+        self.cascade.inline.insert(i, decls);
+        self.cascade.mark(i, self.elements[i].subtree_end);
+        Ok(())
+    }
+    /// Override an inherited CSS custom property at one element.
+    pub fn set_variable(&mut self, id: &str, name: &str, value: &str) -> Result<(), String> {
+        let i = *self
+            .index
+            .get(id)
+            .ok_or_else(|| format!("unknown element {id}"))?;
+        let parts = css::tokens(value)?;
+        if !name.starts_with("--")
+            || name.len() == 2
+            || css::tokens(name)?.len() != 1
+            || css::trim(&parts).is_empty()
+            || parts
+                .iter()
+                .any(|p| matches!(p.raw.as_str(), ";" | "{" | "!"))
+        {
+            return Err("invalid custom property".into());
+        }
+        self.sheet.note_dependencies(value);
+        let decls = self.cascade.inline.entry(i).or_default();
+        decls.retain(|d| d.name != name);
+        decls.push(Decl {
+            name: name.into(),
+            value: css::trim(&parts).to_vec(),
+            important: false,
+        });
+        self.cascade.mark(i, self.elements[i].subtree_end);
+        Ok(())
+    }
+    /// Remove an inline custom property and restore the cascade.
+    pub fn remove_variable(&mut self, id: &str, name: &str) -> bool {
+        let Some(&i) = self.index.get(id) else {
+            return false;
+        };
+        let Some(decls) = self.cascade.inline.get_mut(&i) else {
+            return false;
+        };
+        let old = decls.len();
+        decls.retain(|d| d.name != name || !name.starts_with("--"));
+        if old == decls.len() {
+            return false;
+        }
+        self.cascade.mark(i, self.elements[i].subtree_end);
+        true
+    }
+    pub fn set_checked(&mut self, id: &str, checked: bool) -> bool {
+        let Some(el) = self.get_mut(id) else {
+            return false;
+        };
+        el.checked = checked;
+
+        true
+    }
+    pub(super) fn request_rematch(&mut self, i: usize) {
+        let range = self
+            .cascade
+            .rematch
+            .get_or_insert(i..self.elements[i].subtree_end);
+        range.start = range.start.min(i);
+        range.end = range.end.max(self.elements[i].subtree_end);
+    }
+    pub(super) fn match_changes(&mut self) {
+        let states = (
+            self.cascade.hovered,
+            self.pressed,
+            self.focus,
+            self.focus_visible,
+        );
+        if self.sheet.live && states != self.cascade.states {
+            self.cascade.states = states;
+            self.request_rematch(0);
+        }
+        let Some(mut range) = self.cascade.rematch.take() else {
+            return;
+        };
+        if !self.cascade.xml {
+            return;
+        }
+        if self.sheet.nonlocal {
+            range = 0..self.elements.len();
+        }
+        for i in range {
+            let node = Live(self, i);
+            if !node.real() {
+                continue;
+            }
+            let rules = self.sheet.matching(node);
+            if rules != self.elements[i].rules {
+                self.cascade.mark(i, self.elements[i].subtree_end);
+                self.elements[i].rules = rules;
+            }
+        }
+    }
+    pub(super) fn sync_cascade(&mut self) {
+        if let Some((w, h)) = self.size {
+            self.layout(w, h);
+        }
+    }
+    pub(super) fn resolve_changes(&mut self, w: f32, h: f32, pass: usize) -> Result<(), String> {
+        let range = if self.size == Some((w, h)) && !self.sheet.parent_dependent {
+            self.cascade.dirty.clone().unwrap_or(0..self.elements.len())
+        } else {
+            0..self.elements.len()
+        };
+        let start = range.start;
+        let mut next = Vec::with_capacity(range.len());
+        let mut ctx = crate::values::Context {
+            viewport: (w, h),
+            parent: (w, h),
+            dark: self.dark,
+            root: self.elements[0].style.size,
+            ..Default::default()
+        };
+        for i in range {
+            let el = &self.elements[i];
+            if pass > 0
+                && let Some(j) = el.parent
+            {
+                let r = self.elements[j].content;
+                ctx.parent = (r.w, r.h);
+            }
+            let parent = el.parent.map(|j| {
+                if j < start {
+                    &self.elements[j].style
+                } else {
+                    &next[j - start]
+                }
+            });
+            let style =
+                self.sheet
+                    .resolve_inline(&el.rules, parent, ctx, self.cascade.inline(i))?;
+            style.validate_projection(el.parent.is_none() && el.tag == "ProjectedScene")?;
+            if i == 0 {
+                ctx.root = style.size;
+            }
+            next.push(style);
+        }
+        for (el, style) in self.elements[start..].iter_mut().zip(next) {
+            if !style.is_dynamic() {
+                el.motion = None;
+            }
+            if el.motion.is_none() {
+                el.visual = style.base;
+            }
+            el.style = style;
+            self.tree
+                .set_style(el.node, el.style.layout.clone())
+                .unwrap();
+        }
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn live_inheritance_and_relations() {
+        let mut ui=Ui::parse("<Window id='root'><Card id='card'><Title id='title'/></Card><Text id='next'/></Window>",":root{--span:10px} Title{width:var(--span)} .large Title{height:33px} .large + Text {width:23px} Window:has(.large) {--span:40px}").unwrap();
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(ui.get("title").unwrap().bounds.w, 10.);
+        assert!(ui.set_class("card", "large"));
+        ui.try_layout(200., 200.).unwrap();
+        let r = ui.get("title").unwrap().bounds;
+        assert_eq!((r.w, r.h), (40., 33.));
+        assert_eq!(ui.get("next").unwrap().bounds.w, 23.);
+        ui.set_variable("card", "--span", "25vw").unwrap();
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(ui.get("title").unwrap().bounds.w, 50.);
+        ui.try_layout(300., 200.).unwrap();
+        assert_eq!(ui.get("title").unwrap().bounds.w, 75.);
+        assert!(ui.remove_variable("card", "--span"));
+        ui.set_class("card", "");
+        ui.try_layout(300., 200.).unwrap();
+        assert_eq!(ui.get("title").unwrap().bounds.w, 10.);
+    }
+    #[test]
+    fn hover_focus_and_checked_descendants() {
+        let mut ui=Ui::parse("<Window><Card class='card' id='card'><Button id='btn' class='item'><Title id='title'/></Button></Card></Window>","Card,Button{height:60px} Title{width:10px;height:10px} .card:hover Title{width:30px} .item:not(:disabled):hover{--size:20px} Button:checked Title{height:var(--size)} .card:focus-within{height:80px} Button:focus-visible{height:70px}").unwrap();
+        ui.try_layout(200., 200.).unwrap();
+        ui.pointer(3., 3., Pointer::Down);
+        ui.set_checked("btn", true);
+        ui.try_layout(200., 200.).unwrap();
+        let r = ui.get("title").unwrap().bounds;
+        assert_eq!((r.w, r.h), (30., 20.));
+        assert_eq!(ui.get("card").unwrap().bounds.h, 80.);
+        assert_eq!(ui.get("btn").unwrap().bounds.h, 60.);
+        ui.focus_visible = true;
+        ui.set_checked("btn", false);
+        ui.pointer(5., 150., Pointer::Move);
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(ui.get("btn").unwrap().bounds.h, 70.);
+        assert_eq!(ui.get("title").unwrap().bounds.w, 10.);
+    }
+    #[test]
+    fn inline_priority_and_removal() {
+        let mut ui = Ui::parse(
+            "<Window><X id='x' style='width:13px;height:17px'/></Window>",
+            "#x{width:11px;height:14px!important}",
+        )
+        .unwrap();
+        ui.try_layout(200., 200.).unwrap();
+        let r = ui.get("x").unwrap().bounds;
+        assert_eq!((r.w, r.h), (13., 14.));
+        ui.set_inline_style("x", "height:18px!important").unwrap();
+        ui.try_layout(200., 200.).unwrap();
+        let r = ui.get("x").unwrap().bounds;
+        assert_eq!((r.w, r.h), (11., 18.));
+    }
+}
