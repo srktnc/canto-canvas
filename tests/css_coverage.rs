@@ -441,3 +441,35 @@ fn contained_auto_dimensions_ignore_oversized_children_and_floats_clear() {
         );
     }
 }
+
+#[test]
+fn layer_tree_orders_direct_rules_sublayers_and_anonymous_blocks() {
+    let mut ui = Ui::parse(
+        "<Root><A/><B/><C/></Root>",
+        "
+        @layer kit.reset, kit.theme, app;
+        @layer app { A { width: 80px; height: 80px !important } }
+        @layer kit {
+            A, B { width: 60px; height: 60px !important }
+            @layer theme { A, B { width: 40px; height: 40px !important } }
+        }
+        @layer kit.reset { A, B { width: 20px; height: 20px !important } }
+        @layer { C { width: 10px; height: 10px !important } }
+        @layer { C { width: 30px; height: 30px !important } }
+    ",
+    )
+    .unwrap();
+    ui.try_layout(300., 200.).unwrap();
+    for (i, expected) in [(1, (80., 20.)), (2, (60., 20.)), (3, (30., 10.))] {
+        let rect = ui.elements()[i].bounds;
+        assert_eq!((rect.w, rect.h), expected);
+    }
+    for bad in [
+        "@layer a..b;",
+        "@layer initial {}",
+        "@layer a,;",
+        "@layer 5 {}",
+    ] {
+        assert!(Ui::parse("<Root/>", bad).is_err(), "{bad}");
+    }
+}

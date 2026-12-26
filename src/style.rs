@@ -110,7 +110,8 @@ struct Rule {
 pub(crate) struct Sheet {
     pub filters: crate::visual::Filters,
     rules: Vec<Rule>,
-    layers: HashMap<String, usize>,
+    layers: HashMap<(usize, String), usize>,
+    layer_paths: Vec<Vec<usize>>,
     has_generated: bool,
     frames: HashMap<String, Keyframes>,
     deferred: HashMap<String, Vec<Part>>,
@@ -149,6 +150,7 @@ impl Sheet {
             parts = functions::expand(&parts)?
         }
         s.collect(&parts, &[], &[], usize::MAX)?;
+        s.rank_layers();
         s.rules.sort_by_key(|rule| rule.selector.specificity);
         Ok(s)
     }

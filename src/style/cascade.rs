@@ -48,12 +48,64 @@ fn combine(parents: &[Vec<Part>], head: &[Part]) -> Result<Vec<Vec<Part>>, Strin
     Ok(out)
 }
 impl Sheet {
-    fn layer(&mut self, parts: &[Part]) -> Result<usize, String> {
-        let [name] = trim(parts) else {
-            return Err("expected layer name".into());
-        };
-        let next = self.layers.len();
-        Ok(*self.layers.entry(name.raw.clone()).or_insert(next))
+    fn layer(&mut self, mut parent: usize, parts: &[Part]) -> Result<usize, String> {
+        for component in trim(parts).split(|p| p.raw == ".") {
+            let [name] = component else {
+                return Err("expected layer name".into());
+            };
+            let mut parser = cssparser::Parser::new(&name.raw);
+            let name = parser
+                .expect_ident()
+                .map_err(|_| "expected layer identifier")?
+                .to_string();
+            if matches!(
+                name.to_ascii_lowercase().as_str(),
+                "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "default"
+            ) {
+                return Err("reserved layer name".into());
+            }
+            let key = (parent, name);
+            parent = if let Some(id) = self.layers.get(&key) {
+                *id
+            } else {
+                let id = self.new_layer(parent)?;
+                self.layers.insert(key, id);
+                id
+            };
+        }
+        Ok(parent)
+    }
+
+    fn new_layer(&mut self, parent: usize) -> Result<usize, String> {
+        let mut path = self.layer_paths.get(parent).cloned().unwrap_or_default();
+        if path.len() >= 64 {
+            return Err("layer hierarchy too deep".into());
+        }
+        let id = self.layer_paths.len();
+        path.push(id);
+        self.layer_paths.push(path);
+        Ok(id)
+    }
+
+    // Children precede declarations directly in their parent. Rank once after
+    // parsing so reopening an earlier layer cannot change sibling precedence.
+    pub(super) fn rank_layers(&mut self) {
+        let mut paths = std::mem::take(&mut self.layer_paths);
+        self.layers = HashMap::new();
+        for path in &mut paths {
+            path.push(UNLAYERED);
+        }
+        let mut order: Vec<_> = (0..paths.len()).collect();
+        order.sort_unstable_by_key(|&id| &paths[id]);
+        let mut ranks = vec![0; paths.len()];
+        for (rank, id) in order.into_iter().enumerate() {
+            ranks[id] = rank;
+        }
+        for rule in &mut self.rules {
+            if rule.layer != UNLAYERED {
+                rule.layer = ranks[rule.layer];
+            }
+        }
     }
     pub(super) fn collect(
         &mut self,
@@ -73,7 +125,7 @@ impl Sheet {
             if !block && !head.is_empty() {
                 if head[0].raw == "@layer" {
                     for name in head[1..].split(|p| p.raw == ",") {
-                        self.layer(name)?;
+                        self.layer(layer, name)?;
                     }
                 } else {
                     if parents.is_empty() {
@@ -155,10 +207,11 @@ impl Sheet {
                     }
                 }
                 "@layer" => {
-                    if layer != UNLAYERED {
-                        return Err("layer hierarchy unsupported".into());
-                    }
-                    let id = self.layer(&head[1..])?;
+                    let id = if trim(&head[1..]).is_empty() {
+                        self.new_layer(layer)?
+                    } else {
+                        self.layer(layer, &head[1..])?
+                    };
                     self.collect(body, guards, parents, id)?;
                 }
                 "@media" | "@container" | "@supports" => {
