@@ -137,7 +137,7 @@ impl RenderGraph {
         }
     }
     pub fn load_image(&mut self, name: &str, data: &[u8]) -> Result<(), String> {
-        self.canvas.load_image(name, data)?;
+        super::assets::DecodedImage::decode(data)?.install(&mut self.canvas, name)?;
         for node in &mut self.nodes {
             node.dirty = true
         }

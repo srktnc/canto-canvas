@@ -1,12 +1,16 @@
-pub mod graph;
+pub mod assets;
 mod display;
+pub mod graph;
 pub use display::DisplayList;
 mod atlas;
 pub use atlas::Atlas;
 fn decode(data: &[u8]) -> Result<resvg::tiny_skia::Pixmap, String> {
     use resvg::{tiny_skia, usvg};
-    let pixels = if data.starts_with(b"\x89PNG") {
-        tiny_skia::Pixmap::decode_png(data).map_err(|e| e.to_string())?
+    if data.len() > 64 * 1024 * 1024 {
+        return Err("encoded image exceeds budget".into());
+    }
+    let pixels = if let Ok(format) = image::guess_format(data) {
+        assets::raster(data, format)?
     } else {
         let tree = usvg::Tree::from_data(data, &Default::default(), &Default::default())
             .map_err(|e| e.to_string())?;
@@ -121,7 +125,7 @@ impl Canvas {
     pub fn register_image(&mut self, name: &str, id: femtovg::ImageId) {
         self.images.insert(name.to_owned(), id);
     }
-    /// Register a PNG or an SVG by name. Stylesheets do not open files.
+    /// Register a PNG, JPEG, GIF, WebP or SVG by name. Stylesheets do not open files.
     pub fn load_image(&mut self, name: &str, data: &[u8]) -> Result<(), String> {
         let pixels = decode(data)?;
         let handle = self.upload(&pixels)?;
@@ -129,6 +133,9 @@ impl Canvas {
         Ok(())
     }
     fn upload(&mut self, pixels: &resvg::tiny_skia::Pixmap) -> Result<femtovg::ImageId, String> {
+        if pixels.width().max(pixels.height()) > self.device.limits().max_texture_dimension_2d {
+            return Err("image exceeds GPU texture dimensions".into());
+        }
         let raw: &[rgb::RGBA8] = rgb::FromSlice::as_rgba(pixels.data());
         let handle = self
             .vg
