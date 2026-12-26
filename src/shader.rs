@@ -442,3 +442,8 @@ mod tests {
             .unwrap();
     }
 }
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+mod video;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+pub use video::Video;
