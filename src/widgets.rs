@@ -50,6 +50,8 @@ fn contains(r: Rect, (x, y): (f32, f32)) -> bool {
 pub struct Widgets {
     pub theme: Theme,
     pointer: (f32, f32),
+    pressed_at: (f32, f32),
+    dock_preview: Option<Rect>,
     hits: Vec<Hit>,
     down: Option<Target>,
     click: Option<Target>,
@@ -89,6 +91,7 @@ impl Widgets {
                     self.focus = None;
                     return true;
                 }
+                self.pressed_at = (x, y);
                 self.down = under;
                 self.focus = under;
                 self.drag = under;
@@ -601,6 +604,16 @@ impl Panel<'_> {
         self.text(r, message, self.theme.dark, 14., Align::Center);
     }
     fn overlays(&mut self) {
+        if let Some(r) = self.state.dock_preview.take() {
+            self.fill(
+                r,
+                5.,
+                Color {
+                    a: 0.32,
+                    ..self.theme.accent
+                },
+            );
+        }
         if let Some(menu) = self.state.menu.take() {
             let h = menu.items.len() as f32 * 34. + 8.;
             let a = menu.anchor;
@@ -689,3 +702,6 @@ pub use composite::{DataGrid, Date, Dock, Entry, FileExplorer};
 
 pub mod data;
 pub mod graph;
+
+mod docking;
+pub use docking::{DockLayout, Placement};

@@ -3,7 +3,7 @@ mod world;
 use canto_canvas::{
     paint::*,
     snapshot,
-    widgets::{Dock, Panel, Widgets},
+    widgets::{Dock, DockLayout, Panel, Placement, Widgets},
     window::{self, Gpu, Scene},
 };
 use std::time::Instant;
@@ -100,9 +100,7 @@ struct Model {
     zoom: f32,
     pan: (f32, f32),
     drag: Option<Drag>,
-    left: f32,
-    right: f32,
-    flipped: bool,
+    notice: String,
     grid: bool,
     play: bool,
     time: f32,
@@ -122,10 +120,9 @@ impl Default for Model {
             zoom: 1.,
             pan: (0., 0.),
             drag: None,
-            left: 0.184,
-            right: 0.278,
+            notice: String::new(),
             grid: true,
-            flipped: false,
+
             play: false,
             time: 0.24,
             reveal: false,
@@ -295,14 +292,11 @@ impl Model {
             }
             p.canvas.dot(x + 14., rect.center().1, 4., color);
         }
-        if p.button(
-            20,
+        small(
+            p,
             Rect::new(x, y + view.h - 34., view.w, 34.),
-            "Swap docks",
-        ) {
-            self.flipped = !self.flipped;
-            self.changed = true
-        }
+            "Shift-drag tabs to float",
+        );
     }
     fn inspector(&mut self, p: &mut Panel<'_>, r: Rect) {
         p.fill(r, 12., p.theme.panel);
@@ -356,20 +350,34 @@ impl Model {
             self.reveal = true;
         }
     }
-    fn draw(&mut self, p: &mut Panel<'_>) {
+    fn draw(&mut self, p: &mut Panel<'_>, layout: &mut DockLayout) {
         let r = p.area;
         p.fill(r, 0., Color::hex("101118"));
         let bar = Rect::new(20., 12., r.w - 40., 36.);
         heading(p, bar, "Canto Forge");
-        small(
-            p,
-            Rect {
-                x: 174.,
-                w: 170.,
-                ..bar
-            },
-            "/    ISLAND STAGE",
-        );
+        let action = |i: f32| Rect::new(174. + i * 90., 12., 84., 36.);
+        if p.button(6, action(0.), "Save UI") {
+            self.notice = match std::fs::write(LAYOUT, layout.to_json()) {
+                Ok(()) => "Saved forge-layout.json".into(),
+                Err(e) => format!("Save failed · {e}"),
+            };
+        }
+        if p.button(7, action(1.), "Load UI") {
+            self.notice = match std::fs::read_to_string(LAYOUT)
+                .map_err(|e| e.to_string())
+                .and_then(|s| DockLayout::from_json(&s, TABS.len()))
+            {
+                Ok(saved) => {
+                    *layout = saved;
+                    "Loaded forge-layout.json".into()
+                }
+                Err(e) => format!("Load failed · {e}"),
+            };
+        }
+        if p.button(8, action(2.), "Reset UI") {
+            *layout = initial_layout();
+            self.notice.clear();
+        }
         let right = |x, w| Rect::new(r.w - x - 20., 12., w, 36.);
         p.checkbox(1, right(402., 74.), "Grid", &mut self.grid);
         if p.button(2, right(323., 65.), "Undo") {
@@ -387,61 +395,45 @@ impl Model {
         }
         let before = self.scene.clone();
         let body = Rect::new(14., 64., r.w - 28., r.h - 110.);
-        let (mut rail, mut rest) = p.split(
-            8,
-            body,
-            if self.flipped {
-                Dock::Right
-            } else {
-                Dock::Left
-            },
-            &mut self.left,
-        );
-        let clamped_left = self.left.clamp(164. / body.w, 0.28);
-        if self.left != clamped_left {
-            self.left = clamped_left;
-            rail.w = (body.w - 10.) * self.left;
-            rest.w = body.w - rail.w - 10.;
-            if self.flipped {
-                rail.x = body.x + body.w - rail.w
-            } else {
-                rest.x = body.x + body.w - rest.w
+        self.list = Rect::default();
+        self.canvas = Rect::default();
+        p.dock_area(9, body, layout, &TABS, |p, tab, rect| {
+            p.fill(rect, 8., p.theme.panel);
+            match tab {
+                0 if rect.w >= 160. && rect.h >= 90. => self.viewport(p, rect),
+                1 if rect.w >= 150. && rect.h >= 155. => self.hierarchy(p, rect),
+                2 if rect.w >= 205. && rect.h >= 530. => self.inspector(p, rect),
+                3 if rect.w >= 180. && rect.h >= 78. => self.assets(p, rect),
+                _ => p.text(rect, "Resize panel", p.theme.muted, 12., Align::Center),
             }
-        }
-        let (mut inspector, mut center) = p.split(
-            9,
-            rest,
-            if self.flipped {
-                Dock::Left
+        });
+        let foot = Rect::new(23., r.h - 39., r.w - 46., 30.);
+        small(
+            p,
+            foot,
+            if self.notice.is_empty() {
+                "Drag tabs to dock   ·   Shift-drag to float   ·   Scroll to zoom   ·   F to frame"
             } else {
-                Dock::Right
+                &self.notice
             },
-            &mut self.right,
         );
-        let clamped_right = self.right.clamp(218. / rest.w, 0.44);
-        if self.right != clamped_right {
-            self.right = clamped_right;
-            inspector.w = (rest.w - 10.) * self.right;
-            center.w = rest.w - inspector.w - 10.;
-            if self.flipped {
-                center.x = rest.x + rest.w - center.w
+        p.text(
+            foot,
+            if self.play {
+                "Simulation on"
             } else {
-                inspector.x = rest.x + rest.w - inspector.w
-            }
-        }
-        self.hierarchy(p, rail);
-        self.inspector(p, inspector);
-        self.canvas = Rect {
-            h: center.h - 100.,
-            ..center
-        };
-        p.fill(center, 12., p.theme.panel);
-        let shelf = Rect::new(
-            center.x + 12.,
-            center.y + center.h - 90.,
-            center.w - 24.,
-            78.,
+                "Edit mode"
+            },
+            p.theme.accent,
+            12.,
+            Align::Right,
         );
+        if self.before.is_none() {
+            self.record(before)
+        }
+    }
+    fn assets(&mut self, p: &mut Panel<'_>, rect: Rect) {
+        let shelf = Rect::new(rect.x + 12., rect.center().1 - 36., rect.w - 24., 72.);
         small(p, Rect { h: 22., ..shelf }, "ASSETS    /    CLICK TO ADD");
         let cell = (shelf.w + 6.) / 4.;
         for (i, name) in KINDS.iter().enumerate() {
@@ -463,6 +455,9 @@ impl Model {
                 self.select(self.scene.entities.len() - 1)
             }
         }
+    }
+    fn viewport(&mut self, p: &mut Panel<'_>, rect: Rect) {
+        self.canvas = rect;
         world::viewport(
             p.canvas,
             self.canvas,
@@ -485,29 +480,19 @@ impl Model {
             13.,
             Align::Right,
         );
-        let foot = Rect::new(23., r.h - 39., r.w - 46., 30.);
-        small(
-            p,
-            foot,
-            "Drag objects to move   ·   Drag empty space to pan   ·   Scroll to zoom   ·   F to frame",
-        );
-        p.text(
-            foot,
-            if self.play {
-                "Simulation on"
-            } else {
-                "Edit mode"
-            },
-            p.theme.accent,
-            12.,
-            Align::Right,
-        );
-        if self.before.is_none() {
-            self.record(before)
-        }
     }
 }
+const LAYOUT: &str = "forge-layout.json";
+const TABS: [&str; 4] = ["Island stage", "Scene", "Properties", "Library"];
+fn initial_layout() -> DockLayout {
+    let mut layout = DockLayout::new(TABS.len());
+    layout.place(1, 0, Placement::Split(Dock::Left, 0.184));
+    layout.place(2, 0, Placement::Split(Dock::Right, 0.278));
+    layout.place(3, 0, Placement::Split(Dock::Bottom, 0.19));
+    layout
+}
 struct Workbench {
+    layout: DockLayout,
     canvas: Canvas,
     widgets: Widgets,
     app: Model,
@@ -520,6 +505,7 @@ impl Workbench {
             canvas: Canvas::new(gpu),
             widgets: Widgets::default(),
             app: Model::default(),
+            layout: initial_layout(),
             last: Instant::now(),
             redraw: false,
         }
@@ -535,7 +521,8 @@ impl Scene for Workbench {
         self.app.changed = false;
         self.redraw = self.widgets.has_pending_input();
         self.canvas.frame(gpu, target, scale, |c, r| {
-            self.widgets.draw(c, r, |p| self.app.draw(p))
+            self.widgets
+                .draw(c, r, |p| self.app.draw(p, &mut self.layout))
         });
     }
     fn animating(&self) -> bool {
@@ -547,7 +534,7 @@ impl Scene for Workbench {
             WindowEvent::MouseInput { state, button, .. }
                 if matches!(button, MouseButton::Left | MouseButton::Middle) =>
             {
-                if state.is_pressed() {
+                if state.is_pressed() && self.widgets.over_dock(9, 0) {
                     m.down(self.widgets.cursor(), *button == MouseButton::Middle)
                 } else {
                     m.end()
@@ -565,7 +552,9 @@ impl Scene for Workbench {
                         d.to_logical::<f32>(w.scale_factor()).y / 32.
                     }
                 };
-                m.wheel(self.widgets.cursor(), n);
+                if self.widgets.over_dock(9, 0) || self.widgets.over_dock(9, 1) {
+                    m.wheel(self.widgets.cursor(), n);
+                }
                 w.request_redraw();
             }
             WindowEvent::KeyboardInput { event, .. }

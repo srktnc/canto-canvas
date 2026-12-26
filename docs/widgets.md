@@ -125,10 +125,14 @@ The [workbench](../examples/workbench/main.rs) draws [procedural world geometry]
 | Click in the hierarchy or click a prop | Select the entity. Hidden props remain selectable in the hierarchy. |
 | Drag a prop or use WASD | Move on the island's integer grid. One drag is one undo operation. |
 | Drag empty space or middle-drag | Pan the camera. Zoom with the wheel around the cursor. **F** or **Frame** restores the view. |
-| Drag a divider or use Swap docks | Resize or exchange the hierarchy and inspector. Scroll the hierarchy when it overflows. |
+| Drag a tab | Drop beside another tab to reorder, in the middle of a pane to stack, or near a pane edge to split. Drag dividers to resize. |
+| Shift-drag a tab | Float it inside the window. Drag its title to move, the corner to resize, or drop its title on a docked tab to reattach. One tab always stays docked. |
+| Save UI, Load UI, Reset UI | Save or restore `forge-layout.json` in the working directory, or reset the current layout. Save overwrites this file. The scene is separate. |
 | Inspector | Toggle visibility and edit X, Y, elevation, scale or tint. Duplicate and Delete operate on the selected item. At least one entity remains. |
 | Asset shelf | Add a tower, tree, crystal or cargo crate on an unused tile when available. |
 | Play and Pause | Animate the radio signal, orbit, floating crystals and water. This is a visual preview, without physics or script simulation. |
+
+Use [DockLayout](../src/widgets/docking.rs) with `Panel::dock_area` and a fixed list of titles. Keep the title order stable across sessions. The callback receives each visible tab index and its content rectangle. Use `Widgets::over_dock` for custom pointer routing when windows overlap. Restore with `DockLayout::from_json` to check the tab inventory, active selections, ratios and floating bounds before replacing the live workspace.
 
 The benchmark forces 120 rendered frames after 20 warmups, with a deterministic time parameter and explicit GPU completion waits on an offscreen RGBA8 1280 × 800 target. Window presentation and readback are excluded.
 

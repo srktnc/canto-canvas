@@ -23,7 +23,7 @@ impl Date {
     }
 }
 
-#[derive(Default, Clone, Copy, Debug, PartialEq)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Dock {
     #[default]
     Left,
@@ -38,7 +38,7 @@ impl Dock {
     fn reversed(self) -> bool {
         matches!(self, Self::Right | Self::Bottom)
     }
-    fn parts(self, r: Rect, fraction: f32) -> (Rect, Rect, Rect) {
+    pub(super) fn parts(self, r: Rect, fraction: f32) -> (Rect, Rect, Rect) {
         let axis = if self.vertical() { r.h } else { r.w };
         let span = (axis - 10.).max(0.);
         let n = span * fraction.clamp(0.1, 0.9);
@@ -199,18 +199,34 @@ impl Panel<'_> {
     }
     /// Drag the divider to change the dock fraction. Returns the panel and main bounds.
     pub fn split(&mut self, id: u64, r: Rect, edge: Dock, fraction: &mut f32) -> (Rect, Rect) {
+        self.split_target((id, 0), r, edge, fraction)
+    }
+    pub(super) fn split_target(
+        &mut self,
+        key: Target,
+        r: Rect,
+        edge: Dock,
+        fraction: &mut f32,
+    ) -> (Rect, Rect) {
         let (origin, span, cursor) = if edge.vertical() {
             (r.y, r.h, self.state.pointer.1)
         } else {
             (r.x, r.w, self.state.pointer.0)
         };
-        if self.state.drag == Some((id, 0)) {
+        if self.state.drag == Some(key) {
             let t = (cursor - origin - 5.) / (span - 10.).max(1.);
             *fraction = if edge.reversed() { 1. - t } else { t };
         }
-        *fraction = (*fraction + self.step(id) as f32 * 0.02).clamp(0.1, 0.9);
+        *fraction = (*fraction
+            + (if self.state.focus == Some(key) {
+                self.state.step
+            } else {
+                0
+            }) as f32
+                * 0.02)
+            .clamp(0.1, 0.9);
         let (panel, main, handle) = edge.parts(r, *fraction);
-        self.hit((id, 0), handle);
+        self.hit(key, handle);
         let line = if edge.vertical() {
             Rect {
                 y: handle.y + 4.,
@@ -227,7 +243,7 @@ impl Panel<'_> {
         self.fill(
             line,
             1.,
-            if self.hot((id, 0), handle) {
+            if self.hot(key, handle) {
                 self.theme.accent
             } else {
                 self.theme.surface
