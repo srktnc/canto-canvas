@@ -3,7 +3,23 @@ use crate::motion::{Curve, Mix, Patch, Timing, Visual, list, scalar, time};
 use std::rc::Rc;
 
 #[derive(Clone)]
-pub(crate) struct Keyframes(Rc<[(f32, Patch)]>);
+pub(crate) struct Keyframes(Rc<[(f32, Patch)]>, Properties);
+
+#[derive(Clone, Copy, Default)]
+struct Properties {
+    opacity: bool,
+    transform: bool,
+    distance: bool,
+    bg: bool,
+}
+
+/// Clock state shared by interpolation and lifecycle dispatch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Phase {
+    Waiting,
+    Active(u64),
+    Finished(u64),
+}
 
 use crate::css::{declarations, serialize, trim};
 use std::{borrow::Borrow, collections::HashMap, hash::Hash};
@@ -51,7 +67,14 @@ impl Keyframes {
             return Err("empty keyframes".into());
         }
         frames.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Ok(Self(frames.into()))
+        let mut properties = Properties::default();
+        for (_, patch) in &frames {
+            properties.opacity |= patch.opacity.is_some();
+            properties.transform |= patch.transform.is_some();
+            properties.bg |= patch.bg.is_some();
+            properties.distance |= patch.distance.is_some();
+        }
+        Ok(Self(frames.into(), properties))
     }
     fn sample<T: Mix>(
         &self,
@@ -109,7 +132,7 @@ impl Animations {
                 .ok_or_else(|| format!("unknown animation in {s}"))?;
             let mut options = fields;
             let name = options.remove(index);
-            animations.push(Animation::fields(&options, frames[name].clone())?);
+            animations.push(Animation::fields(name, &options, frames[name].clone())?);
         }
         Ok(Self(animations))
     }
@@ -159,13 +182,37 @@ impl Animations {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn apply(&self, now: f64, v: &mut Visual, running: &mut bool) {
         self.apply_scrolled(now, 0., v, running)
     }
 
+    #[cfg(test)]
     pub fn apply_scrolled(&self, now: f64, progress: f32, v: &mut Visual, running: &mut bool) {
-        for a in &self.0 {
-            if a.scroll {
+        self.sample(now, progress, false, v, running, |_, _, _| {})
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|a| a.name.as_str())
+    }
+
+    pub fn sample(
+        &self,
+        now: f64,
+        progress: f32,
+        reduced: bool,
+        v: &mut Visual,
+        running: &mut bool,
+        mut observe: impl FnMut(usize, &str, Phase),
+    ) {
+        for (slot, a) in self.0.iter().enumerate() {
+            if reduced {
+                if a.iterations.is_some() && !a.scroll && !a.paused {
+                    a.apply(f64::INFINITY, v, &mut false);
+                }
+                continue;
+            }
+            let phase = if a.scroll {
                 let loops = a.iterations.unwrap_or(1.);
                 let [start, end] = a.range;
                 let t = if start == end {
@@ -174,15 +221,17 @@ impl Animations {
                     ((progress - start) / (end - start)).clamp(0., 1.)
                 };
                 let elapsed = f64::from(t) * loops * a.timing.seconds;
-                a.apply(elapsed, v, &mut false);
+                a.apply(elapsed, v, &mut false)
             } else {
                 a.apply(now, v, running)
-            }
+            };
+            observe(slot, &a.name, phase);
         }
     }
 }
 
 struct Animation {
+    name: String,
     timing: Timing,
     iterations: Option<f64>,
     alternate: bool,
@@ -195,8 +244,9 @@ struct Animation {
     frames: Keyframes,
 }
 impl Animation {
-    fn fields(fields: &[&str], frames: Keyframes) -> Result<Self, String> {
+    fn fields(name: &str, fields: &[&str], frames: Keyframes) -> Result<Self, String> {
         let mut a = Self {
+            name: name.into(),
             timing: Timing::parse("0s", None)?,
             iterations: Some(1.),
             alternate: false,
@@ -272,46 +322,62 @@ impl Animation {
         }
         Ok(())
     }
-    pub fn apply(&self, now: f64, v: &mut Visual, running: &mut bool) {
+    pub fn apply(&self, now: f64, v: &mut Visual, running: &mut bool) -> Phase {
         let elapsed = if self.paused { 0. } else { now };
         let elapsed = elapsed - self.timing.delay;
         let ns = (elapsed * 1e9).round() as u128;
         let period = (self.timing.seconds * 1e9).round() as u128;
         let cycles = ns / period;
-        let (iteration, mut progress) = match self.iterations {
+        let (iteration, mut progress, phase) = match self.iterations {
             _ if elapsed < 0. => {
                 *running |= !self.paused;
                 if !self.backwards {
-                    return;
+                    return Phase::Waiting;
                 }
-                (0, 0.)
+                (0, 0., Phase::Waiting)
             }
             Some(count) if ns >= (count * period as f64).round() as u128 => {
-                if !self.forwards && !self.scroll {
-                    return;
-                }
                 let last = (count.ceil() as u32) - 1;
-                (last, (count - f64::from(last)) as f32)
+                let phase = Phase::Finished(last.into());
+                if !self.forwards && !self.scroll {
+                    return phase;
+                }
+                (last, (count - f64::from(last)) as f32, phase)
             }
             _ => {
                 *running |= !self.paused;
-                ((cycles % 2) as u32, (ns % period) as f32 / period as f32)
+                (
+                    (cycles % 2) as u32,
+                    (ns % period) as f32 / period as f32,
+                    Phase::Active(cycles.min(u64::MAX.into()) as u64),
+                )
             }
         };
         if self.reverse ^ (self.alternate && iteration % 2 == 1) {
             progress = 1. - progress
         }
-        v.opacity = self
-            .frames
-            .sample(progress, v.opacity, self.timing, |p| p.opacity)
-            .clamp(0., 1.);
-        v.transform = self
-            .frames
-            .sample(progress, v.transform, self.timing, |p| p.transform);
-        v.distance = self
-            .frames
-            .sample(progress, v.distance, self.timing, |p| p.distance);
-        v.bg = self.frames.sample(progress, v.bg, self.timing, |p| p.bg);
+        // A compositor-only animation should never scan unrelated property stops.
+        let properties = self.frames.1;
+        if properties.opacity {
+            v.opacity = self
+                .frames
+                .sample(progress, v.opacity, self.timing, |p| p.opacity)
+                .clamp(0., 1.);
+        }
+        if properties.transform {
+            v.transform = self
+                .frames
+                .sample(progress, v.transform, self.timing, |p| p.transform);
+        }
+        if properties.distance {
+            v.distance = self
+                .frames
+                .sample(progress, v.distance, self.timing, |p| p.distance);
+        }
+        if properties.bg {
+            v.bg = self.frames.sample(progress, v.bg, self.timing, |p| p.bg);
+        }
+        phase
     }
 }
 

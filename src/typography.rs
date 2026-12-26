@@ -1,4 +1,5 @@
 //! Shared metrics and wrapping for Taffy measurement and GPU text drawing.
+pub(crate) mod paragraph;
 use crate::{
     paint::{Align, Canvas, Color, Paint, Rect},
     style::Style,
@@ -24,6 +25,7 @@ pub(crate) struct Fonts {
     sans: FontId,
     serif: FontId,
     extra: HashMap<String, Face>,
+    fallback: Vec<String>,
 }
 
 impl Default for Fonts {
@@ -41,6 +43,7 @@ impl Default for Fonts {
             sans,
             serif,
             extra: HashMap::new(),
+            fallback: Vec::new(),
         }
     }
 }
@@ -57,6 +60,9 @@ impl Fonts {
             .add_font_mem(bytes)
             .map_err(|e| format!("invalid font {name}: {e}"))?;
         self.revision = self.revision.wrapping_add(1);
+        if !self.extra.contains_key(&name) {
+            self.fallback.push(name.clone());
+        }
         self.extra.insert(
             name,
             Face {
@@ -555,6 +561,7 @@ impl TextStyle {
             .iter()
             .map(String::as_str)
             .chain(["sans-serif", "serif"])
+            .chain(fonts.fallback.iter().map(String::as_str))
         {
             if let Some(id) = fonts.id(name, canvas.as_deref_mut())
                 && !ids.contains(&id)

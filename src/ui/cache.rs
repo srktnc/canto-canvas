@@ -116,16 +116,17 @@ impl SurfaceCache {
         ui.update(elapsed.as_secs_f64());
         let mut damage = Damage::Clean;
         if ui.revision != self.revision || scale != self.scale {
-            self.dynamic_content = ui.elements.iter().any(|el| {
-                el.style.decoration.isolates()
-                    || el.style.computed.contains_key("background-image")
-                    || el
-                        .style
-                        .computed
-                        .get("background")
-                        .is_some_and(|v| v.contains("url("))
-                    || matches!(el.tag.as_str(), "Image" | "Slider")
-            });
+            self.dynamic_content = ui.paragraphs.values().any(|p| p.has_images())
+                || ui.elements.iter().any(|el| {
+                    el.style.decoration.isolates()
+                        || el.style.computed.contains_key("background-image")
+                        || el
+                            .style
+                            .computed
+                            .get("background")
+                            .is_some_and(|v| v.contains("url("))
+                        || matches!(el.tag.as_str(), "Image" | "Slider")
+                });
             self.revision = ui.revision;
             self.scale = scale;
             self.previous.clear();
