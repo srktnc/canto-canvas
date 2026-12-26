@@ -24,7 +24,7 @@ These changes follow RC2. The final column tracks what still needs implementatio
 | 29. Rendering | [Retained GPU bundles](src/paint/boxes.rs) and buffer invalidation | Frame budgets, input latency and memory measurements across adapters |
 | 30. Applications | [Journal](docs/application.md), routes, typed settings, scopes, asynchronous resources and undo | Broader application lifecycle and recovery testing |
 | 31. Components | [Named slots and bindings](docs/components.md), static component reload | Rebuilds for generated Rust types |
-| 32. CSS | [334 CSS names, 42 draft names and one extension](CSS_SUPPORT.md), containment, local filters and plane projection | 400-name goal, general perspective and browser compatibility |
+| 32. CSS | [343 CSS names, 42 draft names and one extension](CSS_SUPPORT.md), containment, local filters and plane projection | 400-name goal, general perspective and browser compatibility |
 | 33. Materials | [Live WGSL, refraction, particles and sampled textures](docs/graphics.md) | Applications still supply decoded video and 3D content |
 | 34. Controls | [Editable data, trees, graphs, plots and terminal sessions](docs/data-widgets.md) | Full terminal UI, advanced docking and rich document editing |
 | 35. Studio | [Groups, layout, paths, gradients, easing and bindings](docs/studio.md) | Linked instances, shader graphs and general XML round trips |
@@ -59,7 +59,7 @@ Each row records a working deliverable and its remaining limitations. These are 
 | --- | --- | --- |
 | 39–42. Host and rendering | [SDL3, GLFW and Bevy](integrations/README.md), bounded worker and selective text relayout | Native Vulkan interoperability, broad incremental layout and GPU budgets |
 | 43. Text | Grapheme-aware editing, Unicode word motion, IME selection ranges and fallback editor fonts | Color emoji, document-wide rich text and native IME matrix |
-| 44. CSS | [Nested cascade layers and nine math functions](CSS_SUPPORT.md) | 334 standard names, 42 draft names and an extension. The 500-name stretch target and broader conformance remain open |
+| 44. CSS | [Nested cascade layers and nine math functions](CSS_SUPPORT.md) | 343 standard names, 42 draft names and an extension. The 500-name stretch target and broader conformance remain open |
 | 45. Animation | [Springs, inertia, repeat and blend](src/choreography.rs), fractional animation iterations | Hardware frame pacing checks at 120–240 Hz |
 | 46–47. Widgets and workspace | [Tab stacks, splits, floating panels and persistent Forge layouts](docs/widgets.md) | Cross-window tab transfer, extended controls and full keyboard accessibility |
 | 48. Media | [Static glTF and GLB meshes, orbit, picking and transform handles](integrations/README.md), FFmpeg frames and GPU upload | Shared Bevy render textures, per-node transforms, skinning and synchronized playback |
@@ -78,19 +78,19 @@ These are scoped implementation and validation results on the development branch
 | Phase | Available | Scope and next checks |
 | --- | --- | --- |
 | 56. Display lists | [Recorded fills, labels, images and clips](docs/rendering.md) | Opt-in recording. Conservative occlusion handles covered fills. |
-| 57. Compositor | [Ordered GPU passes](src/paint/graph.rs) share cached inputs and update alpha and bounds separately | RGBA8 targets with fixed dimensions. No general HDR pipeline. |
+| 57. Compositor | [Ordered GPU passes](src/paint/graph.rs) share cached inputs and update alpha and bounds separately | RGBA8 or RGBA16Float layers. Presentation color management belongs to the host. |
 | 58. Memory | Shared box pipelines, bounded idle runs, transient buffer recycling and indexed animation tracks | Total VRAM and zero-allocation frames remain unverified. |
 | 59. Invalidation | [Class, variable, state and inline changes](src/ui/cascade.rs) | Relational selectors can scan the whole view. Compiled views retain static selector metadata. |
-| 60. CSS | [Opt-in diagnostics and state selectors](CSS_SUPPORT.md) | Property count remains 334 plus drafts and an extension. Unsupported values can still fail. |
+| 60. CSS | [Opt-in diagnostics and state selectors](CSS_SUPPORT.md) | 343 standard names plus drafts and an extension. Unsupported values can still fail. |
 | 61. Layout | Local edits reuse stable layout and transform information | Full scans and reflow remain possible with parent-dependent rules. |
-| 62. Text | [Mixed spans, images, links and grapheme-safe selections](docs/text-motion.md) | GPU paragraphs, explicit image-backed emoji and limited mixed-direction text. |
+| 62. Text | [Mixed spans, images, links and grapheme-safe selections](docs/text-motion.md) | Apple and Noto color bitmaps, solid COLR and mixed-direction runs. Complex color paint graphs fall back. |
 | 63. Input | [Capture, bubble, pointer, keyboard, focus, context and custom events](docs/runtime.md) | Single primary pointer and a fixed double-click threshold. |
-| 64. Components | Lifecycle, batched bindings, keyed row scopes and cleanup | State reconciliation operates separately from compiled XML repetition. |
-| 65. Animation | Keyframe events, interruption, reduced motion and bounded history | The host still samples CSS on its frame clock. |
-| 66. Assets | [Native decode worker, animated frames and CPU LRU](docs/rendering.md) | AVIF, progressive decoding and managed GPU eviction remain open. |
+| 64. Components | Lifecycle, batched bindings, keyed row scopes and cleanup | Compiled keyed XML preserves named state across snapshot rebuilds. Runtime XML remains static. |
+| 65. Animation | Keyframe events, interruption, reduced motion and bounded history | Opt-in GPU endpoint interpolation. More complex animation lists use the UI clock. |
+| 66. Assets | [Native decode worker, animated frames and CPU LRU](docs/rendering.md) | Progressive JPEG previews, opt-in desktop FFmpeg AVIF and GPU LRU. No implicit process launch. |
 | 67. Accessibility | Runtime roles, labels, live regions, keyboard navigation and focus trapping | Native screen reader matrix and coverage for custom widgets remain open. |
 | 68. Application API | [App builder](src/app.rs) accepts files, embedded views and custom painting | One native window per builder. |
 | 69. Profiling | [Typed samples, memory counters and timing percentiles](src/inspector.rs) | CPU timings and instance bytes cover only part of a frame. |
-| 70. Portability | Fallible adapter and window initialization, surface restoration and CI | Device-loss recovery and physical hardware testing remain open. |
+| 70. Portability | Fallible adapter and window initialization, surface restoration and CI | Native recovery through repeatable initializers. Physical loss and browser recovery still require testing. |
 | 71. Conformance | [Computed outcomes and incremental versus fresh layout](tests/css_conformance.rs) | A focused regression suite, with no browser-wide conformance claim. |
 | 72. Production checks | [Public API pipeline](tests/runtime_pipeline.rs), GPU readbacks, doctests and package verification | A stable release requires API review, sustained device tests and distribution signing. |

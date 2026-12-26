@@ -29,6 +29,8 @@ canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0
 
 ## Try the development branch
 
+Run `cargo run --release --example lab` for Canto Lab. Switch palettes, change the heading style, drag the sliders or press F2 for frame counters. The sample uses live CSS overrides, routed input and a mixed-style paragraph.
+
 [Application API and events](docs/runtime.md) · [Rendering and assets](docs/rendering.md) · [Rich text and motion](docs/text-motion.md)
 
 ```rust

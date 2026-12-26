@@ -53,3 +53,18 @@ The batched rectangle path keeps one active run and up to seven idle runs per ca
 The inspector stores up to 60 typed samples. `Inspector::frames` exposes counts directly and `cpu_percentiles` returns nearest-rank p50 and p95. The JSON trace includes the latest actual style resolution, layout pass and measured leaf counts. These counts persist through clean layout calls. Draw statistics cover instanced boxes and CPU duration excludes GPU execution, presentation and the inspector.
 
 The desktop application builder returns startup errors via `try_run_windows`. Embedded callers can use `Gpu::try_new`. Lost surfaces are recreated on the existing device. A lost device still requires the application to recreate its GPU resources.
+
+## Autonomous CSS motion and high dynamic range layers
+
+Call `ui.try_layout(width, height)?` and then `ui.gpu_keyframes(gpu, graph.format())?` to compile a layer. Add it with `graph.add(size, Pass::Keyframes(Box::new(layer)))?`, or call `layer.render(gpu, target, seconds, scale)?` directly. This path evaluates time, delay, direction, iterations, easing, opacity, color, translation, rotation and uniform scale in the vertex shader. Each draw transfers a 32-byte frame uniform. The host still schedules and submits frames.
+
+This is an opt-in snapshot for solid boxes with untransformed static parents, one animation per leaf, endpoint keyframes and linear or cubic Bézier timing. Recompile after layout or style changes. For hit testing, lifecycle callbacks, reduced motion, additional stops and complex content, keep the view on the standard UI path. Unsupported views return an error during compilation.
+
+Use `RenderGraph::half_float` to create RGBA16Float color targets at eight bytes per pixel. Sample them using `Shader::sampled`. The graph preserves values above 1.0. Output color management and display tone mapping remain host responsibilities.
+
+## Streaming and residency
+
+- `DecodedImage::jpeg_preview(prefix)` accepts a complete prefix of a JPEG. It returns a preview after a full progressive scan and a completion flag. Each invocation reparses the prefix, so throttle calls at the source.
+- `DecodedImage::avif_with_ffmpeg(bytes, executable)` explicitly runs an installed desktop FFmpeg executable on trusted AVIF bytes. It uses pipe-only input and returns the first image. Regular asset decoding never launches a process.
+- `Canvas::cache_image` registers an evictable private image. `Canvas::image` updates its last use. The default pixel budget is 64 MiB. Change it between frames using `set_image_budget`, inspect `cached_image_bytes`, and resolve names again after eviction. Other registrations stay pinned.
+- Native `App::run` recreates its canvas after a device-loss notification. For custom resources use `App::run_recoverable` with a repeatable initializer or implement `Scene::restore_gpu`. Initializer failure is reported to the event loop. Browser reinitialization remains separate.
