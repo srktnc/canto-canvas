@@ -265,6 +265,7 @@ dependencies = [
  "resvg",
  "rgb",
  "roxmltree",
+ "rustybuzz",
  "serde",
  "serde_json",
  "taffy",

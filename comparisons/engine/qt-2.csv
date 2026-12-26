@@ -1,0 +1,9 @@
+Qt 6.12.1 Apple M4 Max Metal, RGBA8 1280x800
+20 warmups, 120 samples per row. Wall time in ms.
+tiles,scene,path,p50_ms,p95_ms
+100,Static,qt-quick,0.226,0.494
+100,Group,qt-quick,0.189,0.221
+100,Tiles,qt-quick,0.257,0.343
+1000,Static,qt-quick,0.205,0.246
+1000,Group,qt-quick,0.207,0.258
+1000,Tiles,qt-quick,1.118,1.940

@@ -1,0 +1,27 @@
+Apple M4 Max / Metal · 1280x800 RGBA8 1x · 20 warmups + 120 samples
+Wall ms per forced frame, including GPU wait. No presentation or timed readback.
+tiles,scene,path,p50_ms,p95_ms
+100,Static,canto-ui,0.187,0.224
+100,Static,canto-canvas,0.452,0.528
+100,Static,egui,0.323,0.405
+100,Static,canto-vector,0.455,0.532
+100,Group,canto-ui,0.283,0.397
+100,Group,canto-canvas,0.493,0.595
+100,Group,egui,0.379,0.506
+100,Group,canto-vector,0.497,0.597
+100,Tiles,canto-ui,0.290,0.392
+100,Tiles,canto-canvas,0.487,0.613
+100,Tiles,egui,0.368,0.547
+100,Tiles,canto-vector,0.500,0.624
+1000,Static,canto-ui,0.221,0.288
+1000,Static,canto-canvas,3.039,3.327
+1000,Static,egui,1.141,1.336
+1000,Static,canto-vector,3.102,3.352
+1000,Group,canto-ui,0.290,0.380
+1000,Group,canto-canvas,3.042,3.182
+1000,Group,egui,1.091,1.248
+1000,Group,canto-vector,3.081,3.227
+1000,Tiles,canto-ui,0.476,0.609
+1000,Tiles,canto-canvas,3.044,3.189
+1000,Tiles,egui,1.108,1.241
+1000,Tiles,canto-vector,3.204,3.438

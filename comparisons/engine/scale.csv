@@ -1,0 +1,5 @@
+workload,p50_ms,p95_ms
+million_row_range_lookup,0.000042,0.000042
+1000_static,0.323375,0.675041
+10000_color_animations,3.813125,4.837208
+100000_static,0.396208,0.468750
