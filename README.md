@@ -33,6 +33,7 @@ The following examples require the main branch. The RC2 tag above preserves the 
 
 | Demo | Command |
 | --- | --- |
+| [Host-owned wgpu HUD](docs/embedding.md) | `cargo run --locked --example host` |
 | [Journal and live components](docs/application.md) | `cargo run --example app` |
 | [Liquid Light and live shaders](docs/graphics.md) | `cargo run --example materials` |
 | [Orbit, touch and WebGPU](docs/portable.md) | `cargo run --example portable` |
@@ -150,13 +151,17 @@ For an offscreen UI with CSS animation, `ui::SurfaceCache::render` tracks the pr
 
 `ui::layout_previews` lays out independent viewport sizes on up to four workers. A single tree retains its own thread and text context. `paint::Atlas` packs equally sized sprite cells with edge gutters. For procedural GPU animation, see [10,000 tracks](examples/tracks.rs). This operation has different performance characteristics from the [CSS workload](comparisons/README.md).
 
+## Shared primitives
+
+The [canto-core](crates/canto-core/src/lib.rs) workspace member contains reactive state, virtual scrolling and rectangle geometry without window or GPU dependencies. The original `canto_canvas::reactive`, `canto_canvas::virtual_list` and `canto_canvas::paint::Rect` paths remain available. Use `cargo test -p canto-core` to test the core in isolation.
+
 ## Verify and measure
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-features --all-targets -- -D warnings
-cargo test --locked --all-features --all-targets
-cargo test --locked --all-features --all-targets -- --ignored --test-threads=1
+cargo fmt --all --check
+cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
+cargo test --workspace --locked --all-features --all-targets
+cargo test --workspace --locked --all-features --all-targets -- --ignored --test-threads=1
 cargo run --release --locked --example bench
 ```
 
