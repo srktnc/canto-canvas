@@ -6,10 +6,11 @@ use canto_host::{Host, Pointer, Result};
 use glfw::{Action, Key, MouseButton, WindowEvent};
 
 fn main() -> Result<()> {
+    glfw::init_hint(glfw::InitHint::CocoaChdirResources(false));
     let mut glfw = glfw::init(glfw::fail_on_errors)?;
     glfw.window_hint(glfw::WindowHint::ClientApi(glfw::ClientApiHint::NoApi));
     let (mut window, events) = glfw
-        .create_window(960, 540, "Canto · GLFW", glfw::WindowMode::Windowed)
+        .create_window(960, 540, "Canto Viewport", glfw::WindowMode::Windowed)
         .ok_or("GLFW could not open a window")?;
     window.set_size_limits(Some(540), Some(360), None, None);
     window.set_all_polling(true);
@@ -26,6 +27,7 @@ fn main() -> Result<()> {
     };
     let mut viewer = viewer::Viewer::new(host.device(), host.format(), faces);
     let mut dragging = false;
+    let mut load_error = false;
     let mut cursor = window.get_cursor_pos();
     while !window.should_close() {
         glfw.poll_events();
@@ -51,6 +53,22 @@ fn main() -> Result<()> {
                 },
                 WindowEvent::Close | WindowEvent::Key(Key::Escape, _, Action::Press, _) => {
                     return Ok(());
+                }
+                WindowEvent::FileDrop(paths) => {
+                    if let Some(path) = paths.first() {
+                        match model::load(path) {
+                            Ok(faces) => {
+                                dragging = false;
+                                host.cancel();
+                                viewer = viewer::Viewer::new(host.device(), host.format(), faces);
+                                load_error = false;
+                            }
+                            Err(error) => {
+                                eprintln!("Cannot open model: {error}");
+                                load_error = true;
+                            }
+                        }
+                    }
                 }
                 WindowEvent::CursorPos(x, y) => {
                     if dragging && !viewer.gizmo.active() {
@@ -101,7 +119,20 @@ fn main() -> Result<()> {
         }
         host.render_layers(|d, q, e, t, play| {
             viewer.draw(d, q, e, t, play);
-            |c, r| viewer.controls(c, r)
+            |c, r| {
+                viewer.controls(c, r);
+                if load_error {
+                    use canto_host::paint::{Align, Color, Paint, Rect};
+                    let area = Rect::new((r.w - 340.) * 0.5, 66., 340., 32.);
+                    c.rect(area, 8., &Paint::color(Color::hex("772737")));
+                    c.text(
+                        area,
+                        "Cannot open file. Drop a valid glTF or GLB.",
+                        c.font(Color::white(), 13., 520., false),
+                        Align::Center,
+                    );
+                }
+            }
         })?;
         if std::env::var_os("CANTO_SMOKE").is_some() {
             break;

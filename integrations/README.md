@@ -19,6 +19,8 @@ The Bevy example uses Bevy 0.20 ECS, input and Winit with its own wgpu 31 presen
 
 ![Selected glTF face with local axis handles](glfw/selected.png)
 
+On macOS, run `python3 tools/macos-bundles.py --viewport` to create `target/Canto Viewport.app`. Drop a trusted local glTF or GLB file on the window to replace the model. A successful load clears the in-memory pose history.
+
 The default octahedron requires no assets. To inspect a trusted local glTF or GLB file, supply its path after `--`.
 
 ```sh

@@ -31,9 +31,17 @@ APPS = {
 def main():
     if sys.platform != "darwin":
         raise SystemExit("Requires macOS with codesign")
-    subprocess.run(["cargo", "build", "--locked", "--release", "--bins", "--examples",
+    if sys.argv[1:] == ["--viewport"]:
+        subprocess.run(["cargo", "build", "--locked", "--release", "--manifest-path",
+                        "integrations/glfw/Cargo.toml", "--target-dir", str(TARGET)], cwd=ROOT, check=True)
+        apps = {"canto-glfw": "Canto Viewport"}
+    elif len(sys.argv) == 1:
+        apps = APPS
+        subprocess.run(["cargo", "build", "--locked", "--release", "--bins", "--examples",
                     "--features", "desktop,code,audio", "--target-dir", str(TARGET)], cwd=ROOT, check=True)
-    for binary, name in APPS.items():
+    else:
+        raise SystemExit("Usage: python3 tools/macos-bundles.py [--viewport]")
+    for binary, name in apps.items():
         app = TARGET / (name + ".app")
         contents = app / "Contents"
         executable = Path(binary).name
@@ -54,6 +62,8 @@ def main():
         (contents / "Info.plist").write_bytes(plistlib.dumps(metadata))
         resources = contents / "Resources"
         resources.mkdir(exist_ok=True)
+        if binary == "canto-glfw":
+            shutil.copy2(ROOT / "integrations/glfw/tetrahedron.gltf", resources)
         for license_path in ["LICENSE-MIT", "LICENSE-APACHE", "fonts/inter.txt", "fonts/dmserifdisplay.txt"]:
             shutil.copy2(ROOT / license_path, resources)
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
