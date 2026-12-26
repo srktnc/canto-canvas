@@ -27,13 +27,14 @@ use winit::{
     window::Window,
 };
 
+type Mount = Box<dyn FnOnce(Events) -> Result<Component, String>>;
 type Setup = Box<dyn FnOnce(&mut Component) -> Result<(), String>>;
 
 #[must_use]
 pub struct App {
     title: String,
     size: (u32, u32),
-    prepared: Option<Ui>,
+    prepared: Option<Mount>,
     view: Option<PathBuf>,
     style: Option<PathBuf>,
     events: Events,
@@ -59,7 +60,19 @@ impl App {
     /// Use a compiled, embedded or dynamically prepared view without filesystem access.
     pub fn from_ui(ui: Ui) -> Self {
         Self {
-            prepared: Some(ui),
+            prepared: Some(Box::new(move |events| Ok(Component::mount(ui, events)))),
+            ..Self::default()
+        }
+    }
+    /// Track props and reconcile a generated XML view on signal changes.
+    pub fn reactive<T: 'static>(
+        read: impl FnMut() -> T + 'static,
+        render: impl FnMut(&T, Option<&Ui>) -> Result<Ui, String> + 'static,
+    ) -> Self {
+        Self {
+            prepared: Some(Box::new(move |events| {
+                Component::reactive(read, render, events)
+            })),
             ..Self::default()
         }
     }
@@ -113,24 +126,24 @@ impl App {
         if self.size.0 == 0 || self.size.1 == 0 {
             return Err("window dimensions must be positive".into());
         }
-        let ui = if let Some(ui) = self.prepared {
+        let mut component = if let Some(mount) = self.prepared {
             if self.view.is_some() || self.style.is_some() {
                 return Err("choose a prepared view or file paths".into());
             }
-            ui
+            mount(self.events)?
         } else {
             let view = self.view.ok_or("missing .ui view path")?;
             let style = self.style.ok_or("missing .css style path")?;
             let (xml, css) = crate::compiler::live_component(&view, &style)
                 .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
-            Ui::parse(&xml, &css)
-                .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?
+            let ui = Ui::parse(&xml, &css)
+                .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
+            Component::mount(ui, self.events)
         };
-        let mut component = Component::mount(ui, self.events);
         for init in self.setup {
             init(&mut component)?;
         }
-        component.sync();
+        component.try_sync()?;
         component
             .ui
             .try_layout(self.size.0 as f32, self.size.1 as f32)?;

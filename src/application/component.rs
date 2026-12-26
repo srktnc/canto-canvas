@@ -14,6 +14,7 @@ use std::{
     rc::Rc,
 };
 
+type Render = Box<dyn FnMut(&Ui) -> Option<Result<Ui, String>>>;
 type Binding = Box<dyn FnMut(&mut Ui) -> bool>;
 
 /// The owner applies pending signal changes before layout. Running effects
@@ -23,20 +24,62 @@ pub struct Component {
     pub events: Events,
     pub context: Context<'static>,
     bindings: Vec<Binding>,
+    render: Option<Render>,
+    nodes: KeyedList<String, ()>,
     pending: Rc<Cell<bool>>,
 }
 
 impl Component {
     pub fn mount(mut ui: Ui, mut events: Events) -> Self {
         events.lifecycle(&mut ui, EventKind::Mount);
+        events.child_lifecycle(&mut ui, None, EventKind::Mount);
         Self {
             ui,
             events,
             context: Context::default(),
             bindings: vec![],
+            render: None,
+            nodes: KeyedList::default(),
             pending: Rc::default(),
         }
     }
+    /// Mount a generated XML view and track the signals read by `read`.
+    /// Later writes only queue props. The renderer runs once at the next sync.
+    pub fn reactive<T: 'static>(
+        mut read: impl FnMut() -> T + 'static,
+        mut render: impl FnMut(&T, Option<&Ui>) -> Result<Ui, String> + 'static,
+        events: Events,
+    ) -> Result<Self, String> {
+        let props = Rc::new(RefCell::new(None));
+        let pending = Rc::new(Cell::new(false));
+        let output = props.clone();
+        let dirty = pending.clone();
+        let watch = effect(move || {
+            output.replace(Some(read()));
+            dirty.set(true);
+        });
+        let initial = props
+            .take()
+            .ok_or("mount a reactive view outside a signal batch")?;
+        pending.set(false);
+        let mut view = Self::mount(render(&initial, None)?, events);
+        view.pending = pending;
+        view.context.scope.keep(watch);
+        view.render = Some(Box::new(move |old| {
+            props.take().map(|next| render(&next, Some(old)))
+        }));
+        Ok(view)
+    }
+    /// Attach effects or cleanup to a currently mounted named element.
+    /// Its scope survives moves and is dropped when the element disappears.
+    pub fn node_scope(&mut self, id: &str) -> Option<&mut Scope> {
+        self.ui.get(id)?;
+        if !self.nodes.rows.contains_key(id) {
+            self.nodes.order.push(id.to_string());
+        }
+        Some(&mut self.nodes.rows.entry(id.to_string()).or_default().0)
+    }
+
     /// Track all signals read by `read` and retain only the newest value.
     /// The first application happens at the next sync.
     pub fn bind<T: 'static>(
@@ -82,17 +125,58 @@ impl Component {
     /// Flush once per frame. A change made by an update listener is pending
     /// for the next pass, preventing recursive render loops.
     pub fn sync(&mut self) -> bool {
+        self.try_sync().unwrap_or_else(|error| {
+            eprintln!("component update: {error}");
+            false
+        })
+    }
+
+    /// Failed renders leave the last valid tree and its scopes mounted.
+    pub fn try_sync(&mut self) -> Result<bool, String> {
         if !self.pending.replace(false) {
-            return false;
+            return Ok(false);
         }
         let mut changed = false;
+        if let Some(render) = self.render.as_mut()
+            && let Some(next) = render(&self.ui)
+        {
+            let replacement = next.and_then(|mut next| {
+                next.validate_replacement(&self.ui)?;
+                Ok(next)
+            });
+            let mut next = match replacement {
+                Ok(next) => next,
+                Err(error) => {
+                    // Do not lose independent bindings queued in the same batch.
+                    if !self.bindings.is_empty() {
+                        self.pending.set(true);
+                    }
+                    return Err(error);
+                }
+            };
+            self.events.before_replace(&mut self.ui, &mut next);
+            let old = std::mem::replace(&mut self.ui, next);
+            let retained = self
+                .nodes
+                .order
+                .iter()
+                .filter(|id| old.same_node(&self.ui, id))
+                .cloned()
+                .collect::<Vec<_>>();
+            self.nodes
+                .reconcile(retained, |_, _| ())
+                .expect("unique element IDs");
+            self.events
+                .child_lifecycle(&mut self.ui, Some(&old), EventKind::Mount);
+            changed = true;
+        }
         for apply in &mut self.bindings {
             changed |= apply(&mut self.ui);
         }
         if changed {
             self.events.lifecycle(&mut self.ui, EventKind::Update);
         }
-        changed
+        Ok(changed)
     }
     pub fn emit(&mut self, id: &str, name: &str, detail: impl Into<String>) -> bool {
         self.events.emit(&mut self.ui, id, name, detail)
@@ -101,6 +185,8 @@ impl Component {
 impl Drop for Component {
     fn drop(&mut self) {
         self.events.cancel(&mut self.ui);
+        self.events
+            .child_lifecycle(&mut self.ui, None, EventKind::Unmount);
         self.events.lifecycle(&mut self.ui, EventKind::Unmount);
     }
 }

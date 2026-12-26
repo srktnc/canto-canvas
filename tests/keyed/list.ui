@@ -1,0 +1,12 @@
+<Component>
+    <Prop name="visible" type="bool"/>
+    <Prop name="rows" type="Vec&lt;String&gt;"/>
+    <Prop name="amount" type="f32"/>
+    <Style>Button { height: 30px }</Style>
+    <Window>
+        <Slider id="size" bind-value="amount"/>
+        <Box if="visible" id="group">
+            <Button each="row in rows" key="row" id="pick" on-click="Pick">{row}</Button>
+        </Box>
+    </Window>
+</Component>

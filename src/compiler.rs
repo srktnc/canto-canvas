@@ -18,11 +18,48 @@ use std::{
 pub struct CompiledNode<'a> {
     pub depth: usize,
     pub tag: &'a str,
-    pub id: &'a str,
+    pub id: std::borrow::Cow<'a, str>,
     pub src: &'a str,
     pub text: String,
     pub disabled: bool,
     pub rules: Vec<usize>,
+}
+
+/// Address a named control in a keyed loop. Supply outer keys first.
+/// Length prefixes keep arbitrary UTF-8 and nested keys unambiguous.
+pub fn row_id(id: &str, keys: &[&str]) -> String {
+    let mut result = format!("@{}:{id}", id.len());
+    for key in keys {
+        write!(result, "{}:{key}", key.len()).unwrap();
+    }
+    result
+}
+
+/// Recover the row path of an event target for the given template ID.
+pub fn row_keys<'a>(target: &'a str, id: &str) -> Option<Vec<&'a str>> {
+    let mut tail = target.strip_prefix(&row_id(id, &[]))?;
+    let mut keys = vec![];
+    while !tail.is_empty() {
+        let (len, data) = tail.split_once(':')?;
+        let (key, rest) = data.split_at_checked(len.parse().ok()?)?;
+        keys.push(key);
+        tail = rest;
+    }
+    (!keys.is_empty()).then_some(keys)
+}
+
+#[doc(hidden)]
+pub fn validate_keys(keys: &[String]) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::with_capacity(keys.len());
+    for key in keys {
+        if key.trim().is_empty() {
+            return Err("empty row key".into());
+        }
+        if !seen.insert(key) {
+            return Err(format!("duplicate row key {key:?}"));
+        }
+    }
+    Ok(())
 }
 
 /// Rust source, expanded template and the files Cargo should watch.
@@ -246,6 +283,7 @@ struct Code<'a> {
     sheet: Sheet,
     props: &'a BTreeMap<String, String>,
     locals: Vec<String>,
+    keyed: Vec<String>,
     events: BTreeMap<String, bool>,
     arms: String,
     updates: String,
@@ -290,10 +328,13 @@ impl Code<'_> {
             return Err("unmatched }".into());
         }
         fmt.push_str(rest);
+        if fmt == "{}" {
+            return Ok(format!("{}.to_string()", &args[1..]));
+        }
         Ok(format!("format!({fmt:?}{args})"))
     }
     fn synthetic_node(&mut self, depth: usize, tag: &str, rules: &[usize], text: &str) {
-        writeln!(self.body,"nodes.push(::canto_canvas::compiler::CompiledNode {{ depth: {depth}, tag: {tag:?}, id: \"\", src: \"\", disabled: false, text: {text}, rules: vec!{rules:?} }});").unwrap();
+        writeln!(self.body,"nodes.push(::canto_canvas::compiler::CompiledNode {{ depth: {depth}, tag: {tag:?}, id: \"\".into(), src: \"\", disabled: false, text: {text}, rules: vec!{rules:?} }});").unwrap();
     }
     fn emit(&mut self, n: Node<'_, '_>, depth: usize) -> Result<(), String> {
         let tag = n.tag_name().name();
@@ -307,18 +348,47 @@ impl Code<'_> {
             self.prop(name, "bool")?;
             writeln!(self.body, "if props.{name} {{").unwrap();
         }
+        let key = n.attribute("key");
+        if key.is_some() && each.is_none() {
+            return Err("key requires each".into());
+        }
         if let Some(expr) = each {
             let (item, list) = expr
                 .split_once(" in ")
                 .ok_or("use each=\"item in items\"")?;
             identifier(item)?;
             self.prop(list, "Vec<String>")?;
+            if self.locals.iter().any(|name| name == item) {
+                return Err(format!("repeated loop variable {item}"));
+            }
+            if let Some(key) = key {
+                if key != item {
+                    return Err(format!("expected key={item:?} for {list}"));
+                }
+                writeln!(
+                    self.body,
+                    "::canto_canvas::compiler::validate_keys(&props.{list})?;"
+                )
+                .unwrap();
+                self.keyed.push(format!("local_{item}.as_str()"));
+            }
             writeln!(self.body, "for local_{item} in &props.{list} {{").unwrap();
             self.locals.push(item.to_owned());
         }
-        if !self.locals.is_empty() && !id.is_empty() {
-            return Err(format!("repeated id {id} is ambiguous"));
+        if self.locals.len() != self.keyed.len() && !id.is_empty() {
+            return Err(format!(
+                "repeated id {id} needs a key on each enclosing loop"
+            ));
         }
+        let scoped = !self.keyed.is_empty() && !id.is_empty();
+        let runtime_id = if scoped {
+            format!(
+                "::canto_canvas::compiler::row_id({id:?}, &[{}])",
+                self.keyed.join(",")
+            )
+        } else {
+            format!("{id:?}")
+        };
         for a in n.attributes() {
             let name = a.name();
             let value = a.value();
@@ -326,6 +396,9 @@ impl Code<'_> {
                 return Err(format!("only text accepts bindings; invalid {name}"));
             }
             if name.starts_with("bind-") {
+                if scoped {
+                    return Err(format!("use a keyed event instead of {name} in each"));
+                }
                 let (field, event, assignment) = match (tag, name) {
                     ("Slider", "bind-value") => {
                         self.prop(value, "f32")?;
@@ -370,7 +443,15 @@ impl Code<'_> {
             } else {
                 ("Click", "", "")
             };
-            writeln!(self.arms,"::canto_canvas::ui::Action::{kind}(id{arg}) if id == {id:?} => Some(Event::{value}{pass}),").unwrap();
+            let guard = if scoped {
+                format!(
+                    "::canto_canvas::compiler::row_keys(id, {id:?}).is_some_and(|keys| keys.len() == {})",
+                    self.keyed.len()
+                )
+            } else {
+                format!("id == {id:?}")
+            };
+            writeln!(self.arms,"::canto_canvas::ui::Action::{kind}(id{arg}) if {guard} => Some(Event::{value}{pass}),").unwrap();
         }
         let rules = self.sheet.matching(n);
         let disabled = n.has_attribute("disabled");
@@ -380,7 +461,7 @@ impl Code<'_> {
         let content = n.text().unwrap_or_default().trim();
         let split = !content.is_empty() && (before.is_some() || after.is_some());
         let text = self.text(if split { "" } else { content })?;
-        writeln!(self.body,"nodes.push(::canto_canvas::compiler::CompiledNode {{ depth: {depth}, tag: {tag:?}, id: {id:?}, src: {src:?}, disabled: {disabled}, text: {text}, rules: vec!{rules:?} }});").unwrap();
+        writeln!(self.body,"nodes.push(::canto_canvas::compiler::CompiledNode {{ depth: {depth}, tag: {tag:?}, id: {runtime_id}.into(), src: {src:?}, disabled: {disabled}, text: {text}, rules: vec!{rules:?} }});").unwrap();
         if let Some((indices, text)) = before {
             self.synthetic_node(depth + 1, "::before", &indices, &format!("{text:?}.into()"));
         }
@@ -395,6 +476,9 @@ impl Code<'_> {
         }
         if each.is_some() {
             self.locals.pop();
+            if key.is_some() {
+                self.keyed.pop();
+            }
             self.body.push_str("}\n");
         }
         if conditional.is_some() {
@@ -426,6 +510,13 @@ impl Template {
         {
             return Err("structural CSS would change when if/each modifies the template".into());
         }
+        if doc.descendants().any(|n| n.has_attribute("key"))
+            && doc
+                .descendants()
+                .any(|n| n.attribute("id").is_some_and(|id| id.starts_with('@')))
+        {
+            return Err("IDs starting with @ are reserved in keyed views".into());
+        }
         let mut ui = Ui::parse(&xml, &self.css)?;
         ui.try_layout(1160., 740.)?;
         let mut code = Code {
@@ -436,11 +527,12 @@ impl Template {
             updates: String::new(),
             initial: String::new(),
             locals: vec![],
+            keyed: vec![],
             events: BTreeMap::new(),
         };
         code.emit(doc.root_element(), 0)?;
         let mut rust = String::from(
-            "// Generated by Canto Canvas. Edit the .ui and .css sources.\n#[derive(Default, Clone)]\npub struct Props {\n",
+            "// Generated by Canto Canvas. Edit the .ui and .css sources.\n#[derive(Default, Clone, PartialEq)]\npub struct Props {\n",
         );
         for (name, ty) in &self.props {
             writeln!(rust, "    pub {name}: {ty},").unwrap();
@@ -450,21 +542,12 @@ impl Template {
             writeln!(rust, "    {event}{},", if *slide { "(f32)" } else { "" }).unwrap();
         }
         writeln!(rust,"}}\npub fn event(action: &::canto_canvas::ui::Action) -> Option<Event> {{match action {{ {} _ => None }} }}",code.arms).unwrap();
-        writeln!(rust,"#[allow(clippy::vec_init_then_push, unused_variables)]\npub fn render(props: &Props) -> Result<::canto_canvas::ui::Ui,String> {{\nlet mut nodes = Vec::with_capacity({});\n{}",ui.elements().len(),code.body).unwrap();
+        writeln!(rust,"#[allow(clippy::vec_init_then_push, unused_variables)]\npub fn render(props: &Props) -> Result<::canto_canvas::ui::Ui,String> {{reconcile(props,None)}}\n#[allow(clippy::vec_init_then_push, unused_variables)]\npub fn reconcile(props: &Props, previous: Option<&::canto_canvas::ui::Ui>) -> Result<::canto_canvas::ui::Ui,String> {{\nlet mut nodes = Vec::with_capacity({});\n{}",ui.elements().len(),code.body).unwrap();
+        writeln!(rust, "let mut ui = ::canto_canvas::ui::Ui::from_compiled({:?},nodes)?;\nif let Some(old) = previous {{ ui.inherit_state(old); }}", self.css).unwrap();
         if code.updates.is_empty() {
-            writeln!(
-                rust,
-                "::canto_canvas::ui::Ui::from_compiled({:?},nodes)\n}}",
-                self.css
-            )
-            .unwrap();
+            rust.push_str("Ok(ui)\n}\n");
         } else {
-            writeln!(
-                rust,
-                "let mut ui = ::canto_canvas::ui::Ui::from_compiled({:?},nodes)?;\nsync(props, &mut ui);\nOk(ui)\n}}\npub fn sync(props: &Props, ui: &mut ::canto_canvas::ui::Ui) {{\n{}}}",
-                self.css, code.initial
-            )
-            .unwrap();
+            writeln!(rust,"sync(props, &mut ui);\nOk(ui)\n}}\npub fn sync(props: &Props, ui: &mut ::canto_canvas::ui::Ui) {{\n{}}}", code.initial).unwrap();
             writeln!(rust,"pub fn update(props: &mut Props, action: &::canto_canvas::ui::Action) -> bool {{\nmatch action {{ {} _ => return false }}\ntrue\n}}",code.updates).unwrap();
         }
         Ok(Generated {
@@ -640,7 +723,7 @@ mod tests {
     fn typed_stream_rejects_invalid_depth_and_late_rule_indices() {
         let node = |depth, rules| CompiledNode {
             tag: "Box",
-            id: "",
+            id: "".into(),
             src: "",
             disabled: false,
             text: String::new(),

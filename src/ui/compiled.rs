@@ -4,8 +4,9 @@ use crate::compiler::CompiledNode;
 impl Ui {
     /// Call before the replacement's first layout, which clamps scroll
     /// offsets to the new content. Never carry pointer capture across edits.
-    pub(crate) fn inherit_state(&mut self, previous: &Self) {
+    pub fn inherit_state(&mut self, previous: &Self) {
         self.set_dark(previous.dark);
+        self.focus_visible = previous.focus_visible;
         for (index, current) in self.elements.iter_mut().enumerate() {
             let Some(&old_index) = previous.index.get(&current.id) else {
                 continue;
@@ -27,6 +28,19 @@ impl Ui {
                 self.selection = Some((index, start, end));
             }
         }
+    }
+
+    pub(crate) fn validate_replacement(&mut self, previous: &Self) -> Result<(), String> {
+        if let Some((w, h)) = previous.size.or(previous.text_viewport) {
+            self.try_layout(w, h)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn same_node(&self, other: &Self, id: &str) -> bool {
+        self.get(id)
+            .zip(other.get(id))
+            .is_some_and(|(a, b)| a.tag == b.tag)
     }
 
     /// Create a retained tree from the compiler's preorder stream. Dynamic
@@ -78,7 +92,7 @@ impl Ui {
         if matches!(tag, "Button" | "Slider") && id.is_empty() {
             return Err(format!("{tag} needs an id"));
         }
-        if !id.is_empty() && self.index.insert(id.into(), index).is_some() {
+        if !id.is_empty() && self.index.insert(id.to_string(), index).is_some() {
             return Err(format!("duplicate id {id}"));
         }
         if rules.iter().any(|&i| i >= self.sheet.rule_count()) {

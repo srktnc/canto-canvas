@@ -162,6 +162,78 @@ impl Events {
     pub(crate) fn lifecycle(&mut self, ui: &mut Ui, kind: EventKind) {
         self.dispatch(ui, 0, kind);
     }
+    // Child lifecycle notifications are local. Root observers receive one
+    // component event regardless of how many rows are added or removed.
+    pub(crate) fn child_lifecycle(&mut self, ui: &mut Ui, other: Option<&Ui>, kind: EventKind) {
+        if self.listeners.is_empty() {
+            return;
+        }
+        let mount = kind == EventKind::Mount;
+        let count = ui.elements.len();
+        for offset in 1..count {
+            let index = if mount { offset } else { count - offset };
+            let id = &ui.elements[index].id;
+            if id.is_empty() || other.is_some_and(|prev| ui.same_node(prev, id)) {
+                continue;
+            }
+            let Some(listeners) = self.listeners.get_mut(id) else {
+                continue;
+            };
+            let mut event = Event {
+                kind: if mount {
+                    EventKind::Mount
+                } else {
+                    EventKind::Unmount
+                },
+                target: id.clone(),
+                current_target: id.clone(),
+                phase: EventPhase::Capture,
+                stopped: false,
+                prevented: false,
+            };
+            for phase in [EventPhase::Capture, EventPhase::Bubble] {
+                event.phase = phase;
+                for (p, handler) in listeners.iter_mut() {
+                    if *p == phase {
+                        handler(&mut event, ui);
+                    }
+                }
+                if event.stopped {
+                    break;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn before_replace(&mut self, old: &mut Ui, next: &mut Ui) {
+        // A drag can trigger a render on every move. Follow its named target
+        // across shifts in preorder, or cancel against the old tree.
+        self.last_click = None;
+        self.leave(old);
+        if let Some((i, x, y)) = self.capture {
+            let id = &old.elements[i].id;
+            if old.same_node(next, id) && next.interactive(next.index[id]) {
+                let j = next.index[id];
+                self.capture = Some((j, x, y));
+                if old.pressed == Some(i) {
+                    next.pressed = Some(j);
+                }
+            } else {
+                self.cancel(old);
+            }
+        }
+        if let Some(i) = old.focus
+            && next.focus.is_none_or(|j| !next.interactive(j))
+        {
+            next.focus = None;
+            self.dispatch(old, i, EventKind::Blur);
+        }
+        if self.trap.is_some() && !(0..next.elements.len()).any(|i| self.focusable(next, i)) {
+            self.trap = None;
+        }
+        self.child_lifecycle(old, Some(next), EventKind::Unmount);
+    }
+
     pub(super) fn in_scope(&self, ui: &Ui, i: usize) -> bool {
         self.trap.as_ref().is_none_or(|id| {
             ui.index
