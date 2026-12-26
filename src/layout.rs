@@ -1,5 +1,17 @@
 //! CSS layout properties. Context-dependent units are resolved before this step.
 use std::str::FromStr;
+mod subgrid;
+pub(crate) use subgrid::resolve_subgrid;
+
+/// Values Taffy cannot distinguish after parsing (notably normal vs zero gap).
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) struct Flow {
+    pub subgrid_columns: bool,
+    pub subgrid_rows: bool,
+    pub column_gap_specified: bool,
+    pub row_gap_specified: bool,
+}
+
 use taffy::{
     GridAutoTracks, GridTemplateArea, GridTemplateAreas, GridTemplateTracks, Overflow, prelude::*,
 };
@@ -173,7 +185,7 @@ fn flex_values(s: &str) -> Result<(f32, f32, Dimension), String> {
     ))
 }
 
-fn flow(s: &str) -> Result<(FlexDirection, FlexWrap), String> {
+fn flex_flow(s: &str) -> Result<(FlexDirection, FlexWrap), String> {
     let (mut direction, mut wrap) = (None, None);
     for word in s.split_whitespace() {
         if let Ok(dir) = word.parse::<FlexDirection>()
@@ -213,7 +225,7 @@ fn tracks(s: &str) -> Result<String, String> {
 }
 
 fn template(s: &str) -> Result<GridTemplateTracks<String, GridTemplateComponent<String>>, String> {
-    if s == "none" {
+    if matches!(s, "none" | "subgrid") {
         return Ok(GridTemplateTracks::default());
     }
     parse(&tracks(s)?)
@@ -360,7 +372,12 @@ fn logical_edges<T: Copy>(
     Ok(true)
 }
 
-pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
+#[cfg(test)]
+fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
+    apply(l, &mut Flow::default(), key, v)
+}
+
+pub(crate) fn apply(l: &mut Style, flow: &mut Flow, key: &str, v: &str) -> Result<bool, String> {
     let v = v.trim();
     let key = match key {
         "grid-gap" => "gap",
@@ -439,12 +456,22 @@ pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
         "overflow" => (l.overflow.x, l.overflow.y) = pair(v, overflow)?,
         "overflow-x" => l.overflow.x = overflow(v)?,
         "overflow-y" => l.overflow.y = overflow(v)?,
-        "gap" => (l.gap.height, l.gap.width) = pair(v, gap)?,
-        "row-gap" => l.gap.height = gap(v)?,
-        "column-gap" => l.gap.width = gap(v)?,
+        "gap" => {
+            (l.gap.height, l.gap.width) = pair(v, gap)?;
+            (flow.row_gap_specified, flow.column_gap_specified) =
+                pair(v, |word| Ok(word != "normal"))?;
+        }
+        "row-gap" => {
+            l.gap.height = gap(v)?;
+            flow.row_gap_specified = v != "normal";
+        }
+        "column-gap" => {
+            l.gap.width = gap(v)?;
+            flow.column_gap_specified = v != "normal";
+        }
         "flex-direction" => l.flex_direction = parse(v)?,
         "flex-wrap" => l.flex_wrap = parse(v)?,
-        "flex-flow" => (l.flex_direction, l.flex_wrap) = flow(v)?,
+        "flex-flow" => (l.flex_direction, l.flex_wrap) = flex_flow(v)?,
         "flex-grow" => l.flex_grow = nonnegative(v)?,
         "flex-shrink" => l.flex_shrink = nonnegative(v)?,
         "flex-basis" => l.flex_basis = basis(v)?,
@@ -459,9 +486,10 @@ pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
         "justify-self" => l.justify_self = self_alignment(v)?,
         "place-self" => (l.align_self, l.justify_self) = pair(v, self_alignment)?,
         "grid" | "grid-template" => {
+            let v = if v == "none" { "none / none" } else { v };
             let (rows, cols) = v.split_once('/').ok_or("expected grid rows / columns")?;
-            set(l, "grid-template-rows", rows)?;
-            set(l, "grid-template-columns", cols)?;
+            apply(l, flow, "grid-template-rows", rows)?;
+            apply(l, flow, "grid-template-columns", cols)?;
             l.grid_template_areas = None;
             if key == "grid" {
                 l.grid_auto_columns.clear();
@@ -471,11 +499,13 @@ pub(crate) fn set(l: &mut Style, key: &str, v: &str) -> Result<bool, String> {
         }
         "grid-template-columns" => {
             let t = template(v)?;
+            flow.subgrid_columns = v == "subgrid";
             l.grid_template_columns = t.tracks;
             l.grid_template_column_names = t.line_names;
         }
         "grid-template-rows" => {
             let t = template(v)?;
+            flow.subgrid_rows = v == "subgrid";
             l.grid_template_rows = t.tracks;
             l.grid_template_row_names = t.line_names;
         }

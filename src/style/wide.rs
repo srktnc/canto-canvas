@@ -89,8 +89,13 @@ pub(super) fn resolve(value: String, key: &str, parent: Option<&Style>) -> Resul
         "width" | "height" | "min-width" | "min-height" | "z-index" | "inset" | "top" | "left"
         | "bottom" | "right" | "flex-basis" | "user-select" | "isolation" => "auto",
         "text-overflow" => "clip",
-        "gap" | "row-gap" | "column-gap" | "flex-grow" | "flex-shrink" | "border-radius"
-        | "offset-distance" => "0",
+        "grid"
+        | "grid-template"
+        | "grid-template-rows"
+        | "grid-template-columns"
+        | "grid-template-areas" => "none",
+        "gap" | "row-gap" | "column-gap" => "normal",
+        "flex-grow" | "flex-shrink" | "border-radius" | "offset-distance" => "0",
         _ if key.starts_with("margin") || key.starts_with("padding") => "0",
         _ => return Err(format!("unspecified Canto initial value for {key}")),
     };

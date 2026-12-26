@@ -21,6 +21,7 @@ use std::collections::HashMap;
 
 pub(crate) struct Style {
     pub layout: taffy::Style,
+    pub flow: crate::layout::Flow,
     pub vector: Option<Box<vector::Vector>>,
     pub base: Visual,
     pub animation: Animations,
@@ -60,6 +61,7 @@ impl Default for Style {
     fn default() -> Self {
         Self {
             layout: crate::layout::defaults(),
+            flow: Default::default(),
             vector: None,
             base: Visual::default(),
             animation: Animations::default(),
@@ -567,7 +569,7 @@ impl Style {
         if key.starts_with("scroll-") && self.set_scroll(key, v)? {
             return Ok(());
         }
-        if crate::layout::set(&mut self.layout, key, v)? {
+        if crate::layout::apply(&mut self.layout, &mut self.flow, key, v)? {
             return Ok(());
         }
         match (key, v) {

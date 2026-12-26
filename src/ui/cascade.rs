@@ -386,7 +386,7 @@ impl Ui {
         self.cascade.stats.styles_resolved += next.len();
         for (i, (el, style)) in self.elements[start..].iter_mut().zip(next).enumerate() {
             let index = start + i;
-            let layout = style.layout != el.style.layout;
+            let layout = style.layout != el.style.layout || style.flow != el.style.flow;
             changes.reorder |= style.order != el.style.order || style.z != el.style.z;
             let text = (!el.text.is_empty() || self.paragraphs.contains_key(&index))
                 && (style.size != el.style.size
