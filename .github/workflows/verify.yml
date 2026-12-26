@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install Linux build prerequisites
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libasound2-dev libudev-dev mesa-vulkan-drivers libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-color-emoji libxkbcommon-dev libwayland-dev libx11-dev libasound2-dev libudev-dev mesa-vulkan-drivers libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: rustup component add rustfmt clippy
