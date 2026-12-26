@@ -213,7 +213,7 @@ impl Ui {
             crate::compiler::CompiledNode {
                 depth: 0,
                 tag: el.tag_name().name(),
-                id: el.attribute("id").unwrap_or(""),
+                id: el.attribute("id").unwrap_or("").into(),
                 src: el.attribute("src").unwrap_or_default(),
                 text: if split { String::new() } else { text.into() },
                 disabled: el.has_attribute("disabled"),
@@ -227,7 +227,7 @@ impl Ui {
                 crate::compiler::CompiledNode {
                     depth: 0,
                     tag,
-                    id: "",
+                    id: "".into(),
                     src: "",
                     text,
                     disabled: false,
@@ -392,6 +392,147 @@ impl Ui {
             };
             self.tree.set_style(root.node, style).unwrap();
         }
+        self.measure_flow(w, h);
+        // Preorder ensures the parent's absolute origin is already known.
+        for i in 0..self.elements.len() {
+            let el = &self.elements[i];
+            let p = el
+                .parent
+                .map(|j| self.elements[j].bounds)
+                .unwrap_or_default();
+            let l = self.tree.layout(el.node).unwrap();
+            let old = (el.bounds, el.limit);
+            self.elements[i].bounds = Rect::new(
+                p.x + l.location.x,
+                p.y + l.location.y,
+                l.size.width,
+                l.size.height,
+            );
+            let e = &mut self.elements[i];
+            e.limit = (l.scroll_width(), l.scroll_height());
+            let r = old.0;
+            e.dirty |= text_only
+                && ((r.x, r.y, r.w, r.h, old.1)
+                    != (e.bounds.x, e.bounds.y, e.bounds.w, e.bounds.h, e.limit));
+            e.scroll.0 = e.scroll.0.min(e.limit.0);
+            e.scroll.1 = e.scroll.1.min(e.limit.1);
+            let r = self.elements[i].bounds;
+            let left = l.padding.left + l.border.left;
+            let top = l.padding.top + l.border.top;
+            self.elements[i].content = Rect::new(
+                r.x + left,
+                r.y + top,
+                (r.w - left - l.padding.right - l.border.right).max(0.),
+                (r.h - top - l.padding.bottom - l.border.bottom).max(0.),
+            );
+        }
+    }
+    fn measure_flow(&mut self, w: f32, h: f32) {
+        use taffy::Display;
+        // Collect formatting contexts in preorder. Siblings share a measurement
+        // pass. Descendant grids and columns need their parent's final width.
+        let mut levels: Vec<Vec<usize>> = Vec::new();
+        let mut ancestors = Vec::new();
+        for (index, el) in self.elements.iter().enumerate() {
+            let flow = el.style.flow;
+            let active = match el.style.layout.display {
+                Display::Block => flow.columns.active() || flow.table.is_table(),
+                Display::Grid => el.children.iter().any(|i| {
+                    let child = &self.elements[*i].style;
+                    child.layout.display == Display::Grid
+                        && !child.layout.position.is_out_of_flow()
+                        && (child.flow.subgrid_rows || child.flow.subgrid_columns)
+                }),
+                _ => false,
+            };
+            if !active || el.children.is_empty() {
+                continue;
+            }
+            while ancestors.last().is_some_and(|end| *end <= index) {
+                ancestors.pop();
+            }
+            let depth = ancestors.len();
+            if levels.len() == depth {
+                levels.push(Vec::new());
+            }
+            levels[depth].push(index);
+            ancestors.push(el.subtree_end);
+        }
+        self.compute_tracks(w, h);
+        let mut layouts = Vec::new();
+        let mut restore = Vec::new();
+        for level in levels {
+            let mut columns = Vec::new();
+            for index in level {
+                let el = &self.elements[index];
+                let container = el.node;
+                if el.style.flow.table.is_table() {
+                    crate::layout::arrange_table(
+                        &mut self.tree,
+                        container,
+                        el.style.flow.table,
+                        &mut restore,
+                    );
+                } else if el.style.layout.display == Display::Block {
+                    let block = crate::layout::ColumnLayout::prepare(
+                        &mut self.tree,
+                        container,
+                        el.style.flow,
+                        el.style.size,
+                        |child| self.elements[child].style.flow.columns,
+                    );
+                    restore.extend(block.nodes());
+                    columns.push(block);
+                } else {
+                    // DetailedGridInfo lists in-flow items in Taffy's order,
+                    // independent of DOM order and hit testing.
+                    let mut item = 0;
+                    for node in self.tree.children(container).unwrap() {
+                        let child = &self.elements[*self.tree.get_node_context(node).unwrap()];
+                        let s = &child.style.layout;
+                        if s.display == Display::None || s.position.is_out_of_flow() {
+                            continue;
+                        }
+                        let flow = child.style.flow;
+                        if s.display == Display::Grid
+                            && (flow.subgrid_columns || flow.subgrid_rows)
+                            && let Some(style) = crate::layout::resolve_subgrid(
+                                &self.tree, container, node, item, flow,
+                            )
+                        {
+                            restore.push(node);
+                            self.tree.set_style(node, style).unwrap();
+                        }
+                        item += 1;
+                    }
+                }
+            }
+            if !columns.is_empty() {
+                layouts.push(columns);
+            }
+            self.compute_tracks(w, h);
+        }
+        // Balance nested column heights from the inside out.
+        for level in layouts.iter_mut().rev() {
+            for columns in level {
+                columns.arrange(&mut self.tree);
+            }
+            self.compute_tracks(w, h);
+        }
+        // Restore authored inputs for future restyles. Taffy keeps the computed boxes.
+        for node in restore {
+            let index = *self.tree.get_node_context(node).unwrap();
+            let mut style = self.elements[index].style.layout.clone();
+            if index == 0 {
+                style.size = Size {
+                    width: length(w),
+                    height: length(h),
+                };
+            }
+            self.tree.set_style(node, style).unwrap();
+        }
+    }
+    fn compute_tracks(&mut self, w: f32, h: f32) {
         let root = &self.elements[0];
         self.cascade.stats.layout_passes += 1;
         self.tree
@@ -429,39 +570,6 @@ impl Ui {
                 },
             )
             .unwrap();
-        // Preorder ensures the parent's absolute origin is already known.
-        for i in 0..self.elements.len() {
-            let el = &self.elements[i];
-            let p = el
-                .parent
-                .map(|j| self.elements[j].bounds)
-                .unwrap_or_default();
-            let l = self.tree.layout(el.node).unwrap();
-            let old = (el.bounds, el.limit);
-            self.elements[i].bounds = Rect::new(
-                p.x + l.location.x,
-                p.y + l.location.y,
-                l.size.width,
-                l.size.height,
-            );
-            let e = &mut self.elements[i];
-            e.limit = (l.scroll_width(), l.scroll_height());
-            let r = old.0;
-            e.dirty |= text_only
-                && ((r.x, r.y, r.w, r.h, old.1)
-                    != (e.bounds.x, e.bounds.y, e.bounds.w, e.bounds.h, e.limit));
-            e.scroll.0 = e.scroll.0.min(e.limit.0);
-            e.scroll.1 = e.scroll.1.min(e.limit.1);
-            let r = self.elements[i].bounds;
-            let left = l.padding.left + l.border.left;
-            let top = l.padding.top + l.border.top;
-            self.elements[i].content = Rect::new(
-                r.x + left,
-                r.y + top,
-                (r.w - left - l.padding.right - l.border.right).max(0.),
-                (r.h - top - l.padding.bottom - l.border.bottom).max(0.),
-            );
-        }
     }
     fn update_transforms(&mut self) {
         self.refresh_range(0..self.elements.len())
