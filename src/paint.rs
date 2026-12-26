@@ -74,7 +74,6 @@ pub struct Canvas {
     boxes: boxes::Boxes,
     stats: BatchStats,
     batch_enabled: bool,
-    retained: Option<(u64, usize, u32, u32, u32, wgpu::TextureFormat)>,
     pub sans: FontId,
     pub serif: FontId,
     pub(crate) fonts: std::collections::HashMap<u64, FontId>,
@@ -107,7 +106,6 @@ impl Canvas {
             boxes: Default::default(),
             stats: Default::default(),
             batch_enabled: true,
-            retained: None,
             sans,
             serif,
             images: Default::default(),
@@ -286,6 +284,14 @@ impl Canvas {
     pub fn timestamp_next_batch(&mut self, queries: &wgpu::QuerySet, resolve: &wgpu::Buffer) {
         self.boxes.timestamps = Some((queries.clone(), resolve.clone()));
     }
+    /// Limit additional retained instance buffers. The active draw buffer is always available.
+    pub fn set_batch_cache_budget(&mut self, bytes: u64) {
+        self.boxes.set_budget(bytes);
+    }
+    /// Allocated bytes for active and cached GPU instance buffers, excluding uniforms.
+    pub fn instance_buffer_bytes(&self) -> u64 {
+        self.boxes.resident_bytes()
+    }
     pub fn batch_stats(&self) -> BatchStats {
         self.stats
     }
@@ -316,7 +322,7 @@ impl Canvas {
             self.boxes.clear();
             return false;
         }
-        self.retained = None;
+        self.boxes.select(None);
         self.flush_group(self.boxes.len(), [0., 0.], false);
         true
     }
@@ -335,12 +341,11 @@ impl Canvas {
             2. * position[0] * f.scale / w as f32,
             -2. * position[1] * f.scale / h as f32,
         ];
-        let reused = self.retained == Some(id);
+        let reused = self.boxes.select(Some(id));
         if !reused && !build(self) {
-            self.boxes.clear();
+            self.boxes.abandon();
             return false;
         }
-        self.retained = Some(id);
         self.flush_group(count, offset, reused);
         true
     }

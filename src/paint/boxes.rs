@@ -83,7 +83,7 @@ impl Pipeline {
             mapped_at_creation: false,
         })
     }
-    fn new(device: &Device, format: TextureFormat, count: usize) -> Self {
+    fn program(device: &Device, format: TextureFormat) -> wgpu::RenderPipeline {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Canto rounded boxes"),
             source: wgpu::ShaderSource::Wgsl(include_str!("boxes.wgsl").into()),
@@ -91,7 +91,7 @@ impl Pipeline {
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x2, 3 => Float32x4, 4 => Float32x4
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Canto rounded boxes"),
             layout: None,
             vertex: wgpu::VertexState {
@@ -122,7 +122,14 @@ impl Pipeline {
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
+    fn new(
+        device: &Device,
+        format: TextureFormat,
+        count: usize,
+        pipeline: wgpu::RenderPipeline,
+    ) -> Self {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Canto group translation"),
             size: 8,
@@ -150,8 +157,7 @@ impl Pipeline {
     }
 }
 
-// One bounded cache per canvas. Multiple batches remain correct even when
-// they reuse the same buffer, since each write precedes its own submission.
+// Only changed instances are uploaded to an existing buffer.
 fn changed_range(previous: &[Instance], next: &[Instance]) -> std::ops::Range<usize> {
     let first = previous
         .iter()
@@ -165,14 +171,60 @@ fn changed_range(previous: &[Instance], next: &[Instance]) -> std::ops::Range<us
     first..end
 }
 
+type RunKey = (u64, usize, u32, u32, u32, TextureFormat);
 #[derive(Default)]
 pub(super) struct Boxes {
+    active: Option<RunKey>,
+    // Least-recently used runs come first. The count cap bounds bundle metadata.
+    idle: std::collections::VecDeque<(RunKey, Pipeline)>,
+    budget: Option<u64>,
+    program: Option<(TextureFormat, wgpu::RenderPipeline)>,
     pipeline: Option<Pipeline>,
     data: Vec<Instance>,
     #[cfg(feature = "profiling")]
     pub(super) timestamps: Option<(wgpu::QuerySet, wgpu::Buffer)>,
 }
 impl Boxes {
+    fn idle_bytes(&self) -> u64 {
+        self.idle.iter().map(|(_, p)| p.buffer.size()).sum()
+    }
+    pub fn resident_bytes(&self) -> u64 {
+        self.idle_bytes() + self.pipeline.as_ref().map_or(0, |p| p.buffer.size())
+    }
+    pub fn set_budget(&mut self, bytes: u64) {
+        self.budget = Some(bytes);
+        self.trim();
+    }
+    fn trim(&mut self) {
+        while self.idle.len() > 7 || self.idle_bytes() > self.budget.unwrap_or(16 * 1024 * 1024) {
+            self.idle.pop_front();
+        }
+    }
+    pub fn abandon(&mut self) {
+        self.data.clear();
+        self.active = None;
+    }
+    pub fn select(&mut self, key: Option<RunKey>) -> bool {
+        if self.active == key {
+            return key.is_some();
+        }
+        let hit = key
+            .and_then(|k| self.idle.iter().position(|(stored, _)| *stored == k))
+            .and_then(|i| self.idle.remove(i));
+        if let Some(previous) = self.active.take()
+            && let Some(p) = self.pipeline.take()
+        {
+            self.idle.push_back((previous, p));
+            self.trim();
+        }
+        self.active = key;
+        if let Some((_, p)) = hit {
+            self.pipeline = Some(p);
+            true
+        } else {
+            false
+        }
+    }
     pub fn push(&mut self, instance: Instance) {
         self.data.push(instance)
     }
@@ -201,7 +253,16 @@ impl Boxes {
             .as_ref()
             .is_none_or(|p| p.format != target.format())
         {
-            self.pipeline = Some(Pipeline::new(device, target.format(), n));
+            let format = target.format();
+            let program = match &self.program {
+                Some((known, program)) if *known == format => program.clone(),
+                _ => {
+                    let program = Pipeline::program(device, format);
+                    self.program = Some((format, program.clone()));
+                    program
+                }
+            };
+            self.pipeline = Some(Pipeline::new(device, format, n, program));
         }
         let p = self.pipeline.as_mut().unwrap();
         if p.buffer.size() < n as u64 * STRIDE {
@@ -429,6 +490,16 @@ mod gpu_tests {
         canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
         assert_eq!(canvas.batch_stats().draws, 2);
         let batched = read_rgba(&gpu, &target).unwrap();
+        canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
+        assert_eq!(canvas.batch_stats().reused, 32);
+        assert_eq!(canvas.batch_stats().uploaded_instances, 0);
+        assert_eq!(read_rgba(&gpu, &target).unwrap(), batched);
+        let bytes = canvas.instance_buffer_bytes();
+        canvas.set_batch_cache_budget(0);
+        assert!(canvas.instance_buffer_bytes() < bytes);
+        canvas.frame(&gpu, &target, 2., |c, _| draw(c, &mut ui));
+        assert_eq!(canvas.batch_stats().reused, 0);
+        assert_eq!(read_rgba(&gpu, &target).unwrap(), batched);
         assert_eq!(pixel(&batched, 10, 10), [255, 0, 0, 255]);
         assert_eq!(pixel(&batched, 10, 20), [0, 255, 0, 255]);
         assert_eq!(pixel(&batched, 10, 30), [0, 127, 128, 255]);
