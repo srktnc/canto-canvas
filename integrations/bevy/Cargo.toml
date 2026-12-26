@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "canto-bevy"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.dev]
+debug = 0
+
+[dependencies]
+canto-host = { path = "../host" }
+bevy = { version = "0.20", default-features = false, features = ["std", "bevy_winit", "x11"] }

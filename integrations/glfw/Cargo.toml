@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "canto-glfw"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.dev]
+debug = 0
+
+[dependencies]
+canto-host = { path = "../host" }
+glfw = { version = "0.63", default-features = false, features = ["raw-window-handle-v0-6", "prebuilt-libs","x11"] }
+glam = "0.33"
+gltf = "1.4"
+wgpu = "31"
+bytemuck = "1"

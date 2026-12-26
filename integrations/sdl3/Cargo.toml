@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "canto-sdl3"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.dev]
+debug = 0
+
+[dependencies]
+canto-host = { path = "../host" }
+sdl3 = { version = "0.24", features = ["raw-window-handle", "use-pkg-config"] }
