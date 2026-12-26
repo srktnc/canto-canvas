@@ -1,7 +1,7 @@
 //! Frame-driven CSS keyframe events. Drain after drawing or calling [Ui::advance_animations].
 use super::{Duration, Element, Ui};
 use crate::keyframes::Phase;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnimationKind {
@@ -26,11 +26,16 @@ pub struct AnimationEvent {
 const CAPACITY: usize = 256;
 
 #[derive(Default)]
+struct Tracks {
+    offset: f64,
+    slots: Vec<(String, Phase)>,
+}
+#[derive(Default)]
 pub(super) struct Playback {
     pub reduced: bool,
     pub has_frame: bool,
-    offsets: BTreeMap<usize, f64>,
-    tracks: BTreeMap<usize, Vec<(String, Phase)>>,
+    // Element indices are stable for the lifetime of the retained tree.
+    tracks: Vec<Tracks>,
     events: VecDeque<AnimationEvent>,
     cancelled: bool,
 }
@@ -48,39 +53,32 @@ impl Playback {
         });
     }
     pub fn changed(&mut self, elements: &[Element]) {
-        if self.tracks.is_empty() {
-            return;
-        }
-        let removed: Vec<_> = self
-            .tracks
-            .iter()
-            .filter_map(|(&i, tracks)| {
-                elements[i]
+        for (i, el) in elements.iter().enumerate().take(self.tracks.len()) {
+            let slots = &self.tracks[i].slots;
+            if !slots.is_empty()
+                && el
                     .style
                     .animation
                     .names()
-                    .ne(tracks.iter().map(|t| t.0.as_str()))
-                    .then_some(i)
-            })
-            .collect();
-        for i in removed {
-            self.interrupt(i);
+                    .ne(slots.iter().map(|t| t.0.as_str()))
+            {
+                self.interrupt(i)
+            }
         }
     }
     fn interrupt(&mut self, index: usize) {
-        self.offsets.remove(&index);
-        if let Some(tracks) = self.tracks.remove(&index) {
-            for (slot, (name, phase)) in tracks.into_iter().enumerate() {
-                if let Phase::Active(n) = phase {
-                    self.emit(index, slot, &name, AnimationKind::Cancel, n);
-                }
+        let old = std::mem::take(&mut self.tracks[index]);
+        for (slot, (name, phase)) in old.slots.into_iter().enumerate() {
+            if let Phase::Active(n) = phase {
+                self.emit(index, slot, &name, AnimationKind::Cancel, n);
             }
         }
     }
     fn reset(&mut self) {
-        while let Some((&index, _)) = self.tracks.first_key_value() {
+        for index in 0..self.tracks.len() {
             self.interrupt(index);
         }
+        self.tracks.clear();
         self.cancelled = false;
         self.has_frame = false;
     }
@@ -90,10 +88,14 @@ impl Playback {
         }
         // A class applied after the first frame starts its own local clock.
         // Initial tracks use absolute draw_at time, including deterministic seeks.
-        if self.has_frame && !self.reduced && !self.tracks.contains_key(&index) {
-            self.offsets.insert(index, elapsed);
+        if index >= self.tracks.len() {
+            self.tracks.resize_with(index + 1, Tracks::default);
         }
-        let local = elapsed - self.offsets.get(&index).copied().unwrap_or(0.);
+        let track = &mut self.tracks[index];
+        if self.has_frame && !self.reduced && track.slots.is_empty() {
+            track.offset = elapsed;
+        }
+        let local = elapsed - track.offset;
         el.style.animation.sample(
             local,
             el.progress,
@@ -101,7 +103,7 @@ impl Playback {
             &mut el.visual,
             running,
             |slot, name, phase| {
-                let tracks = self.tracks.entry(index).or_default();
+                let tracks = &mut self.tracks[index].slots;
                 if tracks.len() == slot {
                     tracks.push((name.into(), Phase::Waiting));
                 }
