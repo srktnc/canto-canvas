@@ -100,6 +100,40 @@ impl Studio {
     }
 
     pub fn duplicate(&mut self) {
+        self.copy_selection(false)
+    }
+    pub fn unlink(&mut self) {
+        if self
+            .selection
+            .iter()
+            .any(|&i| self.project.layers[i].link.is_some())
+        {
+            self.checkpoint();
+            for &i in &self.selection {
+                self.project.layers[i].link = None;
+            }
+            self.rebuild();
+            self.message = "Detached appearance".into();
+        }
+    }
+    pub fn sync_links(&mut self) {
+        let mut seen = BTreeSet::new();
+        for i in std::iter::once(self.selected).chain(self.selection.iter().copied()) {
+            let Some(link) = self.project.layers[i].link else {
+                continue;
+            };
+            if !seen.insert(link) {
+                continue;
+            }
+            let source = self.project.layers[i].clone();
+            for target in &mut self.project.layers {
+                if target.link == Some(link) {
+                    target.copy_appearance(&source)
+                }
+            }
+        }
+    }
+    pub fn copy_selection(&mut self, linked: bool) {
         if self.project.layers.len() + self.selection.len() > 128 {
             self.message = "128 layer limit".into();
             return;
@@ -120,7 +154,19 @@ impl Studio {
                 primary = self.project.layers.len()
             }
             let mut next = self.project.layers[index].clone();
-            next.name.push_str(" copy");
+            if linked {
+                if next.link.is_none() {
+                    let id = (1..)
+                        .find(|&n| !self.project.layers.iter().any(|l| l.link == Some(n)))
+                        .unwrap();
+                    self.project.layers[index].link = Some(id);
+                    next.link = Some(id);
+                }
+                next.name.push_str(" linked");
+            } else {
+                next.link = None;
+                next.name.push_str(" copy");
+            }
             next.id = None;
             next.translate(12., 12.);
             next.groups
@@ -307,6 +353,41 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linked_styles_round_trip_and_detach_without_moving_instances() {
+        let mut s = Studio::new();
+        s.select(0);
+        s.toggle(1);
+        s.copy_selection(true);
+        let first = *s.selection.first().unwrap();
+        assert_ne!(s.project.layers[0].link, s.project.layers[1].link);
+        s.select(0);
+        s.toggle(first);
+        s.project.layers[first].opacity = 0.43;
+        s.rebuild();
+        assert_eq!(s.project.layers[0].opacity, 0.43);
+        assert_eq!(s.project.layers[0].x + 12., s.project.layers[first].x);
+        let (xml, css) = s.project.source();
+        let round = Project::from_sources(&xml, &css).unwrap();
+        assert_eq!(round.layers[first].link, Some(1));
+        assert!(
+            Project::from_sources(&xml, &css.replacen("opacity: 0.43", "opacity: 0.1", 1)).is_err()
+        );
+        let json = serde_json::to_string(&s.project).unwrap();
+        let restored: Project = serde_json::from_str(&json).unwrap();
+        restored.validate_structure().unwrap();
+        assert_eq!(restored.layers[first].link, Some(1));
+        s.select(first);
+        s.unlink();
+        s.project.layers[first].opacity = 1.;
+        s.rebuild();
+        assert_eq!(s.project.layers[0].opacity, 0.43);
+        s.restore(true);
+        assert_eq!(s.project.layers[first].link, Some(1));
+        s.duplicate();
+        assert!(s.project.layers[s.selected].link.is_none());
+    }
+
     #[test]
     fn group_edits_restore_indices_and_stacking_order() {
         let mut s = Studio::new();

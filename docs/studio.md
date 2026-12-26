@@ -20,6 +20,7 @@ The editor opens an animated 640 × 420 postcard. Its artboard renders the same 
 | Multi-select | Shift-click to include or exclude a layer. Drag a member to move the selection together. Escape keeps just the primary layer. |
 | Group | Click **Group** or press **G** to wrap the selection and any groups it touches. Use **Shift G** to ungroup. Groups can nest eight levels deep. |
 | Edit a group | Click a layer name to edit one child. Click its **G** badge to select the innermost group. Click a group in **Library** to select it at any depth. |
+| Linked appearance | Press **L** to duplicate selected layers with linked styling. Each pair shares fill, opacity, corners, shadow, clip path and typography. Edit either copy to change both. The inspector shows the link number. **Shift L** detaches selected copies. |
 | Reuse | Open **Library** and click **+** beside a group or imported image. A group copy gets independent layers, animation keys and layout. Library groups live on the canvas. |
 | Move | Drag, or nudge with arrows. Hold Shift for ten-pixel steps. On animated layers this updates the current position key. **Snap on** aligns the selection’s edges and center to the board and visible layers within four screen pixels. Mint guides mark the match. |
 | Align | In Design the six icons align the left, horizontal center, right, top, vertical center and bottom. A single layer aligns to the board. Multiple layers align to their combined bounds. |
@@ -71,12 +72,14 @@ The canvas and `view.ui` retain the sample content. The compiled Postcard compon
 
 Open a trusted `.canto`, `.ui` or `.css` document with **Open** or drop it onto the window. Export current work first because opening replaces the document. The importer first looks for a sibling with the same stem, then falls back to `view.ui` or `style.css`.
 
+Linked layers keep their own text, asset, position, size, animation, visibility and bindings. A linked copy of a group pairs corresponding layers. Adding a new child later affects only its own group. Normal Duplicate creates independent copies.
+
 Studio stores a layered scene with group paths. Runtime elements remain flat to preserve stacking order. The full runtime accepts more CSS than the visual editor. Unsupported rules, properties, nested views, duplicate declarations and invalid bindings are rejected. The editor emits canonical formatting and generated animation names. Use the original files for comments and authoring metadata.
 
-- A `Window` contains `Box`, `Text` and `Image` children with unique simple IDs. The optional `data-name` stores the layer name. Optional `data-group` and `data-bind` attributes preserve group paths and Rust bindings. The root stores sizes and layout metadata in `data-boards` and `data-stacks`. Every child has a corresponding ID rule. The root uses relative positioning, hidden overflow and a background.
+- A `Window` contains `Box`, `Text` and `Image` children with unique simple IDs. The optional `data-name` stores the layer name. Optional `data-group` and `data-bind` attributes preserve group paths and Rust bindings. An optional positive `data-link` number connects matching layer types and appearances. When editing source, change the styling of every linked layer together or remove the attribute to detach. The root stores sizes and layout metadata in `data-boards` and `data-stacks`. Every child has a corresponding ID rule. The root uses relative positioning, hidden overflow and a background.
 - Each child needs absolute positioning and explicit left, top, width and height. Use px or percentages. Percentages remain relative on preview boards. Layers support opacity, a uniform pixel radius, clip-path and `display: none` for hidden layers.
 - A box supports a solid or gradient background. Text uses trimmed literal content, color, pixel font size, numeric font weight, and serif or sans-serif. An image uses `src="asset0"` through `asset127` and `object-fit: cover`. Keep the numbered files contiguous beside the source.
-- Position animation uses one named three-second infinite track with linear or cubic Bézier easing per animated layer. Stops contain `transform: translate(x, y)` with pixel offsets from the base position. Arbitrary style cascades, shared animation tracks, linked component instances, shader graphs and general nested runtime XML remain outside this editor.
+- Position animation uses one named three-second infinite track with linear or cubic Bézier easing per animated layer. Stops contain `transform: translate(x, y)` with pixel offsets from the base position. Arbitrary style cascades, shared animation tracks, component variants with structural updates, shader graphs and general nested runtime XML remain outside this editor.
 
 Click **Export** and choose a parent folder. Studio creates a new Postcard folder with a numeric suffix if necessary.
 

@@ -13,8 +13,19 @@ impl Project {
         {
             return Err("Use 1–8 artboards between 100 and 4096 px".into());
         }
+        let mut links = BTreeMap::new();
         let mut parents = BTreeMap::new();
         for layer in &self.layers {
+            if let Some(id) = layer.link
+                && (id == 0
+                    || links
+                        .insert(id, layer)
+                        .is_some_and(|other| !layer.matches_appearance(other)))
+            {
+                return Err(format!(
+                    "Check matching layer types and styles for link {id}"
+                ));
+            }
             if layer.groups.len() > 8 {
                 return Err("Maximum group depth is 8".into());
             }

@@ -166,8 +166,10 @@ fn layer(
     }
     if n.attributes().any(|a| {
         a.namespace().is_some()
-            || !(matches!(a.name(), "id" | "data-name" | "data-group" | "data-bind")
-                || a.name() == "src" && tag == "Image")
+            || !(matches!(
+                a.name(),
+                "id" | "data-name" | "data-group" | "data-bind" | "data-link"
+            ) || a.name() == "src" && tag == "Image")
     }) {
         return Err(format!("Unsupported attribute on <{tag}>"));
     }
@@ -225,6 +227,11 @@ fn layer(
             .map(|v| v.parse().map_err(|_| "Invalid group ID"))
             .collect::<Result<_, _>>()?;
     }
+    l.link = n
+        .attribute("data-link")
+        .map(str::parse)
+        .transpose()
+        .map_err(|_| "Invalid appearance link")?;
     l.binding = n.attribute("data-bind").map(Binding::parse).transpose()?;
     l.shadow = p.remove("box-shadow").map(String::from);
     l.pixels = pixels;

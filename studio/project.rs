@@ -25,6 +25,8 @@ pub struct Layer {
     pub name: String,
     #[serde(default)]
     pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<u32>,
     #[serde(default)]
     pub pixels: [bool; 4],
     #[serde(default)]
@@ -56,6 +58,7 @@ impl Layer {
         Self {
             name: name.into(),
             id: None,
+            link: None,
             pixels: [false; 4],
             serif: None,
             weight: default_weight(),
@@ -83,6 +86,28 @@ impl Layer {
         l.text = Some(text.into());
         l.size = size;
         l
+    }
+    pub fn matches_appearance(&self, other: &Layer) -> bool {
+        self.text.is_some() == other.text.is_some()
+            && self.asset.is_some() == other.asset.is_some()
+            && self.color == other.color
+            && self.opacity == other.opacity
+            && self.radius == other.radius
+            && self.clip == other.clip
+            && self.shadow == other.shadow
+            && self.size == other.size
+            && self.weight == other.weight
+            && self.serif == other.serif
+    }
+    pub fn copy_appearance(&mut self, other: &Layer) {
+        self.color.clone_from(&other.color);
+        self.opacity = other.opacity;
+        self.radius = other.radius;
+        self.clip.clone_from(&other.clip);
+        self.shadow.clone_from(&other.shadow);
+        self.size = other.size;
+        self.weight = other.weight;
+        self.serif = other.serif;
     }
     pub fn timing(&self) -> String {
         match self.easing {
@@ -293,6 +318,9 @@ impl Project {
             };
             let attr = format!("{attr} data-name=\"{}\"", escape(&l.name));
             let mut attr = attr;
+            if let Some(link) = l.link {
+                write!(attr, r#" data-link="{link}""#).unwrap();
+            }
             if !l.groups.is_empty() {
                 let path = l
                     .groups

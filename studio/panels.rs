@@ -473,6 +473,12 @@ impl Studio {
             18.,
             &if multi {
                 format!("{} layers selected", self.selection.len())
+            } else if let Some(link) = layer.link {
+                format!(
+                    "#{} · {}",
+                    link,
+                    layer.name.chars().take(12).collect::<String>()
+                )
             } else {
                 layer.name.chars().take(19).collect()
             },

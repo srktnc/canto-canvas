@@ -188,6 +188,7 @@ impl Studio {
         }
     }
     fn rebuild(&mut self) {
+        self.sync_links();
         self.project.reflow();
         match self.project.view() {
             Ok(v) => self.view = v,
@@ -939,6 +940,13 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Character("l" | "L") if !s.preview && !event.repeat => {
+                        if s.mods.shift_key() {
+                            s.unlink()
+                        } else {
+                            s.copy_selection(true)
+                        }
+                    }
                     Key::Character("g" | "G") if !s.preview => s.click(
                         &mut self.canvas,
                         if s.mods.shift_key() {
