@@ -7,6 +7,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// An unsupported declaration skipped by Ui::parse_tolerant. Locations are
+/// one-based, relative to the stylesheet or the individual inline style.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CssWarning {
+    pub line: u32,
+    pub column: u32,
+    pub property: String,
+    pub message: String,
+}
+
 #[derive(Default)]
 pub struct Stylesheet {
     css: String,

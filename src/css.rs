@@ -49,6 +49,7 @@ fn siblings<N: Subject>(node: N, reverse: bool) -> impl Iterator<Item = N> {
 
 #[derive(Clone, Debug)]
 pub struct Part {
+    pub location: (u32, u32),
     pub raw: String,
     pub children: Vec<Part>,
 }
@@ -60,7 +61,8 @@ fn read<'i>(p: &mut Parser<'i>, depth: usize) -> Result<Vec<Part>, ParseError<St
     let mut parts = vec![];
     loop {
         let start = p.position();
-        let Ok(t) = p.next_including_whitespace().cloned() else {
+        let pos = p.current_source_location();
+        let Ok(t) = p.next_including_whitespace_and_comments().cloned() else {
             break;
         };
         if t.is_parse_error() {
@@ -83,10 +85,15 @@ fn read<'i>(p: &mut Parser<'i>, depth: usize) -> Result<Vec<Part>, ParseError<St
                 }
                 (nested, open)
             }
+            Token::Comment(_) => continue,
             Token::WhiteSpace(_) => (vec![], " ".into()),
             _ => (vec![], p.slice_from(start).to_owned()),
         };
-        parts.push(Part { raw, children });
+        parts.push(Part {
+            location: (pos.line + 1, pos.column),
+            raw,
+            children,
+        });
     }
     Ok(parts)
 }
@@ -136,6 +143,7 @@ pub fn trim(mut parts: &[Part]) -> &[Part] {
 
 #[derive(Clone)]
 pub struct Decl {
+    pub location: (u32, u32),
     pub name: String,
     pub value: Vec<Part>,
     pub important: bool,
@@ -169,7 +177,12 @@ pub fn declarations(body: &[Part]) -> Result<Vec<Decl>, String> {
             return Err(format!("empty value for {}", name.raw));
         }
         out.push(Decl {
-            name: name.raw.clone(),
+            location: name.location,
+            name: if name.raw.starts_with("--") {
+                name.raw.clone()
+            } else {
+                name.raw.to_ascii_lowercase()
+            },
             value: value.to_vec(),
             important,
         })
@@ -481,8 +494,21 @@ fn atom(p: &Part, n: impl Subject) -> bool {
                 .collect();
             match parts.as_slice() {
                 [name] => n.attr(name).is_some(),
-                [name, op, value] => n.attr(name).is_some_and(|actual| {
+                [name, op, value, flags @ ..] => n.attr(name).is_some_and(|actual| {
                     let value = value.trim_matches(['\'', '"']);
+                    let folded;
+                    let (actual, value) = match flags {
+                        [] => (actual, value),
+                        [flag] if flag.eq_ignore_ascii_case("s") => (actual, value),
+                        [flag] if flag.eq_ignore_ascii_case("i") => {
+                            folded = (actual.to_ascii_lowercase(), value.to_ascii_lowercase());
+                            (folded.0.as_str(), folded.1.as_str())
+                        }
+                        _ => return false,
+                    };
+                    if value.is_empty() && matches!(*op, "^=" | "$=" | "*=") {
+                        return false;
+                    }
                     match *op {
                         "=" => actual == value,
                         "|=" => {

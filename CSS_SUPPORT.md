@@ -8,9 +8,9 @@ This reference covers styles applied to XML elements in a Canto `.ui` document. 
 
 | Feature | Supported syntax and limits |
 | --- | --- |
-| Selectors | Tag, `*`, `.class`, `#id`, compound selectors, comma lists, descendants, `>`, `+`, `~`. Attribute presence and `=`, `~=`, `^=`, `$=`, `*=`. Tag names match the XML spelling. Nested selectors support implicit descendants, leading combinators and top-level `&`. Logical selectors include `:has()`, `:not()`, `:is()`, and `:where()` with static arguments. |
+| Selectors | Tag, `*`, `.class`, `#id`, compound selectors, comma lists, descendants, `>`, `+`, `~`. Attribute presence and `=`, `~=`, `^=`, `$=`, `*=`. Tag names match the XML spelling. Nested selectors support implicit descendants, leading combinators and top-level `&`. Logical selectors include `:has()`, `:not()`, `:is()`, and `:where()` including runtime state tests. Attribute comparisons also accept `|=` and the ASCII `i` and `s` flags. |
 | Structural states | `:root`, `:empty`, `:first-child`, `:last-child`, `:only-child`, `:nth-child(An+B)`, `:disabled`, `:enabled`. Also supports `:nth-last-child`, `:nth-of-type`, `:nth-last-of-type`, first/last/only-of-type. Matching uses parsed XML, excluding generated children. |
-| Interactive states | One of `:hover`, `:focus`, `:checked`, `:active` on the target. They override animatable values in that order. Hover, focus and press are driven by pointer events on enabled buttons and sliders. Rust controls the checked flag. |
+| Interactive states | Runtime XML matches `:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:checked` and `:active`, including ancestors, siblings and logical selectors. A single target state for transform, background color, opacity or offset distance uses the existing motion sampler on interactive controls. Keyboard focus is visible. Pointer focus is not. |
 | Cascade | Specificity, source order and `!important` within the supported rules. Inherited text styles and custom properties. Nested and anonymous `@layer` blocks, dotted names and order lists (up to 64 levels), reversed importance order, and `revert-layer` by exact property. `inherit`, `initial`, `unset` and `revert` use the [listed defaults](src/style/wide.rs). The base-rule reset `all` accepts initial, unset and revert. It keeps custom properties and writing direction. Cross-shorthand inheritance is limited. |
 | Generated content | Runtime XML accepts unconditional `::before` and `::after` text boxes with `content` strings and `attr(name)`. Generated text is evaluated at mount, separately tested outside the declaration catalog. A host’s own nonempty text becomes a synthetic child. |
 | Variables and math | `--name`, `var(--name, fallback)`, `calc()`, `min()`, `max()`, `clamp()`, `abs()`, `sign()`, `hypot()`, `mod()` and `rem()`. Unitless inputs also support `sqrt()`, `pow()`, `exp()` and `log()`. Length math resolves percentages against a property-dependent reference. Top-level untyped `@function` definitions accept custom-property arguments and a single `result:` expression. Keep whitespace around binary `+` and `-`. |
@@ -21,6 +21,14 @@ Use [the design system](docs/styles.md#design-tokens-and-the-aster-dashboard) to
 See the [Kinetic Bloom tutorial](docs/styles.md) for local and bundled `@import` and `@font-face` support via `Stylesheet`.
 
 Canto uses `cssparser` for tokenization. Invalid syntax and unsupported matched declarations can return errors from `Ui::parse` or `Ui::try_layout`. Validate responsive styles at each target size. Unmatched declarations may only be checked when their rules become active.
+
+### Runtime changes and diagnostics
+
+Use `Ui::set_class(id, classes)` to replace a runtime XML class list. Use `set_inline_style(id, declarations)` to replace inline declarations, `set_variable(id, name, value)` and `remove_variable(id, name)` for individual custom properties, and `set_checked(id, checked)` to update checked state. XML `style` attributes also participate in the cascade. Inline declarations take priority within their importance level. Call `try_layout` to validate and apply changes before reading bounds or computed styles.
+
+Generated content is fixed at mount. Compiled views retain precomputed rule indices and support inline overrides, but lack XML metadata for runtime selector rematching. `Ui::attribute` reads the source attributes and current class. Programmatic inline overrides do not rewrite the source style attribute.
+
+`Ui::parse` remains strict. `Ui::parse_tolerant` skips unsupported declarations reported by the style setter on matched rules. Read `ui.css_warnings()` after layout for deduplicated warnings, including responsive matches. Lines and columns start at one in the stylesheet or individual inline style. Tokenization, invalid selectors, unresolved variables and other value errors can still fail parsing or layout.
 
 ## 2. Layout
 

@@ -28,6 +28,7 @@ fn combine(parents: &[Vec<Part>], head: &[Part]) -> Result<Vec<Vec<Part>>, Strin
             if !anchored {
                 parts.extend_from_slice(parent);
                 parts.push(Part {
+                    location: child[0].location,
                     raw: " ".into(),
                     children: vec![],
                 });

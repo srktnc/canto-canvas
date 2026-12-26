@@ -229,6 +229,7 @@ fn expand(
             }
         } else {
             out.push(Part {
+                location: part.location,
                 raw: part.raw.clone(),
                 children: expand(&part.children, vars, stack, budget)?,
             })

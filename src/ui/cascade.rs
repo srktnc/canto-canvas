@@ -94,6 +94,26 @@ impl Subject for Live<'_> {
     }
 }
 impl Ui {
+    /// Skip unsupported declarations on matched rules, preserving strict
+    /// validation for malformed syntax and value errors.
+    pub fn parse_tolerant(xml: &str, css: &str) -> Result<Self, String> {
+        let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
+        let mut sheet = Sheet::parse(css)?;
+        sheet.warnings = Some(Default::default());
+        let mut ui = Self::empty(sheet);
+        ui.build(doc.root_element(), None)?;
+        ui.cascade.xml = true;
+        ui.refresh_dynamic();
+        Ok(ui)
+    }
+    /// Includes newly matched declarations after a responsive layout or state change.
+    pub fn css_warnings(&self) -> Vec<crate::stylesheet::CssWarning> {
+        self.sheet
+            .warnings
+            .as_ref()
+            .map(|w| w.borrow().clone())
+            .unwrap_or_default()
+    }
     /// Read an unqualified attribute on a runtime XML element.
     pub fn attribute(&self, index: usize, name: &str) -> Option<&str> {
         self.cascade
@@ -178,6 +198,7 @@ impl Ui {
         let decls = self.cascade.inline.entry(i).or_default();
         decls.retain(|d| d.name != name);
         decls.push(Decl {
+            location: (1, 1),
             name: name.into(),
             value: css::trim(&parts).to_vec(),
             important: false,

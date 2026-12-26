@@ -82,6 +82,7 @@ fn substitute(
             out.extend(substitute(body, defs, &scope, depth + 1, budget)?)
         } else {
             out.push(Part {
+                location: t.location,
                 raw: t.raw.clone(),
                 children,
             })
