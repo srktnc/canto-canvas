@@ -67,18 +67,43 @@ impl TrackLayer {
             .iter()
             .map(|t| Ok(t.words()?.map(f32::to_le_bytes)))
             .collect::<Result<Vec<_>, String>>()?;
+        Self::build(
+            gpu,
+            format,
+            tracks.len(),
+            bytes.as_flattened().as_flattened(),
+            include_str!("tracks.wgsl"),
+        )
+    }
+    fn build(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        count: usize,
+        bytes: &[u8],
+        wgsl: &str,
+    ) -> Result<Self, String> {
+        let limits = gpu.device.limits();
+        if count == 0
+            || bytes.len() as u64
+                > limits
+                    .max_storage_buffer_binding_size
+                    .min(limits.max_buffer_size)
+            || limits.max_storage_buffers_per_shader_stage == 0
+        {
+            return Err("unsupported animation storage size".into());
+        }
         let storage = gpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Canto motion tracks"),
-                contents: bytes.as_flattened().as_flattened(),
+                contents: bytes,
                 usage: wgpu::BufferUsages::STORAGE,
             });
         let module = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Canto motion layer"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("tracks.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
             });
         let pass = Shader::pipeline(
             gpu,
@@ -93,7 +118,7 @@ impl TrackLayer {
         )?;
         Ok(Self {
             pass,
-            vertices: tracks.len() as u32 * 6,
+            vertices: count as u32 * 6,
         })
     }
     pub fn render(
@@ -175,4 +200,75 @@ fn gpu_track_reaches_both_endpoints() {
             )
         }
     }
+}
+
+/// Immutable GPU-side CSS animation records. Only clock and viewport data
+/// are uploaded per draw, regardless of the number of boxes.
+pub struct KeyframeLayer(TrackLayer);
+impl KeyframeLayer {
+    pub(crate) fn compile(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        records: &[[[f32; 4]; 11]],
+    ) -> Result<Self, String> {
+        let bytes: Vec<_> = records
+            .iter()
+            .map(|r| r.map(|v| v.map(f32::to_le_bytes)))
+            .collect();
+        let data = bytes.as_flattened().as_flattened().as_flattened();
+        TrackLayer::build(
+            gpu,
+            format,
+            records.len(),
+            data,
+            include_str!("css-motion.wgsl"),
+        )
+        .map(Self)
+    }
+    pub fn render(
+        &self,
+        gpu: &Gpu,
+        target: &wgpu::Texture,
+        seconds: f32,
+        scale: f32,
+    ) -> Result<(), String> {
+        self.0.render(gpu, target, seconds, scale)
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn css_motion_samples_time_direction_and_alpha_on_device() {
+    use crate::{snapshot::read_rgba, ui::Ui};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut canvas = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut canvas, "motion", 160, 64).unwrap();
+    let mut ui=Ui::parse("<Window><Box/></Window>","Box{width:20px;height:20px;background:red;animation:slide 1s ease-in-out 2 alternate forwards}
+        @keyframes slide{from{transform:translateX(0px);opacity:1;background:red}
+        to{transform:translateX(40px);opacity:0.5;background:blue}}").unwrap();
+    ui.try_layout(80., 32.).unwrap();
+    let layer = ui.gpu_keyframes(&gpu, target.format()).unwrap();
+    for (t, x, want) in [
+        (0., 20, [255, 0, 0, 255]),
+        (0.5, 60, [96, 0, 96, 191]),
+        (1., 100, [0, 0, 128, 128]),
+        (1.5, 60, [96, 0, 96, 191]),
+        (3., 20, [255, 0, 0, 255]),
+    ] {
+        layer.render(&gpu, &target, t, 2.).unwrap();
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        let start = (20 * 160 + x) * 4;
+        assert!(
+            pixels[start..start + 4]
+                .iter()
+                .zip(want)
+                .all(|(a, b)| a.abs_diff(b) <= 1),
+            "time {t}: {:?}",
+            &pixels[start..start + 4]
+        );
+        assert_eq!(pixels[(160 * 21 - 2) * 4 + 3], 0);
+    }
+    ui.set_reduced_motion(true);
+    assert!(ui.gpu_keyframes(&gpu, target.format()).is_err());
+    assert!(ui.drain_animation_events().next().is_none());
 }

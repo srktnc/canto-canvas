@@ -8,7 +8,7 @@ mod tracks;
 use crate::{paint::Canvas, window::Gpu};
 pub use material::{LIQUID, MESH, upload_rgba, viewport};
 
-pub use tracks::{Track, TrackLayer};
+pub use tracks::{KeyframeLayer, Track, TrackLayer};
 
 const ENTRY: &str = r#"
 struct CantoFrame {

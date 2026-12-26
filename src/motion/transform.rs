@@ -289,6 +289,27 @@ impl Mix for Transform {
     }
 }
 
+impl Transform {
+    pub(crate) fn gpu_pose(self, r: Rect) -> Result<[f32; 4], String> {
+        if self.projection.is_some()
+            || self
+                .linear
+                .iter()
+                .zip([1., 0., 0., 1.])
+                .any(|(v, w)| (v - w).abs() > 0.00001)
+        {
+            return Err("GPU motion requires translation, rotation and uniform scale".into());
+        }
+        let [u, v, w, z] = self.relative;
+        Ok([
+            self.x + u * r.w + w * r.h,
+            self.y + v * r.w + z * r.h,
+            self.angle,
+            self.scale,
+        ])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

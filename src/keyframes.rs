@@ -381,6 +381,73 @@ impl Animation {
     }
 }
 
+impl Animations {
+    /// GPU ABI matches css-motion.wgsl. Each node has one immutable record.
+    pub(crate) fn gpu_record(
+        &self,
+        base: Visual,
+        r: crate::paint::Rect,
+        radius: f32,
+    ) -> Result<[[f32; 4]; 11], String> {
+        let (x, y) = base.origin.point(r);
+        let mut stops = [base; 2];
+        let mut timing = [0., 1., 0., 0.];
+        let mut curve = [0.; 4];
+        if !self.0.is_empty() {
+            let [a] = self.0.as_slice() else {
+                return Err("one GPU animation per box".into());
+            };
+            if a.scroll || a.frames.1.distance {
+                return Err("scroll and path motion need UI sampling".into());
+            }
+            curve = match a.timing.curve {
+                Curve::Linear => [0.; 4],
+                Curve::Bezier(v) => v,
+                _ => return Err("expected a linear or cubic-bezier curve".into()),
+            };
+            let flags = u8::from(a.alternate)
+                | u8::from(a.reverse) << 1
+                | u8::from(a.forwards) << 2
+                | u8::from(a.backwards) << 3
+                | u8::from(a.paused) << 4;
+            timing = [
+                a.timing.delay as f32,
+                a.timing.seconds as f32,
+                a.iterations.unwrap_or(-1.) as f32,
+                flags as f32,
+            ];
+            for (at, patch) in a.frames.0.iter() {
+                if *at != 0. && *at != 1. {
+                    return Err("intermediate stops need UI sampling".into());
+                }
+                patch.apply(&mut stops[*at as usize]);
+            }
+        }
+        let rgba = |v: Visual| {
+            let c = v.bg;
+            [c.r * c.a, c.g * c.a, c.b * c.a, c.a]
+        };
+        let [start, end] = stops;
+        let record = [
+            [r.x, r.y, r.w, r.h],
+            [x, y, radius, base.opacity],
+            timing,
+            curve,
+            base.transform.gpu_pose(r)?,
+            start.transform.gpu_pose(r)?,
+            end.transform.gpu_pose(r)?,
+            rgba(base),
+            rgba(start),
+            rgba(end),
+            [start.opacity, end.opacity, 0., 0.],
+        ];
+        if !record.iter().flatten().all(|n| n.is_finite()) || timing[1] <= 0. {
+            return Err("invalid GPU animation".into());
+        }
+        Ok(record)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

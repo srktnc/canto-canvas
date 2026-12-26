@@ -178,6 +178,64 @@ impl Ui {
     }
 }
 
+impl Ui {
+    /// Snapshot a laid-out tree of solid boxes for autonomous GPU interpolation.
+    /// Recompile after style/layout changes. Use draw_at for other views or
+    /// when the application needs animation callbacks or moving hit targets.
+    pub fn gpu_keyframes(
+        &self,
+        gpu: &crate::window::Gpu,
+        format: wgpu::TextureFormat,
+    ) -> Result<crate::shader::KeyframeLayer, String> {
+        if self.size.is_none() || self.reduced_motion() {
+            return Err("lay out the view and enable motion before compiling".into());
+        }
+        let mut records = vec![];
+        let mut stack = vec![0];
+        while let Some(i) = stack.pop() {
+            let e = &self.elements[i];
+            let s = &e.style;
+            if s.hidden || s.layout.display == taffy::Display::None {
+                continue;
+            }
+            if !e.text.is_empty()
+                || s.vector.is_some()
+                || matches!(e.tag.as_str(), "Canvas" | "Image" | "Slider" | "Button")
+                || s.computed.contains_key("offset-path")
+                || s.computed.contains_key("offset")
+                || s.computed.contains_key("transition")
+                || s.layout.overflow.x != taffy::Overflow::Visible
+                || s.layout.overflow.y != taffy::Overflow::Visible
+            {
+                return Err(format!("{} needs normal UI rendering", e.tag));
+            }
+            if !e.children.is_empty() {
+                if s.base.transform != Default::default() || s.is_dynamic() || s.base.opacity != 1.
+                {
+                    return Err("GPU motion requires static untransformed parents".into());
+                }
+                stack.extend(e.children.iter().rev());
+            }
+            if e.bounds.w <= 0. || e.bounds.h <= 0. {
+                continue;
+            }
+            if s.base.bg.a == 0.
+                && s.animation.names().next().is_none()
+                && s.decoration.empty(e.bounds)
+            {
+                continue;
+            }
+            let shape = s
+                .decoration
+                .solid_box(e.bounds, crate::paint::Color::white())
+                .filter(|b| b.width == 0.)
+                .ok_or("unsupported GPU decoration")?;
+            records.push(s.animation.gpu_record(s.base, e.bounds, shape.radius)?);
+        }
+        crate::shader::KeyframeLayer::compile(gpu, format, &records)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AnimationKind::*, *};
