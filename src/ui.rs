@@ -108,6 +108,7 @@ pub struct Ui {
     focus: Option<usize>,
     elements: Vec<Element>,
     size: Option<(f32, f32)>,
+    text_viewport: Option<(f32, f32)>,
     hover: Option<usize>,
     pressed: Option<usize>,
     running: bool,
@@ -145,6 +146,7 @@ impl Ui {
             focus: None,
             elements: vec![],
             size: None,
+            text_viewport: None,
             hover: None,
             pressed: None,
             running: false,
@@ -238,6 +240,7 @@ impl Ui {
         Ok(())
     }
     fn invalidate(&mut self) {
+        self.text_viewport = None;
         self.size = None;
         for el in &self.elements {
             self.tree.mark_dirty(el.node).unwrap();
@@ -246,6 +249,7 @@ impl Ui {
     pub fn set_dark(&mut self, dark: bool) {
         if dark != self.dark {
             self.dark = dark;
+            self.text_viewport = None;
             self.size = None;
         }
     }
@@ -260,6 +264,9 @@ impl Ui {
             text.clone_into(&mut el.text);
             let node = el.node;
             self.tree.mark_dirty(node).unwrap();
+            if self.size.is_some() {
+                self.text_viewport = self.size;
+            }
             self.size = None;
             self.selection = None
         }
@@ -274,10 +281,28 @@ impl Ui {
         if self.size == Some((w, h)) {
             return Ok(());
         }
+        // Text edits already invalidate the affected Taffy ancestors. At a
+        // stable viewport we can keep ordering, styles and unrelated matrices.
+        if self.text_viewport.take() == Some((w, h)) && !self.sheet.parent_dependent {
+            self.measure_layout(w, h, true);
+            self.refresh_dynamic();
+            self.size = Some((w, h));
+            let mut start = 0;
+            while start < self.elements.len() {
+                if self.elements[start].dirty {
+                    let end = self.elements[start].subtree_end;
+                    self.refresh_range(start..end);
+                    start = end;
+                } else {
+                    start += 1;
+                }
+            }
+            return Ok(());
+        }
         // All fixed declarations were resolved when the tree was built.
         // Percentage dimensions without math are handled directly by Taffy.
         if !self.sheet.responsive && !self.sheet.parent_dependent {
-            self.measure_layout(w, h);
+            self.measure_layout(w, h, false);
         } else {
             for pass in 0..=usize::from(self.sheet.parent_dependent) {
                 let mut next = Vec::with_capacity(self.elements.len());
@@ -313,7 +338,7 @@ impl Ui {
                         .set_style(el.node, el.style.layout.clone())
                         .unwrap();
                 }
-                self.measure_layout(w, h);
+                self.measure_layout(w, h, false);
             }
         }
         if self.size.is_none() || self.sheet.responsive || self.sheet.parent_dependent {
@@ -329,28 +354,31 @@ impl Ui {
         self.update_transforms();
         Ok(())
     }
-    fn measure_layout(&mut self, w: f32, h: f32) {
-        // Keep tree indices stable for DOM selectors. Only reorder Taffy's layout inputs.
-        if self.size.is_none() || self.sheet.responsive || self.sheet.parent_dependent {
-            for el in &self.elements {
-                if el.children.len() < 2 {
-                    continue;
-                }
-                let mut nodes = el.children.clone();
-                nodes.sort_by_key(|i| (self.elements[*i].style.order, *i));
-                let ordered: Vec<_> = nodes.iter().map(|i| self.elements[*i].node).collect();
-                if self.tree.children(el.node).unwrap() != ordered {
-                    self.tree.set_children(el.node, &ordered).unwrap()
+    fn measure_layout(&mut self, w: f32, h: f32, text_only: bool) {
+        if !text_only {
+            // Keep tree indices stable for DOM selectors. Only reorder Taffy's layout inputs.
+            if self.size.is_none() || self.sheet.responsive || self.sheet.parent_dependent {
+                for el in &self.elements {
+                    if el.children.len() < 2 {
+                        continue;
+                    }
+                    let mut nodes = el.children.clone();
+                    nodes.sort_by_key(|i| (self.elements[*i].style.order, *i));
+                    let ordered: Vec<_> = nodes.iter().map(|i| self.elements[*i].node).collect();
+                    if self.tree.children(el.node).unwrap() != ordered {
+                        self.tree.set_children(el.node, &ordered).unwrap()
+                    }
                 }
             }
+            let root = &self.elements[0];
+            let mut style = root.style.layout.clone();
+            style.size = Size {
+                width: length(w),
+                height: length(h),
+            };
+            self.tree.set_style(root.node, style).unwrap();
         }
         let root = &self.elements[0];
-        let mut style = root.style.layout.clone();
-        style.size = Size {
-            width: length(w),
-            height: length(h),
-        };
-        self.tree.set_style(root.node, style).unwrap();
         self.tree
             .compute_layout_with_measure(
                 root.node,
@@ -387,6 +415,7 @@ impl Ui {
                 .map(|j| self.elements[j].bounds)
                 .unwrap_or_default();
             let l = self.tree.layout(el.node).unwrap();
+            let old = (el.bounds, el.limit);
             self.elements[i].bounds = Rect::new(
                 p.x + l.location.x,
                 p.y + l.location.y,
@@ -395,6 +424,10 @@ impl Ui {
             );
             let e = &mut self.elements[i];
             e.limit = (l.scroll_width(), l.scroll_height());
+            let r = old.0;
+            e.dirty |= text_only
+                && ((r.x, r.y, r.w, r.h, old.1)
+                    != (e.bounds.x, e.bounds.y, e.bounds.w, e.bounds.h, e.limit));
             e.scroll.0 = e.scroll.0.min(e.limit.0);
             e.scroll.1 = e.scroll.1.min(e.limit.1);
             let r = self.elements[i].bounds;
@@ -944,6 +977,24 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn text_updates_keep_unrelated_subtree_matrices() {
+        let xml = "<Row><Text id='a'>i</Text><Box id='b'><Box/></Box><Text id='c'>x</Text></Row>";
+        let css = "Row{flex-direction:row} Text{width:60px} Box{width:50px}";
+        let mut ui = Ui::parse(xml, css).unwrap();
+        ui.layout(400., 80.);
+        ui.update(0.);
+        ui.set_text("a", "hello");
+        ui.set_text("c", "abc");
+        ui.try_layout(400., 80.).unwrap();
+        assert_eq!(ui.scene_stats().transforms, 2);
+        let mut moving = Ui::parse(xml, "Row{flex-direction:row} Box{width:50px}").unwrap();
+        moving.layout(400., 80.);
+        let x = moving.get("b").unwrap().bounds.x;
+        moving.set_text("a", "much longer");
+        moving.try_layout(400., 80.).unwrap();
+        assert!(moving.get("b").unwrap().bounds.x > x);
+    }
     #[test]
     fn repeated_text_preserves_retained_geometry() {
         let mut ui = Ui::parse("<Text id='counter'>10</Text>", "").unwrap();
