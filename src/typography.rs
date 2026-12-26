@@ -1,4 +1,5 @@
 //! Shared metrics and wrapping for Taffy measurement and GPU text drawing.
+pub(crate) mod emoji;
 pub(crate) mod paragraph;
 use crate::{
     paint::{Align, Canvas, Color, Paint, Rect},
