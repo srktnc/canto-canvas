@@ -41,3 +41,18 @@ component.sync();
 ```
 
 `KeyedList<K,T>` stores row state in display order. Pass stable keys to `reconcile` and create the state for each new key in its mount closure. Use the supplied scope to own row effects and cleanup callbacks. Reordering preserves state and removing a key drops its scope. A duplicate returns the conflicting key before any changes. Use `get_mut` for row updates and `iter` to supply the ordered data to your renderer. This manages state independently of the compiler's positional XML `each` expansion.
+
+## Desktop accessibility
+
+With the `desktop` feature, the App scene supplies an AccessKit tree and routes assistive requests through `Events::accessibility_action`. An embedded scene can use the same two Scene methods. Focus, click and slider notifications reach the same listeners as keyboard and pointer interactions. The dispatcher rejects requests outside an active focus trap. Hidden or disabled ancestors block actions.
+
+```xml
+<Window>
+    <Button id="alerts" role="switch" aria-label="Alerts"
+            aria-description="Notify me about new messages"/>
+    <Text id="status" role="status"/>
+    <Image id="logo" alt="Canto"/>
+</Window>
+```
+
+On runtime XML, set `aria-label`, `aria-description`, image `alt`, `aria-hidden="true"` and `aria-live` (polite, assertive or off). Status and alert roles default to polite and assertive announcements. Use `ui.set_checked` for checkbox, switch, radio and tab buttons to expose current state. Click handlers own state changes. Other supported roles include link buttons, group, list, listitem, dialog, heading, navigation, tablist and tabpanel. Avoid placing focusable controls under `aria-hidden`. Use CSS `display:none` to remove content from both navigation and the accessibility tree. Generated views retain native Button, Slider, Image and Text semantics but lack the runtime XML attributes.

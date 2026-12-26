@@ -1,10 +1,17 @@
-use super::{Action, Ui};
+use super::{Action, Ui, events::Events};
 use accesskit::{
-    Action as Request, ActionData, ActionRequest, Node, NodeId, Rect, Role, TreeId, TreeInfo,
+    Action as Request, ActionData, ActionRequest, Live, Node, NodeId, Rect, Role, TreeId, TreeInfo,
     TreeUpdate,
 };
 
 impl Ui {
+    fn access_hidden(&self, i: usize) -> bool {
+        let el = &self.elements[i];
+        el.style.hidden
+            || el.style.layout.display == taffy::Display::None
+            || self.attribute(i, "aria-hidden") == Some("true")
+    }
+
     /// Emit a complete tree on demand. Bounds are in client device pixels.
     pub fn accessibility_tree(&self, scale: f64) -> TreeUpdate {
         let id = |i: usize| NodeId(i as u64 + 1);
@@ -15,18 +22,33 @@ impl Ui {
             if i < skip {
                 continue;
             }
-            if i > 0 && (el.style.hidden || el.style.layout.display == taffy::Display::None) {
+            if i > 0 && self.access_hidden(i) {
                 skip = el.subtree_end;
                 continue;
             }
             let role = if i == 0 {
                 Role::Window
             } else {
-                match el.tag.as_str() {
-                    "Button" => Role::Button,
-                    "Slider" => Role::Slider,
-                    "Text" => Role::Label,
-                    "Image" => Role::Image,
+                match (el.tag.as_str(), self.attribute(i, "role")) {
+                    ("Button", Some("checkbox")) => Role::CheckBox,
+                    ("Button", Some("switch")) => Role::Switch,
+                    ("Button", Some("radio")) => Role::RadioButton,
+                    ("Button", Some("link")) => Role::Link,
+                    ("Button", Some("tab")) => Role::Tab,
+                    ("Button", _) => Role::Button,
+                    ("Slider", _) => Role::Slider,
+                    (_, Some("group")) => Role::Group,
+                    (_, Some("list")) => Role::List,
+                    (_, Some("listitem")) => Role::ListItem,
+                    (_, Some("dialog")) => Role::Dialog,
+                    (_, Some("heading")) => Role::Heading,
+                    (_, Some("status")) => Role::Status,
+                    (_, Some("alert")) => Role::Alert,
+                    (_, Some("navigation")) => Role::Navigation,
+                    (_, Some("tablist")) => Role::TabList,
+                    (_, Some("tabpanel")) => Role::TabPanel,
+                    ("Text", _) => Role::Label,
+                    ("Image", _) => Role::Image,
                     _ => Role::GenericContainer,
                 }
             };
@@ -53,15 +75,37 @@ impl Ui {
                 bounds.y1 = bounds.y1.max(y);
             }
             node.set_bounds(bounds);
-            if !el.text.is_empty() {
+            if let Some(label) = self
+                .attribute(i, "aria-label")
+                .or_else(|| self.attribute(i, "alt"))
+            {
+                node.set_label(label);
+            } else if !el.text.is_empty() {
                 node.set_label(el.text.clone())
             } else if !el.id.is_empty() {
                 node.set_label(el.id.clone())
             }
-            if self.focus == Some(i) {
+            if let Some(description) = self.attribute(i, "aria-description") {
+                node.set_description(description);
+            }
+            match self.attribute(i, "aria-live") {
+                Some("polite") => node.set_live(Live::Polite),
+                Some("assertive") => node.set_live(Live::Assertive),
+                None if role == Role::Status => node.set_live(Live::Polite),
+                None if role == Role::Alert => node.set_live(Live::Assertive),
+                _ => (),
+            }
+            if matches!(role, Role::CheckBox | Role::RadioButton | Role::Switch) {
+                node.set_toggled(el.checked.into());
+            }
+            if role == Role::Tab {
+                node.set_selected(el.checked);
+            }
+            let enabled = self.interactive(i);
+            if enabled && self.focus == Some(i) {
                 focus = id(i);
             }
-            if el.disabled {
+            if !enabled {
                 node.set_disabled();
             }
             if role == Role::Slider {
@@ -69,7 +113,7 @@ impl Ui {
                 node.set_min_numeric_value(0.);
                 node.set_max_numeric_value(1.);
                 node.set_numeric_value_step(0.05);
-                if !el.disabled {
+                if enabled {
                     for op in [
                         Request::Focus,
                         Request::Increment,
@@ -80,7 +124,7 @@ impl Ui {
                     }
                 }
             }
-            if role == Role::Button && !el.disabled {
+            if el.tag == "Button" && enabled {
                 node.add_action(Request::Click);
                 node.add_action(Request::Focus);
             }
@@ -88,10 +132,7 @@ impl Ui {
                 el.children
                     .iter()
                     .copied()
-                    .filter(|&j| {
-                        !self.elements[j].style.hidden
-                            && self.elements[j].style.layout.display != taffy::Display::None
-                    })
+                    .filter(|&j| !self.access_hidden(j))
                     .map(id)
                     .collect::<Vec<_>>(),
             );
@@ -109,13 +150,19 @@ impl Ui {
             return None;
         }
         let index = usize::try_from(request.target_node.0.checked_sub(1)?).ok()?;
-        let el = self.elements.get_mut(index)?;
-        if el.disabled || (el.style.hidden || el.style.layout.display == taffy::Display::None) {
+        if index >= self.elements.len()
+            || !self.interactive(index)
+            || std::iter::successors(Some(index), |&i| self.elements[i].parent)
+                .any(|i| self.access_hidden(i))
+        {
             return None;
         }
+        let el = &mut self.elements[index];
         match (el.tag.as_str(), request.action) {
             ("Button" | "Slider", Request::Focus) => {
+                self.focus_visible = true;
                 self.focus = Some(index);
+                self.revision = super::revision();
                 None
             }
             ("Button", Request::Click) => Some(Action::Click(el.id.clone())),
@@ -128,6 +175,7 @@ impl Ui {
                     (Request::Decrement, _) => el.value - 0.05,
                     _ => return None,
                 };
+                self.revision = super::revision();
                 el.value = value.clamp(0., 1.);
                 Some(Action::Slide(el.id.clone(), el.value))
             }
@@ -157,4 +205,57 @@ fn accessible_actions_respect_disabled_controls() {
         ui.accessibility_action(req(4, Request::Increment)),
         Some(Action::Slide("s".into(), 0.05))
     );
+}
+
+impl Events {
+    /// Route assistive actions through the same modal scope and listeners as native input.
+    pub fn accessibility_action(&mut self, ui: &mut Ui, request: ActionRequest) -> Option<Action> {
+        let i = usize::try_from(request.target_node.0.checked_sub(1)?).ok()?;
+        if !self.in_scope(ui, i) {
+            return None;
+        }
+        let old = ui.focus;
+        let action = ui.accessibility_action(request);
+        self.changed_focus(ui, old);
+        if let Some(a) = &action {
+            self.notify_action(ui, a);
+        }
+        action
+    }
+}
+
+#[test]
+fn semantics_and_assistive_actions_share_event_routing() {
+    use super::events::{EventKind, EventPhase};
+    let mut ui=Ui::parse("<Window><Button id='save' role='switch' aria-label='Auto-save' aria-description='Save after edits'/><Box aria-hidden='true'><Button id='hide'/></Box><Text role='status' id='status'/></Window>","").unwrap();
+    ui.set_checked("save", true);
+    ui.layout(200., 100.);
+    let tree = ui.accessibility_tree(1.);
+    assert_eq!(tree.nodes.len(), 3);
+    let n = &tree.nodes[1].1;
+    assert_eq!(n.role(), Role::Switch);
+    assert_eq!(n.label(), Some("Auto-save"));
+    assert_eq!(n.description(), Some("Save after edits"));
+    assert_eq!(n.toggled(), Some(accesskit::Toggled::True));
+    assert_eq!(tree.nodes[2].1.live(), Some(Live::Polite));
+    let mut events = Events::default();
+    events.on("save", EventPhase::Bubble, |e, ui| {
+        if e.kind == EventKind::Click {
+            ui.set_text("status", "saved");
+        }
+    });
+    let req = |n, action| ActionRequest {
+        action,
+        target_tree: TreeId::ROOT,
+        target_node: NodeId(n),
+        data: None,
+    };
+    assert_eq!(
+        events.accessibility_action(&mut ui, req(4, Request::Click)),
+        None
+    );
+    events.accessibility_action(&mut ui, req(2, Request::Focus));
+    assert_eq!(ui.accessibility_tree(1.).focus, NodeId(2));
+    events.accessibility_action(&mut ui, req(2, Request::Click));
+    assert_eq!(ui.get("status").unwrap().text, "saved");
 }
