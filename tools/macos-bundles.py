@@ -25,6 +25,7 @@ APPS = {
     "examples/app": "Canto Journal",
     "examples/materials": "Canto Liquid Light",
     "examples/portable": "Canto Orbit",
+    "examples/lab": "Canto Lab",
 }
 
 

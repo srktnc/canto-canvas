@@ -1,0 +1,31 @@
+<Window id="lab">
+  <Row class="mast">
+    <Canvas id="logo"/><Text class="brand">Canto</Text><Text class="tag">TASARIM LABORATUVARI</Text>
+    <Space/><Button id="stats">Performans</Button><Button id="reset">Sıfırla</Button>
+  </Row>
+  <Row class="body">
+    <Poster id="poster">
+      <Row class="folio"><Text id="edition">01   /   03</Text><Space/><Text class="caption">FORM ÇALIŞMALARI</Text></Row>
+      <Canvas id="art"/>
+      <Text id="name">Yörünge</Text>
+      <Text id="description"/>
+    </Poster>
+    <Panel>
+      <Text class="heading">Görünüm</Text>
+      <Text class="label">Renk paleti</Text>
+      <Row class="choices">
+        <Button id="ocean" aria-label="Okyanus"><Canvas id="swatch0"/></Button>
+        <Button id="sun" aria-label="Gün batımı"><Canvas id="swatch1"/></Button>
+        <Button id="leaf" aria-label="Orman"><Canvas id="swatch2"/></Button>
+      </Row>
+      <Text class="label">Yazı karakteri</Text>
+      <Row class="choices"><Button id="serif">Serif</Button><Button id="sans">Sans</Button></Row>
+      <Row class="slider-label"><Text class="label">Başlık boyutu</Text><Space/><Text class="value" id="points"/></Row>
+      <Slider id="size" aria-label="Başlık boyutu"/>
+      <Row class="slider-label"><Text class="label">Çizgi sayısı</Text><Space/><Text class="value" id="count"/></Row>
+      <Slider id="density" aria-label="Çizgi sayısı"/>
+      <Space/><Button id="play">Hareketi durdur</Button>
+      <Text class="hint">Tab ile gezin · Boşluk ile seçin</Text>
+    </Panel>
+  </Row>
+</Window>
