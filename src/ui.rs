@@ -712,7 +712,7 @@ impl Ui {
                 &mut el.visual,
                 &mut self.running,
             );
-            el.dirty |= old != el.visual;
+            el.dirty |= !old.same_geometry(&el.visual);
         }
         // Nodes are stored in preorder. A dirty ancestor already covers its
         // descendants. No work is required for clean sibling subtrees.
@@ -941,6 +941,21 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn paint_only_hover_skips_subtree_transforms() {
+        let mut ui = Ui::parse(
+            "<Button id='button'><Box><Box/></Box></Button>",
+            "Button{background:red}Button:hover{background:blue}",
+        )
+        .unwrap();
+        ui.layout(100., 50.);
+        ui.update(0.);
+        let before = ui.elements[0].visual.bg;
+        ui.pointer(10., 10., Pointer::Move);
+        ui.update(1.);
+        assert_ne!(before, ui.elements[0].visual.bg);
+        assert_eq!(ui.scene_stats().transforms, 0);
+    }
     #[test]
     fn nested_boxes_follow_parent_size_and_selector_priority() {
         let mut ui=Ui::parse(r#"<Box><Box class="row"><Text id="a">Hi</Text><Box class="fill"/></Box></Box>"#,

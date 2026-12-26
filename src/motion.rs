@@ -37,6 +37,12 @@ pub(crate) struct Visual {
     layout: Transform2D,
 }
 impl Visual {
+    pub(crate) fn same_geometry(&self, other: &Self) -> bool {
+        self.transform == other.transform
+            && self.origin == other.origin
+            && self.layout == other.layout
+    }
+
     pub fn matrix(self, r: Rect) -> Transform2D {
         self.transform.around(r, self.origin) * self.layout
     }
