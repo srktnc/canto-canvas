@@ -166,7 +166,7 @@ impl Animations {
     pub fn apply_scrolled(&self, now: f64, progress: f32, v: &mut Visual, running: &mut bool) {
         for a in &self.0 {
             if a.scroll {
-                let loops = f64::from(a.iterations.unwrap_or(1));
+                let loops = a.iterations.unwrap_or(1.);
                 let [start, end] = a.range;
                 let t = if start == end {
                     if progress < start { 0. } else { 1. }
@@ -184,7 +184,7 @@ impl Animations {
 
 struct Animation {
     timing: Timing,
-    iterations: Option<u32>,
+    iterations: Option<f64>,
     alternate: bool,
     reverse: bool,
     forwards: bool,
@@ -198,7 +198,7 @@ impl Animation {
     fn fields(fields: &[&str], frames: Keyframes) -> Result<Self, String> {
         let mut a = Self {
             timing: Timing::parse("0s", None)?,
-            iterations: Some(1),
+            iterations: Some(1.),
             alternate: false,
             reverse: false,
             forwards: false,
@@ -216,9 +216,7 @@ impl Animation {
                 "paused" | "running" => "animation-play-state",
                 "forwards" | "backwards" | "both" | "none" => "animation-fill-mode",
                 "normal" | "reverse" | "alternate" | "alternate-reverse" => "animation-direction",
-                n if n == "infinite" || n.bytes().all(|b| b.is_ascii_digit()) => {
-                    "animation-iteration-count"
-                }
+                n if n == "infinite" || n.parse::<f64>().is_ok() => "animation-iteration-count",
                 t if time(t).is_ok() && !duration => {
                     duration = true;
                     "animation-duration"
@@ -262,9 +260,9 @@ impl Animation {
             ("animation-iteration-count", _) => {
                 self.iterations = Some(
                     field
-                        .parse::<u32>()
+                        .parse::<f64>()
                         .ok()
-                        .filter(|i| *i != 0)
+                        .filter(|&i| i > 0. && i <= u32::MAX as f64)
                         .ok_or("invalid iteration count")?,
                 )
             }
@@ -288,11 +286,12 @@ impl Animation {
                 }
                 (0, 0.)
             }
-            Some(count) if cycles >= u128::from(count) => {
+            Some(count) if ns >= (count * period as f64).round() as u128 => {
                 if !self.forwards && !self.scroll {
                     return;
                 }
-                (count - 1, 1.)
+                let last = (count.ceil() as u32) - 1;
+                (last, (count - f64::from(last)) as f32)
             }
             _ => {
                 *running |= !self.paused;
@@ -339,6 +338,27 @@ mod tests {
         assert!(a.set("animation-unknown", "any").is_err());
     }
 
+    #[test]
+    fn fractional_iterations_hold_the_partial_final_cycle() {
+        let frames = HashMap::from([(
+            "fade",
+            Keyframes::parse("from{opacity:0}to{opacity:1}").unwrap(),
+        )]);
+        let mut track =
+            Animations::parse("fade 1s linear 1.25 alternate forwards", &frames).unwrap();
+        let mut v = Visual::default();
+        let mut running = false;
+        track.apply(1.25, &mut v, &mut running);
+        assert_eq!(v.opacity, 0.75);
+        assert!(!running);
+        track.set("animation-iteration-count", ".25").unwrap();
+        track.set("animation-timeline", "scroll()").unwrap();
+        track.apply_scrolled(0., 0.5, &mut v, &mut running);
+        assert_eq!(v.opacity, 0.125);
+        track.apply_scrolled(0., 1., &mut v, &mut running);
+        assert_eq!(v.opacity, 0.25);
+        assert!(!running);
+    }
     #[test]
     fn combine_animations_and_pause_one() {
         let frames = HashMap::from([

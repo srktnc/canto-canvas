@@ -85,7 +85,7 @@ impl Patch {
 }
 
 mod timing;
-pub(crate) use timing::{Curve, Timing, list, time};
+pub(crate) use timing::{Curve, Timing, list, spring_step, time};
 #[derive(Default)]
 pub(crate) struct Transitions {
     bg: Timing,

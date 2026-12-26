@@ -1,7 +1,7 @@
 //! Time-based motion tools for custom canvas elements.
 //! All public clocks, including pointer samples, are measured in seconds.
 use crate::{
-    motion::{Mix, Timing},
+    motion::{Mix, Timing, spring_step},
     paint::{Path, Rect},
 };
 use kurbo::{BezPath, PathEl, Point};
@@ -33,6 +33,35 @@ impl Timeline {
         };
         a.mix(b, ease.ease((seconds - start) / (end - start)))
     }
+    /// Repeat over the first-to-last key interval. Alternate reverses each
+    /// second pass. Negative times wrap in the same coordinate system.
+    pub fn repeat(&self, seconds: f32, alternate: bool) -> f32 {
+        let (Some(first), Some(last)) = (self.0.first(), self.0.last()) else {
+            return 0.;
+        };
+        let duration = last.0 as f64 - first.0 as f64;
+        if duration == 0. || !seconds.is_finite() {
+            return first.1;
+        }
+        let phase = (seconds as f64 - first.0 as f64).rem_euclid(if alternate {
+            2. * duration
+        } else {
+            duration
+        });
+        let offset = if phase > duration {
+            2. * duration - phase
+        } else {
+            phase
+        };
+        self.sample((first.0 as f64 + offset) as f32)
+    }
+
+    /// Crossfade between two tracks sampled on the same clock.
+    pub fn blend(&self, other: &Self, seconds: f32, weight: f32) -> f32 {
+        self.sample(seconds)
+            .mix(other.sample(seconds), weight.clamp(0., 1.))
+    }
+
     pub fn stagger(&self, seconds: f32, index: usize, delay: f32) -> f32 {
         self.sample(seconds - delay * index as f32)
     }
@@ -78,6 +107,10 @@ impl DragSpring {
     pub fn position(&self) -> [f32; 2] {
         self.position
     }
+    /// Current velocity in logical units per second.
+    pub fn velocity(&self) -> [f32; 2] {
+        self.velocity
+    }
     pub fn drag(&mut self, p: [f32; 2], time: f32) {
         if !p.into_iter().all(f32::is_finite) || !time.is_finite() {
             return;
@@ -100,22 +133,25 @@ impl DragSpring {
         if self.last.is_some() || dt <= 0. || !dt.is_finite() {
             return;
         }
-        // Bounded substeps and implicit integration keep stiff springs stable.
-        let n = (dt * 120.).ceil().clamp(1., 120.) as usize;
-        let h = dt / n as f32;
-        for _ in 0..n {
-            for (axis, v) in self.velocity.iter_mut().enumerate() {
-                let p = &mut self.position[axis];
-                if let Some(t) = target {
-                    *v = (*v + h * self.stiffness * (t[axis] - *p))
-                        / (1. + h * self.damping + h * h * self.stiffness);
-                    *p += h * *v;
-                } else {
-                    let decay = (-self.damping * h).exp();
-                    *p += *v * (1. - decay) / self.damping;
-                    *v *= decay;
-                }
-            }
+        if target.is_some_and(|point| point.iter().any(|n| !n.is_finite())) {
+            return;
+        }
+        let dt = dt as f64;
+        let damping = self.damping as f64;
+        for axis in 0..2 {
+            let x = self.position[axis] as f64;
+            let v = self.velocity[axis] as f64;
+            let (next, velocity) = if let Some(point) = target {
+                let goal = point[axis] as f64;
+                let (offset, velocity) =
+                    spring_step(x - goal, v, self.stiffness as f64, damping, dt);
+                (goal + offset, velocity)
+            } else {
+                let exponent = -damping * dt;
+                (x - v * exponent.exp_m1() / damping, v * exponent.exp())
+            };
+            self.position[axis] = next as f32;
+            self.velocity[axis] = velocity as f32;
         }
     }
 }
@@ -207,6 +243,50 @@ mod tests {
         assert!(p.position()[0] > 10.);
         p.advance(3., Some([0., 0.]));
         assert!(p.position()[0].abs() < 0.01);
+    }
+    #[test]
+    fn release_is_independent_of_frame_pacing() {
+        for damping in [5., 20., 50.] {
+            for goal in [None, Some([18., -9.])] {
+                let simulate = |frames| {
+                    let mut p = DragSpring::new([0.; 2], 100., damping).unwrap();
+                    p.drag([0.; 2], 0.);
+                    p.drag([4., 8.], 0.1);
+                    p.release();
+                    for _ in 0..frames {
+                        p.advance(0.5 / frames as f32, goal);
+                    }
+                    [p.position(), p.velocity()]
+                };
+                let once = simulate(1);
+                for frames in [15, 30, 60] {
+                    for (a, b) in once
+                        .into_iter()
+                        .flatten()
+                        .zip(simulate(frames).into_iter().flatten())
+                    {
+                        assert!((a - b).abs() < 0.0002, "{a} vs {b}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn repeat_blend_and_initial_spring_velocity() {
+        let mut track = Timeline::default();
+        track.key(1., 0., "linear").unwrap();
+        track.key(3., 10., "linear").unwrap();
+        assert_eq!(track.repeat(0., false), 5.);
+        assert_eq!(track.repeat(3., true), 10.);
+        assert_eq!(track.repeat(4.5, true), 2.5);
+        assert_eq!(track.repeat(4.5, false), 7.5);
+        let mut spring = Timeline::default();
+        spring.key(0., 0., "spring(1, 100, 20, 10)").unwrap();
+        spring.key(1., 1., "linear").unwrap();
+        assert!((spring.sample(0.1) - (1. - (-1f32).exp())).abs() < 1e-6);
+        assert_eq!(track.blend(&spring, 2., 0.25), 4.);
+        assert!(spring.key(2., 1., "spring(1,2,3,4,5)").is_err());
     }
     #[test]
     fn svg_shape_validation() {

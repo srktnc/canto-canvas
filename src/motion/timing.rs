@@ -119,6 +119,7 @@ pub(crate) enum Curve {
         mass: f32,
         stiffness: f32,
         damping: f32,
+        velocity: f32,
     },
 }
 
@@ -171,12 +172,18 @@ impl Curve {
                 Self::Steps { n, first, jumps }
             }
             _ if let Some(values) = args("spring(") => {
-                let [mass, stiffness, damping]: [f32; 3] = values
+                let params = values
                     .split(',')
                     .map(scalar)
-                    .collect::<Result<Vec<_>, _>>()?
-                    .try_into()
-                    .map_err(|_| "expected spring(mass, stiffness, damping)")?;
+                    .collect::<Result<Vec<_>, _>>()?;
+                let &[mass, stiffness, damping, ref rest @ ..] = params.as_slice() else {
+                    return Err("expected spring(mass, stiffness, damping[, velocity])".into());
+                };
+                let velocity = match rest {
+                    [] => 0.,
+                    [v] => *v,
+                    _ => return Err("unexpected spring parameter".into()),
+                };
                 if mass <= 0. || stiffness <= 0. || damping < 0. {
                     return Err("invalid spring parameters".into());
                 }
@@ -184,6 +191,7 @@ impl Curve {
                     mass,
                     stiffness,
                     damping,
+                    velocity,
                 }
             }
             _ => return Err(format!("unsupported easing {s}")),
@@ -210,32 +218,51 @@ impl Curve {
                 }
                 cubic((lo + hi) * 0.5, y1, y2)
             }
-            // Unit step response from rest on a normalized timeline.
+            // Unit step response on a normalized timeline.
             Self::Spring {
                 mass,
                 stiffness,
                 damping,
+                velocity,
             } => {
                 if x == 0. || x == 1. {
                     return x;
                 }
-                let d = f64::from(damping) / (2. * f64::from(mass));
-                let w2 = f64::from(stiffness) / f64::from(mass);
-                let discriminant = d * d - w2;
-                let t = f64::from(x);
-                let remaining = if discriminant < 0. {
-                    let w = (-discriminant).sqrt();
-                    (-d * t).exp() * ((w * t).cos() + d / w * (w * t).sin())
-                } else if discriminant == 0. {
-                    (-d * t).exp() * (1. + d * t)
-                } else {
-                    let r = discriminant.sqrt();
-                    let fast = -d - r;
-                    let slow = w2 / fast;
-                    (slow * (fast * t).exp() - fast * (slow * t).exp()) / (2. * r)
-                };
-                (1. - remaining) as f32
+                let (offset, _) = spring_step(
+                    -1.,
+                    velocity.into(),
+                    stiffness as f64 / mass as f64,
+                    damping as f64 / mass as f64,
+                    x.into(),
+                );
+                (1. + offset) as f32
             }
         }
     }
+}
+
+/// Closed-form evolution of x'' + damping*x' + stiffness*x = 0.
+/// x is the signed displacement from a fixed target, with mass divided out.
+pub(crate) fn spring_step(x: f64, v: f64, stiffness: f64, damping: f64, t: f64) -> (f64, f64) {
+    let d = damping * 0.5;
+    let disc = d * d - stiffness;
+    if disc > 0. {
+        let root = disc.sqrt();
+        let fast = -d - root;
+        let slow = stiffness / fast;
+        let a = (v - fast * x) / (2. * root) * (slow * t).exp();
+        let b = (slow * x - v) / (2. * root) * (fast * t).exp();
+        return (a + b, slow * a + fast * b);
+    }
+    let (cos, sinc) = if disc == 0. {
+        (1., t)
+    } else {
+        let w = (-disc).sqrt();
+        ((w * t).cos(), (w * t).sin() / w)
+    };
+    let decay = (-d * t).exp();
+    (
+        decay * (x * cos + (v + d * x) * sinc),
+        decay * (v * cos - (stiffness * x + d * v) * sinc),
+    )
 }
