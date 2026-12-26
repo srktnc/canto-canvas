@@ -130,6 +130,8 @@ impl App {
                 component: component.take().ok_or("application already mounted")?,
                 canvas: Canvas::new(gpu),
                 cursor: (0., 0.),
+                last_size: None,
+                followup: false,
                 contacts: Contacts::default(),
                 modifiers: ModifiersState::empty(),
             })
@@ -140,6 +142,8 @@ struct AppScene {
     component: Component,
     canvas: Canvas,
     cursor: (f32, f32),
+    last_size: Option<(f32, f32)>,
+    followup: bool,
     contacts: Contacts,
     modifiers: ModifiersState,
 }
@@ -147,13 +151,23 @@ impl Scene for AppScene {
     fn render(&mut self, gpu: &Gpu, target: &wgpu::Texture, scale: f32) {
         self.component.sync();
         let ui = &mut self.component.ui;
+        let size = (
+            target.width() as f32 / scale,
+            target.height() as f32 / scale,
+        );
+        if self.last_size.replace(size) != Some(size) {
+            self.component
+                .events
+                .lifecycle(ui, EventKind::Resize(size.0, size.1));
+        }
         self.canvas.frame(gpu, target, scale, |c, r| {
             ui.layout(r.w, r.h);
             ui.draw(c, |_, _| {});
         });
+        self.followup = self.component.events.animations(ui);
     }
     fn animating(&self) -> bool {
-        self.component.pending() || self.component.ui.animating()
+        self.followup || self.component.pending() || self.component.ui.animating()
     }
     #[cfg(feature = "desktop")]
     fn accessible_ui(&self) -> Option<&Ui> {
@@ -191,6 +205,14 @@ impl Scene for AppScene {
                         Pointer::Up
                     },
                 );
+            }
+            WindowEvent::CursorLeft { .. } => events.leave(ui),
+            WindowEvent::MouseInput {
+                button: MouseButton::Right,
+                state,
+                ..
+            } if state.is_pressed() => {
+                events.context_menu(ui, x, y);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let (dx, dy) = match delta {

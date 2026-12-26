@@ -16,6 +16,12 @@ pub enum EventKind {
     PointerMove(f32, f32),
     PointerUp(f32, f32),
     PointerCancel,
+    PointerEnter,
+    PointerLeave,
+    ContextMenu(f32, f32),
+    DoubleClick,
+    Animation(super::animation::AnimationEvent),
+    Resize(f32, f32),
     Drag { x: f32, y: f32, dx: f32, dy: f32 },
     Wheel(f32, f32),
     KeyDown(Key, ModifiersState),
@@ -60,6 +66,8 @@ pub struct Events {
     listeners: HashMap<String, Vec<Listener>>,
     capture: Option<(usize, f32, f32)>,
     trap: Option<String>,
+    hovered: Option<usize>,
+    last_click: Option<(usize, f32, f32, super::Instant)>,
 }
 
 impl Ui {
@@ -223,7 +231,49 @@ impl Events {
             self.dispatch(ui, i, kind);
         }
     }
+    /// Drain the queue after a frame, before the next layout. Handlers may
+    /// change the tree, so dispatch from a snapshot of the current events.
+    pub fn animations(&mut self, ui: &mut Ui) -> bool {
+        if self.listeners.is_empty() {
+            drop(ui.drain_animation_events());
+            return false;
+        }
+        let pending: Vec<_> = ui.drain_animation_events().collect();
+        let any = !pending.is_empty();
+        for event in pending {
+            self.dispatch(ui, event.index, EventKind::Animation(event));
+        }
+        any
+    }
+    pub fn context_menu(&mut self, ui: &mut Ui, x: f32, y: f32) -> bool {
+        let Some(target) = ui.inspect_at(x, y) else {
+            return false;
+        };
+        self.last_click = None;
+        self.in_scope(ui, target)
+            && ui.interactive(target)
+            && self.dispatch(ui, target, EventKind::ContextMenu(x, y))
+    }
+    fn hover(&mut self, ui: &mut Ui, next: Option<usize>) {
+        if self.hovered == next {
+            return;
+        }
+        if let Some(old) = self.hovered.take() {
+            self.dispatch(ui, old, EventKind::PointerLeave);
+        }
+        self.hovered = next;
+        if let Some(i) = next {
+            self.dispatch(ui, i, EventKind::PointerEnter);
+        }
+    }
+    pub fn leave(&mut self, ui: &mut Ui) {
+        self.hover(ui, None);
+        ui.hover = None;
+        ui.cascade.hovered = None;
+    }
     pub fn cancel(&mut self, ui: &mut Ui) {
+        self.last_click = None;
+        self.leave(ui);
         ui.cancel();
         if let Some((i, _, _)) = self.capture.take() {
             self.dispatch(ui, i, EventKind::PointerCancel);
@@ -232,14 +282,15 @@ impl Events {
     /// A down captures the hit node until up or cancellation, including drags
     /// outside its bounds. Button activation still requires a release inside.
     pub fn pointer(&mut self, ui: &mut Ui, x: f32, y: f32, phase: Pointer) -> Option<Action> {
-        if phase == Pointer::Down {
+        if phase == Pointer::Down && self.capture.is_some() {
             self.cancel(ui);
         }
-        let target = self
-            .capture
-            .map(|c| c.0)
-            .or_else(|| ui.inspect_at(x, y))
-            .unwrap_or(0);
+        let hit = ui.inspect_at(x, y);
+        self.hover(
+            ui,
+            hit.filter(|&i| self.in_scope(ui, i) && ui.interactive(i)),
+        );
+        let target = self.capture.map(|c| c.0).or(hit).unwrap_or(0);
         if target >= ui.elements.len() || !self.in_scope(ui, target) || !ui.interactive(target) {
             self.cancel(ui);
             return None;
@@ -277,6 +328,7 @@ impl Events {
             Pointer::Up => self.capture = None,
         }
         let old = ui.focus;
+        let release = phase == Pointer::Up;
         let action = ui.pointer(x, y, phase);
         if self.trap.is_some() && ui.focus.is_none_or(|i| !self.focusable(ui, i)) {
             ui.focus = old;
@@ -284,6 +336,23 @@ impl Events {
         self.changed_focus(ui, old);
         if let Some(a) = &action {
             self.notify_action(ui, a);
+        }
+        if let Some(Action::Click(id)) = &action
+            && let Some(&i) = ui.index.get(id)
+        {
+            let now = super::Instant::now();
+            if self.last_click.is_some_and(|(last, px, py, t)| {
+                last == i
+                    && (x - px).hypot(y - py) <= 4.
+                    && now.duration_since(t) <= std::time::Duration::from_millis(400)
+            }) {
+                self.last_click = None;
+                self.dispatch(ui, i, EventKind::DoubleClick);
+            } else {
+                self.last_click = Some((i, x, y, now));
+            }
+        } else if release {
+            self.last_click = None;
         }
         action
     }
@@ -449,4 +518,36 @@ mod tests {
         assert_eq!(ev.pointer(&mut ui, x, y, Pointer::Up), None);
         assert_eq!(*log.borrow(), [400., 0.]);
     }
+}
+
+#[test]
+fn hover_context_and_animation_notify_the_same_target() {
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+    let mut ui = Ui::parse(
+        "<Window><Button id='a'/></Window>",
+        "Button{height:32px;animation:fade 1s linear}@keyframes fade{from{opacity:0}to{opacity:1}}",
+    )
+    .unwrap();
+    ui.try_layout(200., 200.).unwrap();
+    let mut events = Events::default();
+    let log = Rc::new(RefCell::new(vec![]));
+    let seen = log.clone();
+    events.on("a", EventPhase::Bubble, move |e, _| {
+        let value = match e.kind {
+            EventKind::PointerEnter => "enter",
+            EventKind::PointerLeave => "leave",
+            EventKind::ContextMenu(..) => "context",
+            EventKind::Animation(_) => "animation",
+            _ => return,
+        };
+        seen.borrow_mut().push(value);
+    });
+    events.pointer(&mut ui, 8., 8., Pointer::Move);
+    events.pointer(&mut ui, 9., 8., Pointer::Move);
+    events.context_menu(&mut ui, 9., 8.);
+    events.leave(&mut ui);
+    ui.advance_animations(Duration::ZERO);
+    assert!(events.animations(&mut ui));
+    assert!(!events.animations(&mut ui));
+    assert_eq!(*log.borrow(), ["enter", "context", "leave", "animation"]);
 }
