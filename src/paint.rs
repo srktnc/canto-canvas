@@ -1,3 +1,4 @@
+pub mod graph;
 mod display;
 pub use display::DisplayList;
 mod atlas;
