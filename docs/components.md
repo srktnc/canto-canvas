@@ -88,7 +88,45 @@ The imported `panel.ui` can provide a default slot and named slots. Slot content
 </Component>
 ```
 
-Supported props are `String`, `i32`, `u32`, `usize`, `f32`, `bool` and `Vec<String>`. Escape angle brackets in XML attributes. Included fragments share the component's prop namespace. Use simple prop names in text, `bind-value` on a Slider and `bind-checked` on a Button. Other dynamic attributes and arbitrary Rust expressions are unsupported. Conditions and lists are evaluated when `render` is called. Re-render for structural changes. Repeated nodes must be ID-free. Avoid sibling or position-dependent selectors with conditional or repeated nodes. Scoped styles take ordinary rules. Put at-rules in the global stylesheet.
+Supported props are `String`, `i32`, `u32`, `usize`, `f32`, `bool` and `Vec<String>`. Escape angle brackets in XML attributes. Included fragments share the component's prop namespace. Use simple prop names in text, `bind-value` on a Slider and `bind-checked` on a Button. Other dynamic attributes and arbitrary Rust expressions are unsupported. Avoid sibling or position-dependent selectors with conditional or repeated nodes. Scoped styles take ordinary rules. Put at-rules in the global stylesheet.
+
+## Reactive conditions and keyed lists
+
+The compiler emits both `render(&props)` for snapshots and `reconcile(&props, previous)` for mounted views. Give each loop a key when its body contains IDs or interactive controls. The key is the current string item and must be unique and nonblank within its list. Unkeyed loops still accept duplicate values and require ID-free bodies.
+
+```xml
+<Component>
+    <Prop name="visible" type="bool"/>
+    <Prop name="rows" type="Vec&lt;String&gt;"/>
+    <Window>
+        <Box if="visible">
+            <Button each="row in rows" key="row" id="pick" on-click="Pick">{row}</Button>
+        </Box>
+    </Window>
+</Component>
+```
+
+Compile the XML as the `list` module using the build script above. Mount outside a signal batch. The closure reads the latest props, and the app reconciles changes before layout.
+
+```rust
+use canto_canvas::{compiler::row_id, prelude::*};
+
+let props = signal(list::Props {
+    rows: vec!["Alice".into(), "Sam".into()],
+    visible: true,
+});
+let reader = props.clone();
+let mut view = App::reactive(move || reader.get(), list::reconcile).build()?;
+let sam = row_id("pick", &["Sam"]);
+view.events.focus(&mut view.ui, &sam);
+props.update(|p| p.rows.reverse());
+view.try_sync()?;
+assert_eq!(view.ui.focused_id(), Some(sam.as_str()));
+```
+
+Use `row_id("pick", &[outer, inner])` for nested loops. In a root listener, `row_keys(&event.target, "pick")` from `canto_canvas::compiler` returns the path, including keys with spaces, punctuation or Unicode. The compiler reserves the `@` prefix for generated IDs in keyed views. Changing a string key creates a new row. Use keyed click and slide events for per-row edits. The compiler rejects two-way bindings inside repeated rows because those props are shared scalars.
+
+Reconciliation constructs a candidate tree and restores named controls by ID and tag. Focus, scroll position, checked state, slider values and unchanged text selections follow surviving controls. Generated two-way bindings then apply current props. Structural updates can rebuild layout and restart animations. For frequent text-only changes, use `bind_text` on a mounted view. See the [executable list checks](../tests/keyed_xml.rs) and [component lifecycle](runtime.md#components).
 
 ## Local reactive state
 

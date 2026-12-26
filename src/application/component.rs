@@ -1,7 +1,7 @@
 //! A mounted view owns its listener and effect lifetimes.
 use super::Context;
 use crate::{
-    reactive::{Scope, effect},
+    reactive::{Scope, effect, untracked},
     ui::{
         Ui,
         events::{EventKind, Events},
@@ -15,17 +15,17 @@ use std::{
 };
 
 type Render = Box<dyn FnMut(&Ui) -> Option<Result<Ui, String>>>;
-type Binding = Box<dyn FnMut(&mut Ui) -> bool>;
+type Binding = Box<dyn FnMut(&mut Ui, bool) -> bool>;
 
 /// The owner applies pending signal changes before layout. Running effects
 /// never need to reborrow the Ui that is currently dispatching an event.
 pub struct Component {
     pub ui: Ui,
     pub events: Events,
+    nodes: KeyedList<String, ()>,
     pub context: Context<'static>,
     bindings: Vec<Binding>,
     render: Option<Render>,
-    nodes: KeyedList<String, ()>,
     pending: Rc<Cell<bool>>,
 }
 
@@ -84,19 +84,24 @@ impl Component {
     /// The first application happens at the next sync.
     pub fn bind<T: 'static>(
         &mut self,
-        mut read: impl FnMut() -> T + 'static,
+        read: impl FnMut() -> T + 'static,
         mut apply: impl FnMut(&mut Ui, T) + 'static,
     ) {
         let pending = Rc::new(RefCell::new(None));
         let output = pending.clone();
         let dirty = self.pending.clone();
+        let read = Rc::new(RefCell::new(read));
+        let tracked = read.clone();
         self.context.scope.keep(effect(move || {
-            let next = read();
+            let next = tracked.borrow_mut()();
             output.replace(Some(next));
             dirty.set(true);
         }));
-        self.bindings.push(Box::new(move |ui| {
-            let value = pending.take();
+        self.bindings.push(Box::new(move |ui, replaced| {
+            // A new tree also needs current values from unchanged bindings.
+            let value = pending
+                .take()
+                .or_else(|| replaced.then(|| untracked(&mut *read.borrow_mut())));
             if let Some(value) = value {
                 apply(ui, value);
                 true
@@ -170,8 +175,9 @@ impl Component {
                 .child_lifecycle(&mut self.ui, Some(&old), EventKind::Mount);
             changed = true;
         }
+        let replaced = changed;
         for apply in &mut self.bindings {
-            changed |= apply(&mut self.ui);
+            changed |= apply(&mut self.ui, replaced);
         }
         if changed {
             self.events.lifecycle(&mut self.ui, EventKind::Update);

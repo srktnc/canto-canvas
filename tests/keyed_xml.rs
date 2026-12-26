@@ -39,6 +39,7 @@ fn generated_list_reconciles_at_sync() -> Result<(), String> {
             EventKind::Blur => seen.borrow_mut().push("blur"),
             _ => (),
         })
+        .setup(|view| view.bind_text("group", || "Members"))
         .build()?;
     let clean = log.clone();
     view.node_scope(&id)
@@ -73,6 +74,7 @@ fn generated_list_reconciles_at_sync() -> Result<(), String> {
     });
     assert!(view.try_sync()?);
     assert_eq!(view.ui.elements().len(), 3);
+    assert_eq!(view.ui.get("group").unwrap().text, "Members");
     props.update(|p| p.rows.push(row.into()));
     assert!(view.try_sync()?);
     assert!(!view.ui.get(&id).unwrap().checked);
@@ -95,4 +97,39 @@ fn nested_keys_use_unambiguous_paths() {
     for bad in ["key=\"other\"", "", "bind-checked=\"visible\" key=\"row\""] {
         assert!(compile(&xml.replace("key=\"row\"", bad), "").is_err());
     }
+}
+
+#[test]
+fn pointer_capture_tracks_a_moved_row_and_cancels_on_removal() -> Result<(), String> {
+    let props = signal(list::Props {
+        amount: 0.5,
+        visible: true,
+        rows: vec!["A".into(), "B".into()],
+    });
+    let read = props.clone();
+    let id = row_id("pick", &["A"]);
+    let cancels = Rc::new(RefCell::new(0));
+    let seen = cancels.clone();
+    let mut view = App::reactive(move || read.get(), list::reconcile)
+        .on(id.clone(), EventPhase::Bubble, move |e, _| {
+            if e.kind == EventKind::PointerCancel {
+                *seen.borrow_mut() += 1;
+            }
+        })
+        .build()?;
+    let (x, y) = view.ui.get(&id).unwrap().bounds.center();
+    view.events.pointer(&mut view.ui, x, y, Pointer::Down);
+    props.update(|p| p.rows.reverse());
+    assert!(view.try_sync()?);
+    let (x, y) = view.ui.get(&id).unwrap().bounds.center();
+    assert_eq!(
+        view.events.pointer(&mut view.ui, x, y, Pointer::Up),
+        Some(Action::Click(id.clone()))
+    );
+    view.events.pointer(&mut view.ui, x, y, Pointer::Down);
+    props.update(|p| p.rows.clear());
+    assert!(view.try_sync()?);
+    assert_eq!(*cancels.borrow(), 1);
+    assert_eq!(view.events.pointer(&mut view.ui, x, y, Pointer::Up), None);
+    Ok(())
 }

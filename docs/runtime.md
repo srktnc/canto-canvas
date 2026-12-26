@@ -40,7 +40,9 @@ component.bind_text("total", move || count.get())?;
 component.sync();
 ```
 
-`KeyedList<K,T>` stores row state in display order. Pass stable keys to `reconcile` and create the state for each new key in its mount closure. Use the supplied scope to own row effects and cleanup callbacks. Reordering preserves state and removing a key drops its scope. A duplicate returns the conflicting key before any changes. Use `get_mut` for row updates and `iter` to supply the ordered data to your renderer. This manages state independently of the compiler's positional XML `each` expansion.
+`KeyedList<K,T>` stores row state in display order. Pass stable keys to `reconcile` and create the state for each new key in its mount closure. Use the supplied scope to own row effects and cleanup callbacks. Reordering preserves state and removing a key drops its scope. A duplicate returns the conflicting key before any changes. Use `get_mut` for row updates and `iter` to supply the ordered data to your renderer. Mounted [keyed XML rows](components.md#reactive-conditions-and-keyed-lists) use this same scope lifetime. Call `component.node_scope(&id)` to attach effects and cleanup to a named control. Removing the control or changing its tag releases that scope. A later insertion with the same ID gets a fresh scope.
+
+For generated views, `Component::reactive(read, view::reconcile, events)` and `App::reactive(read, view::reconcile)` track reads and batch tree replacement until `try_sync()`. A failed render returns an error and keeps the previous tree mounted. The next valid props change can recover. The native runner calls `sync()` and logs errors. A named child receives local Mount and Unmount notifications. Surviving controls keep their scopes and active pointer capture across moves. The root receives one Update per successful flush. Independent bindings are reapplied after replacement, so keep their read closures free of side effects.
 
 ## Desktop accessibility
 
