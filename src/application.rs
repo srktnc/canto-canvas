@@ -1,5 +1,8 @@
 //! Local application state. The host owns navigation, plugin lifetimes and
 //! background work. No global registry, executor or window is required.
+mod component;
+pub use component::{Component, KeyedList};
+
 use crate::{
     design::{Rule, validate},
     reactive::{Effect, Scope, Signal, effect, signal},

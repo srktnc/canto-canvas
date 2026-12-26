@@ -184,6 +184,7 @@ impl Events {
         if !self.focusable(ui, i) {
             return false;
         }
+        ui.focus_visible = true;
         let old = ui.focus.replace(i);
         self.changed_focus(ui, old);
         true
@@ -205,6 +206,7 @@ impl Events {
             return false;
         };
         self.cancel(ui);
+        ui.focus_visible = true;
         if ui.focus.is_none_or(|i| !self.focusable(ui, i)) {
             let before = ui.focus.replace(first);
             self.changed_focus(ui, before);
@@ -308,6 +310,7 @@ impl Events {
         if !self.dispatch(ui, target, EventKind::KeyDown(key.clone(), modifiers)) {
             return None;
         }
+        ui.focus_visible = true;
         if key == Key::Named(NamedKey::Tab) {
             let len = ui.elements.len();
             let backwards = modifiers.shift_key();
