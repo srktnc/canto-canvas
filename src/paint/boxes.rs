@@ -176,7 +176,7 @@ type RunKey = (u64, usize, u32, u32, u32, TextureFormat);
 pub(super) struct Boxes {
     active: Option<RunKey>,
     // Least-recently used runs come first. The count cap bounds bundle metadata.
-    idle: std::collections::VecDeque<(RunKey, Pipeline)>,
+    idle: std::collections::VecDeque<(Option<RunKey>, Pipeline)>,
     budget: Option<u64>,
     program: Option<(TextureFormat, wgpu::RenderPipeline)>,
     pipeline: Option<Pipeline>,
@@ -208,22 +208,26 @@ impl Boxes {
         if self.active == key {
             return key.is_some();
         }
-        let hit = key
-            .and_then(|k| self.idle.iter().position(|(stored, _)| *stored == k))
+        // Keep a scratch slot for transient runs between retained groups.
+        // A scratch hit only reuses storage, never the instance contents.
+        let hit = self
+            .idle
+            .iter()
+            .position(|(stored, _)| *stored == key)
             .and_then(|i| self.idle.remove(i));
-        if let Some(previous) = self.active.take()
-            && let Some(p) = self.pipeline.take()
-        {
-            self.idle.push_back((previous, p));
-            self.trim();
+        if let Some(p) = self.pipeline.take() {
+            self.idle.push_back((self.active, p));
         }
         self.active = key;
-        if let Some((_, p)) = hit {
-            self.pipeline = Some(p);
-            true
-        } else {
-            false
+        let reused = hit.is_some() && key.is_some();
+        self.pipeline = hit.map(|(_, p)| p);
+        if self.pipeline.is_none()
+            && (self.idle.len() > 7 || self.idle_bytes() > self.budget.unwrap_or(16 * 1024 * 1024))
+        {
+            self.pipeline = self.idle.pop_front().map(|(_, p)| p);
         }
+        self.trim();
+        reused
     }
     pub fn push(&mut self, instance: Instance) {
         self.data.push(instance)
@@ -462,6 +466,30 @@ mod gpu_tests {
         let moved = read_rgba(&gpu, &target).unwrap();
         assert_eq!(pixel(&moved, 8, 72), [255, 0, 0, 255]);
         assert_eq!(pixel(&moved, 8, 12), [0, 0, 0, 255]);
+    }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn static_and_dynamic_runs_reuse_separate_buffers() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let target = surface(&gpu);
+        let mut canvas = Canvas::new(&gpu);
+        let row = "<Box/>".repeat(16);
+        let mut ui=Ui::parse(&format!("<Window><Strip>{row}</Strip><Strip class='dynamic'>{row}</Strip></Window>"),
+            "Strip{flex-direction:row;height:16px} Box{width:16px;height:16px;background:red} .dynamic Box{background:blue} .dynamic Box:hover{background:white}").unwrap();
+        ui.layout(256., 64.);
+        for _ in 0..2 {
+            canvas.frame(&gpu, &target, 2., |c, _| {
+                ui.draw_at(c, Duration::ZERO, |_, _| {})
+            });
+        }
+        let stats = canvas.batch_stats();
+        assert_eq!(
+            (stats.draws, stats.reused, stats.uploaded_instances),
+            (2, 16, 0)
+        );
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&pixels, 8, 12), [255, 0, 0, 255]);
+        assert_eq!(pixel(&pixels, 8, 48), [0, 0, 255, 255]);
     }
     #[test]
     #[ignore = "requires a GPU"]
