@@ -4,6 +4,8 @@ use image::{AnimationDecoder, ImageDecoder, ImageFormat, ImageReader, Limits};
 use resvg::tiny_skia::{IntSize, Pixmap};
 use std::{collections::VecDeque, io::Cursor, time::Duration};
 
+mod stream;
+pub use stream::JpegPreview;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 fn limits() -> Limits {
     let mut l = Limits::default();
