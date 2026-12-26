@@ -24,6 +24,7 @@ mod values;
 mod visual;
 pub mod widgets;
 
+pub mod app;
 pub mod application;
 pub mod design;
 pub mod input;
@@ -36,3 +37,15 @@ pub mod player;
     not(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
 ))]
 pub mod terminal;
+/// Common types for declarative applications.
+pub mod prelude {
+    pub use crate::{
+        app::App,
+        application::{Component, KeyedList},
+        reactive::{Signal, batch, computed, effect, signal},
+        ui::{
+            Action, Pointer, Ui,
+            events::{Event, EventKind, EventPhase, Events, Key, ModifiersState, NamedKey},
+        },
+    };
+}

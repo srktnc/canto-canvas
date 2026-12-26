@@ -1,3 +1,8 @@
+pub mod animation;
+mod cascade;
+pub mod events;
+pub mod text;
+pub use cascade::LayoutStats;
 mod cache;
 mod software;
 pub use cache::{Damage, SurfaceCache, SurfacePool, layout_previews};
@@ -102,9 +107,12 @@ pub struct Ui {
     revision: u64,
     stats: SceneStats,
     fonts: crate::typography::Fonts,
+    paragraphs: HashMap<usize, text::Paragraph>,
     selection: Option<(usize, usize, usize)>,
     selecting: bool,
     sheet: Sheet,
+    cascade: cascade::Cascade,
+    focus_visible: bool,
     dark: bool,
     focus: Option<usize>,
     elements: Vec<Element>,
@@ -115,6 +123,7 @@ pub struct Ui {
     running: bool,
     epoch: Option<Instant>,
     animation_start: Option<f64>,
+    playback: animation::Playback,
 }
 impl Ui {
     pub fn parse(xml: &str, css: &str) -> Result<Self, String> {
@@ -127,6 +136,7 @@ impl Ui {
         sheet.filters = crate::visual::Filters::parse(svg)?;
         let mut ui = Self::empty(sheet);
         ui.build(doc.root_element(), None)?;
+        ui.cascade.xml = true;
         ui.refresh_dynamic();
         Ok(ui)
     }
@@ -140,9 +150,12 @@ impl Ui {
             stats: SceneStats::default(),
             tree: TaffyTree::new(),
             fonts: Default::default(),
+            paragraphs: HashMap::new(),
             selection: None,
             selecting: false,
             sheet,
+            cascade: Default::default(),
+            focus_visible: false,
             dark: true,
             focus: None,
             elements: vec![],
@@ -153,9 +166,11 @@ impl Ui {
             running: false,
             epoch: None,
             animation_start: Some(0.),
+            playback: Default::default(),
         }
     }
     fn refresh_dynamic(&mut self) {
+        self.playback.changed(&self.elements);
         self.active.clear();
         self.active.extend(
             self.elements
@@ -189,6 +204,7 @@ impl Ui {
         parent: Option<usize>,
     ) -> Result<NodeId, String> {
         let index = self.elements.len();
+        self.retain_attributes(index, el)?;
         let before = self.sheet.generated(el, true)?;
         let after = self.sheet.generated(el, false)?;
         let text = el.text().unwrap_or("").trim();
@@ -259,7 +275,7 @@ impl Ui {
             return false;
         };
         let el = &mut self.elements[index];
-        if el.text != text {
+        if self.paragraphs.remove(&index).is_some() || el.text != text {
             self.revision = revision();
             el.dirty = true;
             text.clone_into(&mut el.text);
@@ -279,13 +295,27 @@ impl Ui {
         }
     }
     pub fn try_layout(&mut self, w: f32, h: f32) -> Result<(), String> {
-        if self.size == Some((w, h)) {
+        self.match_changes();
+        let restyle = self.cascade.dirty.is_some();
+        if !restyle && self.size == Some((w, h)) {
             return Ok(());
         }
-        // Text edits already invalidate the affected Taffy ancestors. At a
-        // stable viewport we can keep ordering, styles and unrelated matrices.
-        if self.text_viewport.take() == Some((w, h)) && !self.sheet.parent_dependent {
-            self.measure_layout(w, h, true);
+        self.cascade.stats = LayoutStats::default();
+        // Stable viewports reuse Taffy's caches and unaffected world matrices.
+        let text_only = self.text_viewport.take() == Some((w, h)) && !restyle;
+        let local = restyle && self.size == Some((w, h)) && !self.sheet.parent_dependent;
+        let changes = if local {
+            self.resolve_changes(w, h, 0)?
+        } else {
+            Default::default()
+        };
+        if (text_only && !self.sheet.parent_dependent)
+            || (local && !changes.reorder && !self.elements[0].dirty && !self.sheet.depth_order)
+        {
+            if text_only || changes.measure {
+                self.measure_layout(w, h, true);
+            }
+            self.cascade.dirty = None;
             self.refresh_dynamic();
             self.size = Some((w, h));
             let mut start = 0;
@@ -302,47 +332,19 @@ impl Ui {
         }
         // All fixed declarations were resolved when the tree was built.
         // Percentage dimensions without math are handled directly by Taffy.
-        if !self.sheet.responsive && !self.sheet.parent_dependent {
+        if local || (!restyle && !self.sheet.responsive && !self.sheet.parent_dependent) {
             self.measure_layout(w, h, false);
         } else {
             for pass in 0..=usize::from(self.sheet.parent_dependent) {
-                let mut next = Vec::with_capacity(self.elements.len());
-                let mut ctx = crate::values::Context {
-                    viewport: (w, h),
-                    parent: (w, h),
-                    dark: self.dark,
-                    ..Default::default()
-                };
-                for el in &self.elements {
-                    if pass > 0
-                        && let Some(i) = el.parent
-                    {
-                        let r = self.elements[i].content;
-                        ctx.parent = (r.w, r.h)
-                    }
-                    let style = self
-                        .sheet
-                        .resolve(&el.rules, el.parent.map(|i| &next[i]), ctx)?;
-                    style.validate_projection(el.parent.is_none() && el.tag == "ProjectedScene")?;
-                    if el.parent.is_none() {
-                        ctx.root = style.size;
-                    }
-                    next.push(style);
-                }
-                for (i, style) in next.into_iter().enumerate() {
-                    let el = &mut self.elements[i];
-                    if el.motion.is_none() {
-                        el.visual = style.base;
-                    }
-                    el.style = style;
-                    self.tree
-                        .set_style(el.node, el.style.layout.clone())
-                        .unwrap();
-                }
+                self.resolve_changes(w, h, pass)?;
                 self.measure_layout(w, h, false);
             }
         }
-        if self.size.is_none() || self.sheet.responsive || self.sheet.parent_dependent {
+        if self.cascade.dirty.is_some()
+            || self.size.is_none()
+            || self.sheet.responsive
+            || self.sheet.parent_dependent
+        {
             for i in 0..self.elements.len() {
                 let (prev, rest) = self.elements.split_at_mut(i + 1);
                 prev[i]
@@ -350,6 +352,7 @@ impl Ui {
                     .sort_by_key(|j| (rest[*j - i - 1].style.z, rest[*j - i - 1].style.order, *j));
             }
         }
+        self.cascade.dirty = None;
         self.refresh_dynamic();
         self.size = Some((w, h));
         self.update_transforms();
@@ -357,8 +360,15 @@ impl Ui {
     }
     fn measure_layout(&mut self, w: f32, h: f32, text_only: bool) {
         if !text_only {
+            for p in self.paragraphs.values() {
+                p.invalidate();
+            }
             // Keep tree indices stable for DOM selectors. Only reorder Taffy's layout inputs.
-            if self.size.is_none() || self.sheet.responsive || self.sheet.parent_dependent {
+            if self.cascade.dirty.is_some()
+                || self.size.is_none()
+                || self.sheet.responsive
+                || self.sheet.parent_dependent
+            {
                 for el in &self.elements {
                     if el.children.len() < 2 {
                         continue;
@@ -380,6 +390,7 @@ impl Ui {
             self.tree.set_style(root.node, style).unwrap();
         }
         let root = &self.elements[0];
+        self.cascade.stats.layout_passes += 1;
         self.tree
             .compute_layout_with_measure(
                 root.node,
@@ -388,7 +399,9 @@ impl Ui {
                     height: AvailableSpace::Definite(h),
                 },
                 |inputs, _, index, style| {
-                    let el = &self.elements[*index.unwrap()];
+                    self.cascade.stats.leaves_measured += 1;
+                    let index = *index.unwrap();
+                    let el = &self.elements[index];
                     taffy::compute_leaf_layout(
                         inputs,
                         style,
@@ -400,8 +413,13 @@ impl Ui {
                                 _ => None,
                             });
                             let s = &el.style;
-                            let (width, height) =
-                                s.text.measure(&self.fonts, &el.text, s.size, s.weight, max);
+                            let (width, height) = if let Some(p) =
+                                self.paragraphs.get(&index).filter(|p| p.text() == el.text)
+                            {
+                                p.measure(&self.fonts, s, max)
+                            } else {
+                                s.text.measure(&self.fonts, &el.text, s.size, s.weight, max)
+                            };
                             Size { width, height }
                         },
                     )
@@ -579,6 +597,9 @@ impl Ui {
     }
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Element> {
         let i = *self.index.get(id)?;
+        if self.sheet.live {
+            self.request_rematch(i);
+        }
         self.revision = revision();
         self.elements[i].dirty = true;
         Some(&mut self.elements[i])
@@ -599,6 +620,7 @@ impl Ui {
     pub fn cancel(&mut self) {
         self.pressed = None;
         self.hover = None;
+        self.cascade.hovered = None;
         self.selecting = false;
     }
     fn hit(&self, i: usize, x: f32, y: f32, accept: fn(&Element) -> bool) -> Option<usize> {
@@ -630,6 +652,9 @@ impl Ui {
     fn text_index(&self, i: usize, x: f32, y: f32) -> usize {
         let el = &self.elements[i];
         let (x, y) = el.local(self.world(i), x, y).unwrap_or_default();
+        if let Some(p) = self.paragraphs.get(&i).filter(|p| p.text() == el.text) {
+            return p.hit(&self.fonts, &el.style, el.content, x, y).0;
+        }
         el.style
             .text
             .index_at(&self.fonts, el.content, &el.text, &el.style, x, y)
@@ -639,6 +664,9 @@ impl Ui {
         self.elements[i].text.get(a.min(b)..a.max(b))
     }
     pub fn pointer(&mut self, x: f32, y: f32, phase: Pointer) -> Option<Action> {
+        if self.sheet.live {
+            self.cascade.hovered = self.hit(0, x, y, |el| !el.disabled);
+        }
         self.hover = self.hit(0, x, y, |el| {
             !el.disabled && matches!(el.tag.as_str(), "Button" | "Slider")
         });
@@ -665,6 +693,7 @@ impl Ui {
             }
         }
         if phase == Pointer::Down {
+            self.focus_visible = false;
             self.pressed = self.hover;
             self.focus = self.hover;
         }
@@ -688,12 +717,8 @@ impl Ui {
     pub fn animating(&self) -> bool {
         self.running
     }
-    /// Replay keyframes on the next draw, preserving state transitions.
-    pub fn restart_animations(&mut self) {
-        self.animation_start = None;
-        self.running = true;
-    }
     fn update(&mut self, now: f64) {
+        self.sync_cascade();
         let elapsed = (now - *self.animation_start.get_or_insert(now)).max(0.);
         self.running = false;
         self.stats = SceneStats {
@@ -701,7 +726,11 @@ impl Ui {
             transforms: 0,
         };
         if let Some(t) = &mut self.scrolling {
-            let u = ((now - *t.start.get_or_insert(now)) / 0.22).clamp(0., 1.) as f32;
+            let u = if self.playback.reduced {
+                1.
+            } else {
+                ((now - *t.start.get_or_insert(now)) / 0.22).clamp(0., 1.) as f32
+            };
             let progress = 1. - (1. - u).powi(3);
             let el = &mut self.elements[t.index];
             el.scroll = (
@@ -732,25 +761,28 @@ impl Ui {
             if self.pressed == Some(i) {
                 s.active.apply(&mut target)
             }
-            let motion = el.motion.get_or_insert_with(|| Motion::new(target));
-            el.visual = motion.update(target, &s.transitions, now, &mut self.running);
-            if el.progress > 0. {
-                s.animation
-                    .apply_scrolled(elapsed, el.progress, &mut el.visual, &mut self.running)
+            if self.playback.reduced {
+                el.motion = Some(Motion::new(target));
+                el.layout_motion = Default::default();
+                el.visual = target;
             } else {
-                s.animation
-                    .apply(elapsed, &mut el.visual, &mut self.running)
+                let motion = el.motion.get_or_insert_with(|| Motion::new(target));
+                el.visual = motion.update(target, &s.transitions, now, &mut self.running);
             }
-            s.path.apply(&mut el.visual);
-            el.layout_motion.apply(
-                el.bounds,
-                s.layout_transition,
-                now,
-                &mut el.visual,
-                &mut self.running,
-            );
+            self.playback.sample(i, el, elapsed, &mut self.running);
+            el.style.path.apply(&mut el.visual);
+            if !self.playback.reduced {
+                el.layout_motion.apply(
+                    el.bounds,
+                    el.style.layout_transition,
+                    now,
+                    &mut el.visual,
+                    &mut self.running,
+                );
+            }
             el.dirty |= !old.same_geometry(&el.visual);
         }
+        self.playback.has_frame = true;
         // Nodes are stored in preorder. A dirty ancestor already covers its
         // descendants. No work is required for clean sibling subtrees.
         for j in 0..self.active.len() {
@@ -940,8 +972,12 @@ impl Ui {
                 .selection
                 .filter(|(i, _, _)| *i == index)
                 .map(|(_, a, b)| a.min(b)..a.max(b));
-            s.text
-                .draw(&self.fonts, c, el.content, &el.text, s, selection);
+            if let Some(p) = self.paragraphs.get(&index).filter(|p| p.text() == el.text) {
+                p.draw(&self.fonts, c, el.content, s, selection);
+            } else {
+                s.text
+                    .draw(&self.fonts, c, el.content, &el.text, s, selection);
+            }
         }
         if el.tag == "Slider" {
             let (x, y) = (r.x + 7., r.center().1);
