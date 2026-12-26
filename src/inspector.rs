@@ -14,11 +14,27 @@ const INK: &str = "f3f3ff";
 const ACCENT: &str = "ccb5ff";
 const MINT: &str = "78edc6";
 
+/// One frame of CPU and renderer counters. Layout counters describe the last
+/// layout that actually ran and are unchanged when that result is reused.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct FrameSample {
+    pub cpu_ms: f32,
+    pub draws: usize,
+    pub instances: usize,
+    pub reused: usize,
+    pub uploads: usize,
+    pub transforms: usize,
+    pub sampled: usize,
+    pub instance_buffer_bytes: u64,
+    pub last_styles_resolved: usize,
+    pub last_layout_passes: usize,
+    pub last_leaves_measured: usize,
+}
 #[derive(Default)]
 pub struct Inspector {
     visible: bool,
     times: VecDeque<f32>,
-    frames: VecDeque<serde_json::Value>,
+    frames: VecDeque<FrameSample>,
     events: VecDeque<&'static str>,
     performance: bool,
 }
@@ -118,9 +134,25 @@ impl Inspector {
             self.events.push_back(kind);
         }
     }
+    pub fn frames(&self) -> impl ExactSizeIterator<Item = &FrameSample> {
+        self.frames.iter()
+    }
+    /// Nearest-rank p50 and p95 over at most 60 frames. No heap allocation.
+    pub fn cpu_percentiles(&self) -> Option<[f32; 2]> {
+        let n = self.times.len();
+        if n == 0 {
+            return None;
+        }
+        let mut data = [0.; HISTORY];
+        for (out, value) in data.iter_mut().zip(&self.times) {
+            *out = *value;
+        }
+        data[..n].sort_unstable_by(f32::total_cmp);
+        Some([data[n.div_ceil(2) - 1], data[(95 * n).div_ceil(100) - 1]])
+    }
     /// The CPU duration excludes the inspector, GPU execution and presentation.
     pub fn trace(&self) -> serde_json::Value {
-        serde_json::json!({"version":1,"frames":self.frames,"recent_events":self.events})
+        serde_json::json!({"version":1,"frames":self.frames,"cpu_p50_p95_ms":self.cpu_percentiles(),"recent_events":self.events})
     }
 
     /// Pass CPU time spent generating this frame's draw commands before inspection.
@@ -139,7 +171,20 @@ impl Inspector {
         if self.frames.len() == HISTORY {
             self.frames.pop_front();
         }
-        self.frames.push_back(serde_json::json!({"cpu_ms":ms,"draws":b.draws,"instances":b.instances,"reused":b.reused,"uploads":b.uploaded_instances,"transforms":scene.transforms,"sampled":scene.sampled}));
+        let layout = ui.layout_stats();
+        self.frames.push_back(FrameSample {
+            cpu_ms: ms,
+            draws: b.draws,
+            instances: b.instances,
+            reused: b.reused,
+            uploads: b.uploaded_instances,
+            transforms: scene.transforms,
+            sampled: scene.sampled,
+            instance_buffer_bytes: c.instance_buffer_bytes(),
+            last_styles_resolved: layout.styles_resolved,
+            last_layout_passes: layout.layout_passes,
+            last_leaves_measured: layout.leaves_measured,
+        });
         let picked = ui.inspect_at(cursor.0, cursor.1);
         c.vg.save();
         outlines(c, ui, picked);
@@ -150,7 +195,19 @@ impl Inspector {
         props.sort_unstable_by_key(|(k, _)| *k);
         let metrics;
         if self.performance {
+            let [p50, p95] = self.cpu_percentiles().unwrap();
             metrics = [
+                (
+                    "CPU p50 / p95".to_string(),
+                    format!("{p50:.2} / {p95:.2} ms"),
+                ),
+                (
+                    "Instance bytes".into(),
+                    c.instance_buffer_bytes().to_string(),
+                ),
+                ("Last styles".into(), layout.styles_resolved.to_string()),
+                ("Last layout".into(), layout.layout_passes.to_string()),
+                ("Leaves".into(), layout.leaves_measured.to_string()),
                 ("Box draws".to_string(), b.draws.to_string()),
                 ("Instances".into(), b.instances.to_string()),
                 ("Retained".into(), b.reused.to_string()),
@@ -316,6 +373,14 @@ impl Inspector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trace_quantiles_use_nearest_rank_without_reordering_input() {
+        let mut inspector = Inspector::default();
+        assert_eq!(inspector.cpu_percentiles(), None);
+        inspector.times.extend((1..=60).rev().map(|x| x as f32));
+        assert_eq!(inspector.cpu_percentiles(), Some([30., 57.]));
+        assert_eq!(inspector.times[0], 60.);
+    }
     #[test]
     fn event_trace_is_bounded_and_opt_in() {
         let mut inspector = Inspector::default();
