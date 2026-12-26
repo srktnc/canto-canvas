@@ -1,6 +1,11 @@
 use crate::css::{Part, trim};
 use std::collections::HashMap;
 
+pub(crate) const MATH: &[&str] = &[
+    "calc(", "min(", "max(", "clamp(", "abs(", "sign(", "hypot(", "mod(", "rem(", "sqrt(", "pow(",
+    "exp(", "log(",
+];
+
 pub type Vars = HashMap<String, Vec<Part>>;
 #[derive(Clone, Copy)]
 pub struct Context {
@@ -82,7 +87,7 @@ impl Context {
                     (c.b * 255.).round() as u8,
                     (c.a * 255.).round() as u8
                 ));
-            } else if matches!(p.raw.as_str(), "calc(" | "min(" | "max(" | "clamp(") {
+            } else if MATH.contains(&p.raw.as_str()) {
                 let (n, dim) = self.math(std::slice::from_ref(p), basis)?;
                 s.push_str(&n.to_string());
                 if dim {
@@ -129,22 +134,43 @@ impl Context {
         let raw = p.raw.as_str();
         match raw {
             "calc(" | "(" => self.math(&p.children, basis),
-            "min(" | "max(" | "clamp(" => {
-                let args = p
-                    .children
-                    .split(|p| p.raw == ",")
-                    .map(|a| self.math(a, basis))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let dim = args[0].1;
-                if args.iter().any(|a| a.1 != dim) {
-                    return Err("incompatible units".into());
+            name if MATH.contains(&name) => {
+                let mut args = p.children.split(|p| p.raw == ",");
+                let (first, dim) = self.math(args.next().unwrap(), basis)?;
+                let mut values = vec![first];
+                for arg in args {
+                    let (v, unit) = self.math(arg, basis)?;
+                    if unit != dim {
+                        return Err("incompatible units".into());
+                    }
+                    values.push(v);
                 }
-                let n = match raw {
-                    "min(" => args.iter().map(|a| a.0).reduce(f32::min).unwrap(),
-                    "max(" => args.iter().map(|a| a.0).reduce(f32::max).unwrap(),
-                    _ if args.len() == 3 => args[0].0.max(args[1].0.min(args[2].0)),
-                    _ => return Err("clamp needs three arguments".into()),
+                let n = match (raw, values.as_slice()) {
+                    ("min(", _) => values.into_iter().reduce(f32::min).unwrap(),
+                    ("max(", _) => values.into_iter().reduce(f32::max).unwrap(),
+                    ("clamp(", &[lo, v, hi]) => lo.max(v.min(hi)),
+                    ("abs(", &[v]) => v.abs(),
+                    ("sign(", &[v]) => return Ok((if v == 0. { v } else { v.signum() }, false)),
+                    ("hypot(", _) => values.into_iter().fold(0., f32::hypot),
+                    ("mod(", &[a, b]) if b != 0. => {
+                        let r = a % b;
+                        if r != 0. && r.is_sign_negative() != b.is_sign_negative() {
+                            r + b
+                        } else {
+                            r
+                        }
+                    }
+                    ("rem(", &[a, b]) if b != 0. => a % b,
+                    ("sqrt(", &[n]) if !dim => n.sqrt(),
+                    ("pow(", &[a, b]) if !dim => a.powf(b),
+                    ("exp(", &[n]) if !dim => n.exp(),
+                    ("log(", &[n]) if !dim => n.ln(),
+                    ("log(", &[n, base]) if !dim && base > 0. => n.log(base),
+                    _ => return Err(format!("invalid arguments for {raw})")),
                 };
+                if !n.is_finite() {
+                    return Err("non-finite CSS result".into());
+                }
                 Ok((n, dim))
             }
             _ => {

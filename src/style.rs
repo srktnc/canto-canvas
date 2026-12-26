@@ -128,10 +128,7 @@ impl Sheet {
             depth_order: css.contains("transform-style"),
             parent_dependent: css.contains("@container")
                 || css.contains("cq")
-                || css.contains('%')
-                    && ["calc(", "min(", "max(", "clamp("]
-                        .iter()
-                        .any(|s| css.contains(s)),
+                || css.contains('%') && crate::values::MATH.iter().any(|s| css.contains(s)),
             responsive: ["@media", "light-dark(", "vw", "vh", "vmin", "vmax"]
                 .iter()
                 .any(|s| css.contains(s))

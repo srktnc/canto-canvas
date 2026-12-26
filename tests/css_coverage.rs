@@ -473,3 +473,35 @@ fn layer_tree_orders_direct_rules_sublayers_and_anonymous_blocks() {
         assert!(Ui::parse("<Root/>", bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn math_preserves_dimensions_and_distinguishes_remainder_signs() {
+    let mut ui = Ui::parse(
+        "<Root><Box/></Root>",
+        "
+        Box { --base: 3px; width: hypot(var(--base), 4px);
+            height: calc(abs(-20%) + sign(-2px) * sqrt(9) * 1px);
+            margin-left: mod(-5px, 3px);
+            margin-top: calc(10px + rem(-5px, 3px) + pow(2, 3) * 1px);
+        }",
+    )
+    .unwrap();
+    for h in [100., 200.] {
+        ui.try_layout(100., h).unwrap();
+        let b = ui.elements()[1].bounds;
+        assert_eq!((b.x, b.y, b.w, b.h), (1., 16., 5., h * 0.2 - 3.));
+    }
+    for invalid in [
+        "mod(1px,0px)",
+        "hypot(1px,2)",
+        "sqrt(-1)",
+        "pow(2px,2)",
+        "log(0)",
+        "sign(1,2)",
+    ] {
+        assert!(
+            Ui::parse("<Root/>", &format!("Root{{width:{invalid}}}")).is_err(),
+            "{invalid}"
+        );
+    }
+}
