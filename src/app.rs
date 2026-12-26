@@ -33,6 +33,7 @@ type Setup = Box<dyn FnOnce(&mut Component) -> Result<(), String>>;
 pub struct App {
     title: String,
     size: (u32, u32),
+    prepared: Option<Ui>,
     view: Option<PathBuf>,
     style: Option<PathBuf>,
     events: Events,
@@ -43,6 +44,7 @@ impl Default for App {
         Self {
             title: "Canto Canvas".into(),
             size: (1160, 740),
+            prepared: None,
             view: None,
             style: None,
             events: Events::default(),
@@ -53,6 +55,13 @@ impl Default for App {
 impl App {
     pub fn new() -> Self {
         Self::default()
+    }
+    /// Use a compiled, embedded or dynamically prepared view without filesystem access.
+    pub fn from_ui(ui: Ui) -> Self {
+        Self {
+            prepared: Some(ui),
+            ..Self::default()
+        }
     }
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
@@ -104,12 +113,19 @@ impl App {
         if self.size.0 == 0 || self.size.1 == 0 {
             return Err("window dimensions must be positive".into());
         }
-        let view = self.view.ok_or("missing .ui view path")?;
-        let style = self.style.ok_or("missing .css style path")?;
-        let (xml, css) = crate::compiler::live_component(&view, &style)
-            .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
-        let ui = Ui::parse(&xml, &css)
-            .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
+        let ui = if let Some(ui) = self.prepared {
+            if self.view.is_some() || self.style.is_some() {
+                return Err("choose a prepared view or file paths".into());
+            }
+            ui
+        } else {
+            let view = self.view.ok_or("missing .ui view path")?;
+            let style = self.style.ok_or("missing .css style path")?;
+            let (xml, css) = crate::compiler::live_component(&view, &style)
+                .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
+            Ui::parse(&xml, &css)
+                .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?
+        };
         let mut component = Component::mount(ui, self.events);
         for init in self.setup {
             init(&mut component)?;
@@ -121,14 +137,27 @@ impl App {
         Ok(component)
     }
     pub fn run(self) -> Result<(), String> {
+        self.run_with_canvas(|_, _| Ok(()), |_, _| {})
+    }
+    /// Set up persistent resources once and paint each custom Canvas node.
+    /// Initialization errors return through the same path as window failures.
+    pub fn run_with_canvas(
+        self,
+        init: impl FnOnce(&Gpu, &mut Canvas) -> Result<(), String>,
+        draw: impl FnMut(&mut Canvas, &crate::ui::Element) + 'static,
+    ) -> Result<(), String> {
         let attrs = Window::default_attributes()
             .with_title(&self.title)
             .with_inner_size(LogicalSize::new(self.size.0, self.size.1));
-        let component = RefCell::new(Some(self.build()?));
+        let mounted = RefCell::new(Some((self.build()?, init, draw)));
         window::try_run_windows(vec![attrs], move |gpu, _| {
+            let (component, init, draw) = mounted.take().ok_or("application already mounted")?;
+            let mut canvas = Canvas::new(gpu);
+            init(gpu, &mut canvas)?;
             Ok(AppScene {
-                component: component.take().ok_or("application already mounted")?,
-                canvas: Canvas::new(gpu),
+                component,
+                canvas,
+                draw: Box::new(draw),
                 cursor: (0., 0.),
                 last_size: None,
                 followup: false,
@@ -138,7 +167,9 @@ impl App {
         })
     }
 }
+type Draw = Box<dyn FnMut(&mut Canvas, &crate::ui::Element)>;
 struct AppScene {
+    draw: Draw,
     component: Component,
     canvas: Canvas,
     cursor: (f32, f32),
@@ -162,7 +193,7 @@ impl Scene for AppScene {
         }
         self.canvas.frame(gpu, target, scale, |c, r| {
             ui.layout(r.w, r.h);
-            ui.draw(c, |_, _| {});
+            ui.draw(c, &mut self.draw);
         });
         self.followup = self.component.events.animations(ui);
     }
