@@ -40,7 +40,7 @@ Use `Widgets::has_pending_input()` before drawing if an interaction updates cont
 | [Panel](../src/widgets.rs) | Buttons, icon buttons, badges, labels, cards, dividers, tooltips, spinner, progress, checkboxes, radio groups, switches, sliders, number steppers, dropdowns, tabs, accordions, modal surfaces and toasts |
 | [Composite controls](../src/widgets/composite.rs) | HSL picker, swatches, year/month/day steppers, dock split, tree rows, data grid, file explorer, editor fields, command palette and context menu |
 | [Editor](../src/editor/view.rs) | Single-line or multiline editing, styling callbacks, IME, selection and scroll |
-| [VirtualList](../src/virtual_list.rs) | Fixed and variable extents, viewport ranges, offset lookup, anchoring, thumb dragging, smooth scrolling and inertial motion |
+| [VirtualList](../crates/canto-core/src/virtual_list.rs) | Fixed and variable extents, viewport ranges, offset lookup, anchoring, thumb dragging, smooth scrolling and inertial motion |
 
 The controls are composable drawing and input functions. The host decides which model to bind, when to dismiss a modal, how to sort a grid and when to advance animations. Icons use supplied glyphs. Fonts and images can also be drawn through the canvas. Composite widgets do not automatically generate platform accessibility nodes.
 

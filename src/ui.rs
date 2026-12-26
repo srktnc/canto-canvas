@@ -1176,3 +1176,37 @@ mod tests {
         assert!(Ui::parse("<Box id='a'><Text id='a'/></Box>", "").is_err());
     }
 }
+
+impl crate::reactive::TextTarget for Ui {
+    fn has_target(&self, id: &str) -> bool {
+        self.get(id).is_some()
+    }
+    fn write_text(&mut self, id: &str, value: &str) {
+        self.set_text(id, value);
+    }
+}
+
+#[cfg(test)]
+mod bindings {
+    use crate::reactive::inbox;
+    use std::{cell::RefCell, rc::Rc};
+    #[test]
+    fn async_inbox_and_text_binding() {
+        let view = Rc::new(RefCell::new(
+            crate::ui::Ui::parse("<Text id='value'/>", "").unwrap(),
+        ));
+        let (tx, inbox) = inbox(0);
+        let sub = inbox.value.bind_text(&view, "value").unwrap();
+        std::thread::spawn(move || {
+            tx.send(4).unwrap();
+            tx.send(9).unwrap();
+        })
+        .join()
+        .unwrap();
+        assert!(inbox.drain());
+        assert_eq!(view.borrow().elements()[0].text, "9");
+        drop(sub);
+        inbox.value.set(14);
+        assert_eq!(view.borrow().elements()[0].text, "9");
+    }
+}

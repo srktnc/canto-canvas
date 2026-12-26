@@ -14,14 +14,13 @@ mod keyframes;
 mod layout;
 pub mod live;
 mod motion;
-pub mod reactive;
+pub use canto_core::{reactive, virtual_list};
 pub mod shader;
 mod style;
 pub mod stylesheet;
 mod typography;
 pub mod ui;
 mod values;
-pub mod virtual_list;
 mod visual;
 pub mod widgets;
 

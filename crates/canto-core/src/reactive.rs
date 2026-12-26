@@ -148,6 +148,12 @@ pub fn signal<T>(value: T) -> Signal<T> {
         value: Rc::new(RefCell::new(value)),
     }
 }
+/// A retained text destination for signal bindings.
+pub trait TextTarget {
+    fn has_target(&self, id: &str) -> bool;
+    fn write_text(&mut self, id: &str, value: &str);
+}
+
 impl<T> Signal<T> {
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         self.source.track();
@@ -178,11 +184,15 @@ impl<T> Signal<T> {
     }
     /// Bind this value to text on an existing retained view. Dropping the
     /// returned effect detaches the binding.
-    pub fn bind_text(&self, view: &Rc<RefCell<crate::ui::Ui>>, id: &str) -> Result<Effect, String>
+    pub fn bind_text<V: TextTarget + 'static>(
+        &self,
+        view: &Rc<RefCell<V>>,
+        id: &str,
+    ) -> Result<Effect, String>
     where
         T: std::fmt::Display + 'static,
     {
-        if view.borrow_mut().get_mut(id).is_none() {
+        if !view.borrow().has_target(id) {
             return Err(format!("unknown text target #{id}"));
         }
         let view = Rc::downgrade(view);
@@ -191,7 +201,7 @@ impl<T> Signal<T> {
         Ok(effect(move || {
             if let Some(view) = view.upgrade() {
                 view.borrow_mut()
-                    .set_text(&name, &source.with(ToString::to_string));
+                    .write_text(&name, &source.with(ToString::to_string));
             }
         }))
     }
@@ -345,24 +355,5 @@ mod tests {
         });
         assert_eq!(events.get(), vec![0, 2, -1]);
         assert!(b.source.readers.borrow().is_empty());
-    }
-    #[test]
-    fn async_inbox_and_text_binding() {
-        let view = Rc::new(RefCell::new(
-            crate::ui::Ui::parse("<Text id='value'/>", "").unwrap(),
-        ));
-        let (tx, inbox) = inbox(0);
-        let sub = inbox.value.bind_text(&view, "value").unwrap();
-        std::thread::spawn(move || {
-            tx.send(4).unwrap();
-            tx.send(9).unwrap();
-        })
-        .join()
-        .unwrap();
-        assert!(inbox.drain());
-        assert_eq!(view.borrow().elements()[0].text, "9");
-        drop(sub);
-        inbox.value.set(14);
-        assert_eq!(view.borrow().elements()[0].text, "9");
     }
 }

@@ -113,6 +113,8 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[workspace]
+
 [dependencies]
 canto-canvas = {dep}
 wgpu = "31.0.1"

@@ -7,13 +7,13 @@ The source package is licensed under MIT OR Apache-2.0. The bundled fonts carry 
 Use stable Rust, a native desktop, and a working graphics adapter. From the repository root run
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-features --all-targets -- -D warnings
-cargo test --locked --all-features --all-targets -- --include-ignored --test-threads=1
+cargo fmt --all --check
+cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
+cargo test --workspace --locked --all-features --all-targets -- --include-ignored --test-threads=1
 cargo doc --locked --all-features --no-deps
 cargo build --release --locked --all-features --bins --examples
 cargo run --locked --release --example tracks
-cargo package --locked --all-features
+cargo package --workspace --locked --all-features
 ```
 
 The two screenshot tests use the checked-in Motion Studio and Canto Studio references. They fail if over 0.1% of pixels differ by more than 12 in any channel. Review differences before accepting new baselines. The ignored GPU unit tests also verify layer ordering, dirty rectangles, shader validation, and the absence of child uploads when a retained group moves.
@@ -36,4 +36,4 @@ On macOS, `python3 tools/macos-bundles.py` builds seventeen applications and pla
 
 Use `cargo run --release --features profiling --example profile` for synchronized frame timing and the wgpu resource counters available on this adapter. Run `/usr/bin/time -l target/release/examples/profile` on macOS to record peak resident memory for the process. The optional `--timestamps` mode requests two device timestamps around the box render pass. Invalid or missing timestamp pairs prevent GPU-only percentiles from being reported. Metal on the test machine did not return reliable pairs, and HAL byte counters were unavailable. Only synchronized end-to-end CPU plus GPU frame times were used in the comparison.
 
-The archive is prepared with `cargo package --all-features --locked`. Publish from the reviewed checkout if desired. A release candidate is intended for evaluation and API feedback. The 1.0 stable milestone is open pending cross-platform runs and a public API compatibility review.
+The archive is prepared with `cargo package --workspace --all-features --locked`. For registry publication, publish canto-core first and wait for its exact version to resolve before publishing canto-canvas. A release candidate is intended for evaluation and API feedback. The 1.0 stable milestone is open pending cross-platform runs and a public API compatibility review.

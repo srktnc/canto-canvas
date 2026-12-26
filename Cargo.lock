@@ -604,6 +604,7 @@ dependencies = [
  "accesskit",
  "accesskit_winit",
  "arboard",
+ "canto-core",
  "color",
  "cssparser",
  "femtovg",
@@ -639,6 +640,10 @@ dependencies = [
  "window-vibrancy",
  "winit",
 ]
+
+[[package]]
+name = "canto-core"
+version = "1.0.0-rc.2"
 
 [[package]]
 name = "cc"

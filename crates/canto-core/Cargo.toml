@@ -1,0 +1,7 @@
+[package]
+name = "canto-core"
+version = "1.0.0-rc.2"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Window-independent geometry, reactive state and virtual scrolling for Canto Canvas"
+repository = "https://github.com/srktnc/canto-canvas"

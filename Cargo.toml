@@ -1,3 +1,8 @@
+[workspace]
+members = ["crates/canto-core"]
+exclude = ["comparisons/egui"]
+resolver = "3"
+
 [package]
 name = "canto-canvas"
 version = "1.0.0-rc.2"
@@ -40,6 +45,7 @@ web-time = "1"
 winit = {version="0.30.12",features=["android-native-activity"]}
 
 [dependencies]
+canto-core = { path = "crates/canto-core", version = "=1.0.0-rc.2" }
 rodio = { version = "0.23", default-features = false, features = ["playback","mp3","wav","flac","vorbis","mp4"], optional = true }
 window-vibrancy = { version="0.8.1", optional=true }
 global-hotkey = { version="0.11", optional=true }
