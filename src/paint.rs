@@ -83,6 +83,7 @@ pub struct Canvas {
     batch_enabled: bool,
     pub sans: FontId,
     pub serif: FontId,
+    pub(crate) emoji: crate::typography::emoji::Cache,
     pub(crate) fonts: std::collections::HashMap<u64, FontId>,
     images: std::collections::HashMap<String, femtovg::ImageId>,
 }
@@ -116,6 +117,7 @@ impl Canvas {
             sans,
             serif,
             images: Default::default(),
+            emoji: Default::default(),
             fonts: Default::default(),
         }
     }
@@ -252,6 +254,7 @@ impl Canvas {
     ) {
         let (w, h) = (target.width(), target.height());
         let [x, y, width, height] = scissor;
+        self.emoji.trim(&mut self.vg);
         let size = (w, h, scale.to_bits());
         if self.size != Some(size) {
             self.vg.set_size(w, h, scale);
