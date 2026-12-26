@@ -1,5 +1,5 @@
-mod software;
 mod cache;
+mod software;
 pub use cache::{Damage, SurfaceCache, SurfacePool, layout_previews};
 #[cfg(feature = "desktop")]
 mod access;

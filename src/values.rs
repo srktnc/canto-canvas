@@ -34,7 +34,7 @@ impl Context {
     fn relative(&self, s: &str) -> Option<f32> {
         let (w, h) = self.viewport;
         let (cw, ch) = self.container.unwrap_or(self.parent);
-        let i = s.rfind(|c: char| !c.is_ascii_alphabetic())? + 1;
+        let i = s.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
         let factor = match &s[i..] {
             "rem" => self.root,
             "em" => self.font,
