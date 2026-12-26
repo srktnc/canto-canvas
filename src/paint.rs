@@ -1,3 +1,5 @@
+mod display;
+pub use display::DisplayList;
 mod atlas;
 pub use atlas::Atlas;
 fn decode(data: &[u8]) -> Result<resvg::tiny_skia::Pixmap, String> {
