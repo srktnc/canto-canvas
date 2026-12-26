@@ -40,6 +40,8 @@ type UserEvent = ();
 
 pub trait Scene {
     fn mounted(&mut self, _window: &Window) {}
+    /// Persist window state before a normal close while the window is live.
+    fn closing(&mut self, _window: &Window) {}
     /// Let a custom title bar dismiss only its own window.
     fn should_close(&self) -> bool {
         false
@@ -233,6 +235,7 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> S> ApplicationHandler<UserEvent> for App<S,
             other => d.scene.event(&d.window, other),
         }
         if closing || d.scene.should_close() {
+            d.scene.closing(&d.window);
             self.windows.remove(&id);
             if self.windows.is_empty() {
                 events.exit()

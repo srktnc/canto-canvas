@@ -41,7 +41,10 @@ impl<S: Scene + 'static, F: FnOnce(&Gpu) -> S + 'static> ApplicationHandler for 
         let mut slot = self.display.borrow_mut();
         if let Some(d) = slot.as_mut() {
             match event {
-                WindowEvent::CloseRequested => events.exit(),
+                WindowEvent::CloseRequested => {
+                    d.scene.closing(&d.window);
+                    events.exit()
+                }
                 WindowEvent::RedrawRequested => d.render(),
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => d.resize(),
                 other => d.scene.event(&d.window, other),
