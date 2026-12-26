@@ -139,6 +139,24 @@ impl Document {
                 .map_or(caret, |(i, _)| i)
         }
     }
+    /// Move to the next word end or previous word start, skipping whitespace.
+    /// Unicode word boundaries keep joined emoji and combining marks together.
+    pub fn move_word(&mut self, forward: bool, extend: bool) {
+        let caret = self.caret();
+        let target = if forward {
+            self.text[caret..]
+                .split_word_bound_indices()
+                .find(|(_, part)| !part.trim().is_empty())
+                .map_or(self.text.len(), |(i, part)| caret + i + part.len())
+        } else {
+            self.text[..caret]
+                .split_word_bound_indices()
+                .rev()
+                .find(|(_, part)| !part.trim().is_empty())
+                .map_or(0, |(i, _)| i)
+        };
+        self.move_to(target, extend);
+    }
     pub fn move_horizontal(&mut self, forward: bool, extend: bool) {
         let range = self.selection();
         let pos = if extend || range.is_empty() {

@@ -75,7 +75,19 @@ pub fn rust_syntax(_row: usize, line: &str) -> Vec<Span> {
 #[derive(Default)]
 struct Preedit {
     text: String,
-    cursor: Option<usize>,
+    cursor: Option<(usize, usize)>,
+}
+impl Preedit {
+    fn update(&mut self, text: &str, cursor: Option<(usize, usize)>) {
+        text.clone_into(&mut self.text);
+        let snap = |index| {
+            text.grapheme_indices(true)
+                .map(|(offset, _)| offset)
+                .find(|&offset| offset >= index)
+                .unwrap_or(text.len())
+        };
+        self.cursor = cursor.map(|(a, b)| (snap(a), snap(b)));
+    }
 }
 
 /// A controlled, native input surface. Call `event` on window events, then
@@ -86,6 +98,11 @@ pub struct Editor {
     pub line_numbers: bool,
     pub placeholder: String,
     pub font: Option<femtovg::FontId>,
+    /// Ordered canvas-local faces after the primary font. The first eight
+    /// distinct faces, including built-in fallbacks, participate in shaping.
+    pub fallback_fonts: Vec<femtovg::FontId>,
+    /// OpenType variation axes applied to measurement, painting and preedit.
+    pub font_variations: Vec<([u8; 4], f32)>,
     pub clipboard_error: Option<String>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     clip: Option<Clipboard>,
@@ -109,6 +126,8 @@ impl Editor {
             line_numbers: false,
             placeholder: String::new(),
             font: None,
+            fallback_fonts: Vec::new(),
+            font_variations: Vec::new(),
             clipboard_error: None,
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             clip: None,
@@ -219,8 +238,23 @@ impl Editor {
     }
     fn paint(&self, c: &Canvas) -> Paint {
         let mut p = c.font(Color::hex("eeeffa"), 15., 460., false);
-        if let Some(face) = self.font {
-            p.set_font(&[face, c.sans])
+        let primary = self.font.unwrap_or(c.sans);
+        let mut faces = [primary; 8];
+        let mut count = 1;
+        for id in self.fallback_fonts.iter().copied().chain([c.sans, c.serif]) {
+            if !faces[..count].contains(&id) {
+                faces[count] = id;
+                count += 1;
+                if count == faces.len() {
+                    break;
+                }
+            }
+        }
+        p.set_font(&faces[..count]);
+        for (tag, value) in &self.font_variations {
+            if value.is_finite() {
+                p.set_font_variation(tag, *value);
+            }
         }
         p
     }
@@ -283,6 +317,11 @@ impl Editor {
         } else {
             self.mods.control_key()
         };
+        let word = if cfg!(target_os = "macos") {
+            self.mods.alt_key() && !command
+        } else {
+            self.mods.control_key()
+        };
         let shift = self.mods.shift_key();
         if command && let Key::Character(s) = key {
             match s.to_ascii_lowercase().as_str() {
@@ -327,6 +366,8 @@ impl Editor {
         match key {
             Key::Named(NamedKey::Backspace) => d.delete(false),
             Key::Named(NamedKey::Delete) => d.delete(true),
+            Key::Named(NamedKey::ArrowLeft) if word => d.move_word(false, shift),
+            Key::Named(NamedKey::ArrowRight) if word => d.move_word(true, shift),
             Key::Named(NamedKey::ArrowLeft) if command => {
                 d.move_to(d.line_range(d.row()).start, shift)
             }
@@ -418,10 +459,7 @@ impl Editor {
             }
             WindowEvent::Ime(ime) if self.focus => {
                 match ime {
-                    Ime::Preedit(text, cursor) => {
-                        self.preedit.text = text.clone();
-                        self.preedit.cursor = cursor.map(|(a, _)| a)
-                    }
+                    Ime::Preedit(text, cursor) => self.preedit.update(text, *cursor),
                     Ime::Commit(text) => {
                         self.preedit = Preedit::default();
                         self.document.insert(text)
@@ -628,15 +666,23 @@ impl Editor {
                 let mut pre = Rect::new(caret.x, caret.y - 3., width + 4., LEADING);
                 pre.x = pre.x.min(r.x + r.w - pre.w).max(r.x);
                 c.rect(pre, 1., &Paint::color(Color::hex("2d2541")));
+                if let Some((a, b)) = self.preedit.cursor {
+                    let map = self.caret_map(c, s, &paint);
+                    caret.x = pre.x + map.caret(a);
+                    for (x, width) in map.highlight(a.min(b)..a.max(b)) {
+                        c.rect(
+                            Rect::new(pre.x + x, pre.y, width, LEADING),
+                            1.,
+                            &Paint::color(Color::hex("604c9e")),
+                        );
+                    }
+                }
                 c.text(pre, s, paint.clone(), Align::Left);
                 c.rect(
                     Rect::new(pre.x, pre.y + LEADING - 2., pre.w, 1.),
                     0.,
                     &Paint::color(Color::hex("bea9ff")),
                 );
-                if let Some(byte) = self.preedit.cursor {
-                    caret.x = pre.x + self.caret_map(c, s, &paint).caret(byte);
-                }
             }
             if self.preedit.text.is_empty() || self.preedit.cursor.is_some() {
                 self.caret_rect = caret;
@@ -650,6 +696,27 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preedit_and_word_selection_preserve_extended_graphemes() {
+        let mut composition = Preedit::default();
+        let emoji = "👩🏽‍💻";
+        composition.update(emoji, Some((2, 0)));
+        assert_eq!(composition.cursor, Some((emoji.len(), 0)));
+        composition.update("かな", Some((3, 99)));
+        assert_eq!(composition.cursor, Some((3, 6)));
+        composition.update("", None);
+        assert!(composition.cursor.is_none());
+
+        let mut d = Document::new(&format!("e\u{301}cole {emoji}  שלום"), true);
+        d.move_word(true, true);
+        assert_eq!(d.selected_text(), "e\u{301}cole");
+        d.move_word(true, false);
+        d.move_word(false, true);
+        assert_eq!(d.selected_text(), emoji);
+        d.move_to(d.text().len(), false);
+        d.move_word(false, true);
+        assert_eq!(d.selected_text(), "שלום");
+    }
     #[test]
     fn folds_skip_hidden_rows_and_clear_on_edit() {
         let mut e = Editor::new("a\nb\nc\nd\ne\nf\ng", true);
