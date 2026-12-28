@@ -55,3 +55,27 @@ The first comparison ([branch variant](paired-branch.csv)) showed a higher media
 | (running) | 255.50 | 257.50 | 299.00 | 319.50 |
 
 The large display-list win applies to contiguous eligible fills. The mixed running scene was essentially unchanged at p50 and slower at p95. Square and sparse p50 rose by 3.3% and 2.4% respectively. Less bandwidth did not translate into lower latency for two small writes. These measurements do not establish a general frame-time improvement. Individual runs can vary with power state, and later workloads can be affected by earlier ones. The original isolated bench output in final.txt predates the branch rollback.
+
+## Animation updates after the backend comparison
+
+The CPU clock test calls `Ui::advance_animations` with 1,000 tiles and includes playback, lifecycle event handling, transforms and depth order. The separate render test uses `render_sweep` with 1,000 moving boxes and includes GPU completion. Its boxes move together on individual two-second animations, whereas the clock test alternates direction every other tile over one second. These are separate workloads. All times below are microseconds on Apple M4 Max, median of six p50 values in alternating execution order with 20 warmups and 120 samples per run. Each row has its own paired baseline.
+
+| Change | Measured operation | Before | After |
+| --- | --- | ---: | ---: |
+| [Sibling ordering](depth.csv) | All children animate in depth | 2504.73 | 77.48 |
+| Sibling ordering | Every other child animates in depth | 1287.50 | 40.85 |
+| Sibling ordering | Flat translation clock | 62.96 | 63.56 |
+| [Clock division](timing.csv) | Flat translation clock | 63.56 | 59.08 |
+| Clock division | Moving boxes including GPU wait | 271.75 | 268.45 |
+| [Translation matrix](translation.csv) | Flat translation clock | 59.35 | 59.23 |
+| Translation matrix | Moving boxes including GPU wait | 267.40 | 262.25 |
+
+Repeated sibling sorting dominated the depth workload. Adjacent dirty subtrees with the same parent can share its ordering after all animations are sampled. Other parents and child subtrees still receive their own sorts. The depth improvement applies to that CPU path. Small differences in synchronized timings are within plausible run-to-run variation. For example the last flat clock p95 rose from 59.83 to 61.23 µs. No cross-engine ranking follows from these paired tests.
+
+For each revision build `cargo build --release --locked --example animation_sweep --example render_sweep` in a detached checkout. Copy both executables into the reporting checkout at `target/sprint/NAME-clock` and `target/sprint/NAME-render` respectively. Use before (8c6b0d0), depth (2097e3b), timing (944b065) and translation (fb96d34). Run these commands from the repository root after all builds finish. Each invocation replaces the second name's CSV.
+
+```sh
+python3 comparisons/render/animation.py before depth
+python3 comparisons/render/animation.py depth timing
+python3 comparisons/render/animation.py timing translation
+```
