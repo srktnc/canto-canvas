@@ -62,6 +62,7 @@ pub struct SurfaceCache {
     scale: f32,
     previous: Vec<(Visual, Transform2D)>,
     dynamic_content: bool,
+    full_on_change: bool,
 }
 impl SurfaceCache {
     pub fn texture(&self) -> Option<&wgpu::Texture> {
@@ -116,15 +117,12 @@ impl SurfaceCache {
         ui.update(elapsed.as_secs_f64());
         let mut damage = Damage::Clean;
         if ui.revision != self.revision || scale != self.scale {
+            // Filters and clips expand dirty regions, but a static effect
+            // has no reason to submit another identical GPU frame.
+            self.full_on_change = ui.elements.iter().any(|e| e.style.decoration.isolates());
             self.dynamic_content = ui.paragraphs.values().any(|p| p.has_images())
                 || ui.elements.iter().any(|el| {
-                    el.style.decoration.isolates()
-                        || el.style.computed.contains_key("background-image")
-                        || el
-                            .style
-                            .computed
-                            .get("background")
-                            .is_some_and(|v| v.contains("url("))
+                    el.style.decoration.samples_images()
                         || matches!(el.tag.as_str(), "Image" | "Viewport3D" | "Slider")
                 });
             self.revision = ui.revision;
@@ -140,7 +138,7 @@ impl SurfaceCache {
             let next = (e.visual, ui.world(i));
             if let Some(prev) = self.previous.get_mut(at) {
                 if *prev != next {
-                    if e.batch_box().is_some() && prev.0.opacity == 1. {
+                    if !self.full_on_change && e.batch_box().is_some() && prev.0.opacity == 1. {
                         damage = damage.include(bounds(e, prev.1)).include(bounds(e, next.1))
                     } else {
                         damage = Damage::Full
@@ -334,4 +332,48 @@ fn recycling_forces_a_fresh_clear_with_bounded_memory() {
             .unwrap(),
         Damage::Full
     );
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn cached_effects_skip_identical_frames_but_keep_external_images_live() {
+    use crate::snapshot::read_rgba;
+    let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&g);
+    let mut cache = SurfaceCache::default();
+    for (css, expected) in [
+        ("Box{filter:blur(1px);background:red}", Damage::Clean),
+        (
+            "Box{background-image:linear-gradient(90deg,red,blue)}",
+            Damage::Clean,
+        ),
+        ("Box{background:paint(moving)}", Damage::Full),
+        ("Box{mask-image:url(mask)}", Damage::Full),
+    ] {
+        let mut ui = Ui::parse(
+            "<Window><Box id='b'/></Window>",
+            &format!("Box{{width:40px;height:40px}}{css}"),
+        )
+        .unwrap();
+        let mut render = |ui: &mut Ui| {
+            cache
+                .render(&g, &mut c, ui, [64, 64], 1., Duration::ZERO)
+                .unwrap()
+        };
+        assert_eq!(render(&mut ui), Damage::Full);
+        assert_eq!(render(&mut ui), expected, "{css}");
+        ui.set_property("b", "background", "green").unwrap();
+        assert_eq!(render(&mut ui), Damage::Full);
+    }
+    let mut ui=Ui::parse("<Root><Box/></Root>","Root{filter:blur(1px)}Box{width:16px;height:16px;background:red;animation:shift 1s linear forwards}@keyframes shift{to{transform:translateX(32px)}}").unwrap();
+    for t in [0, 1000] {
+        assert_eq!(
+            cache
+                .render(&g, &mut c, &mut ui, [64, 64], 1., Duration::from_millis(t))
+                .unwrap(),
+            Damage::Full
+        );
+        let pixels = read_rgba(&g, cache.texture().unwrap()).unwrap();
+        assert!(pixels[(8 * 64 + if t == 0 { 8 } else { 40 }) * 4] > 200);
+    }
 }

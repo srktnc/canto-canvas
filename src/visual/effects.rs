@@ -454,6 +454,15 @@ impl Decoration {
         self.effects.filters = with_filters(s, library, linear)?;
         Ok(())
     }
+    /// Registered textures may change without CSS or element revisions.
+    pub(crate) fn samples_images(&self) -> bool {
+        self.image_border.is_some()
+            || !self.effects.masks.is_empty()
+            || self
+                .backgrounds
+                .iter()
+                .any(|b| matches!(b, Background::Image(_)))
+    }
     pub fn isolates(&self) -> bool {
         let fx = &self.effects;
         fx.clip.is_some() || fx.backdrop != 0. || fx.group() || !fx.filters.is_empty()
