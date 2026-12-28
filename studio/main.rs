@@ -1,4 +1,5 @@
 //! Canto Studio: a small visual editor built on the same renderer as its exports.
+mod assist;
 mod binding;
 use binding::{Binding, Kind};
 mod design;
@@ -1071,6 +1072,11 @@ impl Scene for App {
             }
             WindowEvent::ModifiersChanged(m) => s.mods = m.state(),
             WindowEvent::Focused(false) => s.drag = None,
+            WindowEvent::DroppedFile(path) if path.to_string_lossy().ends_with(".patch.json") => {
+                if let Err(e) = s.review_patch(&path) {
+                    s.message = e
+                }
+            }
             WindowEvent::DroppedFile(path) => {
                 if let Err(e) = s.load(&mut self.canvas, &path) {
                     s.message = e
@@ -1165,6 +1171,8 @@ fn write_trace(path: &Path, overlay: &canto_canvas::inspector::Inspector) -> Res
 }
 fn main() {
     let mut args = std::env::args_os().skip(1);
+    let mut patch = None;
+    let mut describe = false;
     let mut profile = false;
     let mut trace = None;
     let mut inspect = false;
@@ -1175,6 +1183,8 @@ fn main() {
     let mut export = None;
     while let Some(option) = args.next() {
         match option.to_str() {
+            Some("--patch") => patch = Some(args.next().expect("patch JSON path")),
+            Some("--describe") => describe = true,
             Some("--profile") => profile = true,
             Some("--trace") => trace = Some(args.next().expect("new JSON path")),
             Some("--inspect") => inspect = true,
@@ -1185,11 +1195,19 @@ fn main() {
             Some("--export") => export = Some(args.next().expect("new directory")),
             _ => {
                 eprintln!(
-                    "Usage: canto-studio [--graph] [--open FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER]"
+                    "Usage: canto-studio [--graph] [--open FILE] [--describe | --patch FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER]"
                 );
                 std::process::exit(2)
             }
         }
+    }
+    if (describe || patch.is_some())
+        && (graph
+            || open.len() > 1
+            || describe && (capture.is_some() || export.is_some() || trace.is_some()))
+    {
+        eprintln!("Patch and describe require one design input. Describe writes only JSON.");
+        std::process::exit(2)
     }
     if graph {
         if export.is_some() || open.len() > 1 || source || profile || inspect || trace.is_some() {
@@ -1222,15 +1240,40 @@ fn main() {
         eprintln!("Use up to eight inputs or one for export or snapshot");
         std::process::exit(2);
     }
+    let apply = |project: Project| -> Result<Project, String> {
+        if let Some(file) = &patch {
+            project.patched(Path::new(file))
+        } else {
+            Ok(project)
+        }
+    };
+    if describe {
+        let result = open
+            .first()
+            .map_or_else(
+                || Ok(Project::default()),
+                |file| Project::read(Path::new(file)),
+            )
+            .and_then(apply)
+            .and_then(|project| project.describe());
+        match result {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+        }
+        return;
+    }
     if let Some(path) = export {
         let result = if let Some(input) = open.first() {
             let input = Path::new(&input);
-            Project::read(input).and_then(|p| {
+            Project::read(input).and_then(apply).and_then(|p| {
                 let images = p.read_assets(input)?;
                 p.export(Path::new(&path), &images)
             })
         } else {
-            Project::default().export(Path::new(&path), &[])
+            apply(Project::default()).and_then(|p| p.export(Path::new(&path), &[]))
         };
         if let Err(e) = result {
             eprintln!("Export failed: {e}");
@@ -1245,6 +1288,19 @@ fn main() {
         {
             eprintln!("Open failed: {e}");
             std::process::exit(1)
+        }
+        if let Some(file) = &patch {
+            match app.studio.project.patched(Path::new(file)) {
+                Ok(project) => {
+                    app.studio.checkpoint();
+                    app.studio.project = project;
+                    app.studio.rebuild();
+                }
+                Err(e) => {
+                    eprintln!("Invalid patch: {e}");
+                    std::process::exit(1)
+                }
+            }
         }
         if profile || trace.is_some() {
             app.overlay.toggle_performance()

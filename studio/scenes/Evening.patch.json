@@ -1,0 +1,10 @@
+[
+  {"op":"text","id":"layer5","text":"Nightfall"},
+  {"op":"text","id":"layer6","text":"A moonlit walk through the Dolomites"},
+  {"op":"fill","id":"layer0","color":"#d8eaff"},
+  {"op":"fill","id":"layer1","color":"#484577"},
+  {"op":"fill","id":"layer2","color":"#302c58"},
+  {"op":"fill","id":"layer3","color":"#191830"},
+  {"op":"add","id":"clock","rect":[534,348,96,38],"text":"22:04","color":"#ac99ff"},
+  {"op":"key","id":"layer0","time":150,"at":[390,38]}
+]
