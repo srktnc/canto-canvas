@@ -355,3 +355,33 @@ fn vector_primitive_batch_respects_geometry_and_fallback() {
         assert_eq!(pixels[0], 0);
     }
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn immutable_runs_share_staging_across_eviction_and_transient_uploads() {
+    use crate::{paint::Canvas, shader::viewport, snapshot::read_rgba, ui::Ui, window::Gpu};
+    let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let target = viewport(&g, &mut canvas, "staging", 256, 128).unwrap();
+    let rows = format!("<Row>{}</Row>", "<Box/>".repeat(16)).repeat(8);
+    let mut ui = Ui::parse(
+        &format!("<Window>{rows}</Window>"),
+        "Row{flex-direction:row;height:16px}Box{width:16px;height:16px;background:red}",
+    )
+    .unwrap();
+    ui.layout(256., 128.);
+    for frame in 0..2 {
+        canvas.frame(&g, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+        let stats = canvas.batch_stats();
+        assert_eq!(stats.instances, 128);
+        assert_eq!(stats.reused, 128 * frame);
+        assert!(canvas.host_instance_bytes() < canvas.instance_buffer_bytes());
+    }
+    canvas.set_batch_cache_budget(0);
+    let mut dynamic=Ui::parse(&format!("<Row>{}</Row>","<Box/>".repeat(16)),"Row{flex-direction:row}Box{width:16px;height:16px;background:blue;animation:p 1s infinite}@keyframes p{from{background:blue}to{background:green}}").unwrap();
+    dynamic.layout(256., 128.);
+    canvas.frame(&g, &target, 1., |c, _| dynamic.draw(c, |_, _| {}));
+    assert_eq!(&read_rgba(&g, &target).unwrap()[..4], &[0, 0, 255, 255]);
+    canvas.frame(&g, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+    assert_eq!(&read_rgba(&g, &target).unwrap()[..4], &[255, 0, 0, 255]);
+}

@@ -14,6 +14,7 @@ struct Pipeline {
     format: TextureFormat,
     pipeline: wgpu::RenderPipeline,
     buffer: wgpu::Buffer,
+    count: usize,
     uploaded: Vec<Instance>,
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
@@ -98,6 +99,7 @@ impl Pipeline {
             format,
             pipeline,
             buffer: Self::buffer(device, count),
+            count: 0,
             uploaded: Vec::new(),
         }
     }
@@ -230,7 +232,7 @@ impl Boxes {
         (reuse, clear): (bool, bool),
     ) -> (usize, wgpu::CommandBuffer) {
         let n = if reuse {
-            self.pipeline.as_ref().unwrap().uploaded.len()
+            self.pipeline.as_ref().unwrap().count
         } else {
             self.data.len()
         };
@@ -334,7 +336,14 @@ impl Boxes {
             encoder.resolve_query_set(&q, 0..2, &resolve, 0);
         }
         if !reuse {
-            std::mem::swap(&mut p.uploaded, &mut self.data);
+            p.count = n;
+            // A keyed hit replays the immutable GPU buffer. Only transient
+            // runs need a CPU mirror for the next changed-range comparison.
+            if self.active.is_some() {
+                p.uploaded = Vec::new();
+            } else {
+                std::mem::swap(&mut p.uploaded, &mut self.data);
+            }
         }
         self.data.clear();
         (uploaded, encoder.finish())
