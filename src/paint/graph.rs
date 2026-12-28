@@ -37,11 +37,58 @@ pub struct GraphStats {
     pub animating: bool,
 }
 
+// Physical pixel edges, padded for the antialiased quad fringe.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Damage {
+    Clean,
+    Full,
+    Area([u32; 4]),
+}
+impl Damage {
+    fn include(&mut self, r: Rect, scale: f32) {
+        let edges = [
+            (r.x * scale - 2.).floor() as u32,
+            (r.y * scale - 2.).floor() as u32,
+            ((r.x + r.w) * scale + 2.).ceil() as u32,
+            ((r.y + r.h) * scale + 2.).ceil() as u32,
+        ];
+        *self = match *self {
+            Self::Clean => Self::Area(edges),
+            Self::Full => Self::Full,
+            Self::Area([x, y, right, bottom]) => Self::Area([
+                x.min(edges[0]),
+                y.min(edges[1]),
+                right.max(edges[2]),
+                bottom.max(edges[3]),
+            ]),
+        }
+    }
+    fn scissor(self, target: &wgpu::Texture) -> [u32; 4] {
+        let (w, h) = (target.width(), target.height());
+        if let Self::Area([x, y, right, bottom]) = self
+            && x < right.min(w)
+            && y < bottom.min(h)
+        {
+            [x, y, right.min(w) - x, bottom.min(h) - y]
+        } else {
+            [0, 0, w, h]
+        }
+    }
+    fn intersects(self, r: Rect, scale: f32) -> bool {
+        let Self::Area([x, y, right, bottom]) = self else {
+            return true;
+        };
+        r.x * scale - 2. < right as f32
+            && r.y * scale - 2. < bottom as f32
+            && (r.x + r.w) * scale + 2. > x as f32
+            && (r.y + r.h) * scale + 2. > y as f32
+    }
+}
 struct Node {
     pass: Pass,
     target: wgpu::Texture,
     image: ImageId,
-    dirty: bool,
+    damage: Damage,
     needed: bool,
     visible_slots: Vec<usize>,
     revision: u64,
@@ -161,7 +208,7 @@ impl RenderGraph {
             pass,
             target,
             image,
-            dirty: true,
+            damage: Damage::Full,
             needed: false,
             visible_slots: vec![],
             revision: 0,
@@ -174,7 +221,7 @@ impl RenderGraph {
         let node = self.nodes.get_mut(id).ok_or("unknown render pass")?;
         self.scheduled_output = None;
         node.pass = pass;
-        node.dirty = true;
+        node.damage = Damage::Full;
         Ok(())
     }
     /// Animate position, scale or opacity without rebuilding the input texture.
@@ -196,14 +243,19 @@ impl RenderGraph {
                 self.scheduled_output = None;
             }
             *previous = layer;
-            node.dirty |= old_visible || new_visible;
+            if old_visible {
+                node.damage.include(a, self.scale);
+            }
+            if new_visible {
+                node.damage.include(b, self.scale);
+            }
         }
         Ok(())
     }
     pub fn view_mut(&mut self, id: usize) -> Option<&mut Ui> {
         let node = self.nodes.get_mut(id)?;
         if let Pass::View(view) = &mut node.pass {
-            node.dirty = true;
+            node.damage = Damage::Full;
             Some(view)
         } else {
             None
@@ -212,7 +264,7 @@ impl RenderGraph {
     pub fn load_image(&mut self, name: &str, data: &[u8]) -> Result<(), String> {
         super::assets::DecodedImage::decode(data)?.install(&mut self.canvas, name)?;
         for node in &mut self.nodes {
-            node.dirty = true
+            node.damage = Damage::Full
         }
         Ok(())
     }
@@ -241,7 +293,7 @@ impl RenderGraph {
         }
         if self.scale != scale {
             for node in &mut self.nodes {
-                node.dirty = true;
+                node.damage = Damage::Full;
             }
             self.scale = scale;
             self.scheduled_output = None;
@@ -275,7 +327,7 @@ impl RenderGraph {
         // a bad sibling could leave a clean parent with an obsolete texture.
         for &i in &self.schedule {
             let n = &mut self.nodes[i];
-            if !n.dirty {
+            if n.damage == Damage::Clean {
                 continue;
             }
             match &mut n.pass {
@@ -296,34 +348,48 @@ impl RenderGraph {
             let n = &mut tail[0];
             if let Pass::Composite(layers) = &n.pass {
                 // A shared dependency may have changed while another output was active.
-                n.dirty |= n
-                    .visible_slots
-                    .iter()
-                    .any(|&slot| inputs[layers[slot].source].revision > n.revision);
+                for &slot in &n.visible_slots {
+                    let layer = &layers[slot];
+                    if inputs[layer.source].revision > n.revision {
+                        n.damage.include(layer.bounds, scale);
+                    }
+                }
             }
-            if !n.dirty {
+            if n.damage == Damage::Clean {
                 stats.reused += 1;
                 continue;
             }
-            if let Pass::Keyframes(track) = &n.pass {
+            let animating = if let Pass::Keyframes(track) = &n.pass {
                 track.render(&self.gpu, &n.target, time.as_secs_f32(), scale)?;
-                n.dirty = track.animating(time.as_secs_f32());
+                track.animating(time.as_secs_f32())
             } else {
-                self.canvas
-                    .transparent_frame(&self.gpu, &n.target, scale, |c, _| match &mut n.pass {
+                self.canvas.render_region(
+                    &n.target,
+                    scale,
+                    n.damage.scissor(&n.target),
+                    Some(super::Color::rgba(0, 0, 0, 0)),
+                    |c, _| match &mut n.pass {
                         Pass::Keyframes(_) => unreachable!(),
                         Pass::List(list) => list.paint(c),
                         Pass::View(ui) => ui.draw_at(c, time, |_, _| {}),
                         Pass::Composite(layers) => {
                             for &slot in &n.visible_slots {
                                 let layer = layers[slot];
-                                blit(c, inputs[layer.source].image, layer.bounds, layer.opacity)
+                                if n.damage.intersects(layer.bounds, scale) {
+                                    blit(c, inputs[layer.source].image, layer.bounds, layer.opacity)
+                                }
                             }
                         }
-                    });
-                n.dirty = matches!(&n.pass,Pass::View(view) if view.animating());
-            }
-            stats.animating |= n.dirty;
+                    },
+                );
+                matches!(&n.pass,Pass::View(view) if view.animating())
+            };
+            n.damage = if animating {
+                Damage::Full
+            } else {
+                Damage::Clean
+            };
+            stats.animating |= animating;
             self.revision += 1;
             n.revision = self.revision;
             stats.drawn += 1;
@@ -487,4 +553,52 @@ fn visibility_changes_rebuild_schedule() {
     assert_eq!(g.schedule, vec![output]);
     g.set_layer(output, 0, tile(-2.)).unwrap();
     assert_eq!(g.render(output, 0.5, Duration::ZERO).unwrap().reused, 1);
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn retained_damage_matches_full_rgba_repaint() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut g = RenderGraph::new(&gpu, 128 * 64 * 4 * 4);
+    let list = |color| {
+        let mut l = DisplayList::default();
+        l.fill(Rect::new(0., 0., 16., 16.), 0., color);
+        Pass::List(l)
+    };
+    let a = g.add([32, 32], list(super::Color::white())).unwrap();
+    let b = g.add([32, 32], list(super::Color::rgb(0, 0, 255))).unwrap();
+    let tile = |source, x, opacity| Layer {
+        source,
+        bounds: Rect::new(x, 2.25, 16., 16.),
+        opacity,
+    };
+    let mut layers = vec![tile(a, 1., 1.), tile(b, 8., 0.5), tile(b, 46., 1.)];
+    let output = g.add([128, 64], Pass::Composite(layers.clone())).unwrap();
+    let reference = g.add([128, 64], Pass::Composite(layers.clone())).unwrap();
+    let render = |g: &mut RenderGraph, id| {
+        g.render(id, 2., Duration::ZERO).unwrap();
+        crate::snapshot::read_rgba(&gpu, g.texture(id).unwrap()).unwrap()
+    };
+    render(&mut g, output);
+    for layer in [
+        tile(a, 2.5, 0.75),
+        tile(a, 24., 1.),
+        tile(a, 24., 0.),
+        tile(a, 0., 1.),
+    ] {
+        layers[0] = layer;
+        g.set_layer(output, 0, layer).unwrap();
+        let scissor = g.nodes[output].damage.scissor(g.texture(output).unwrap());
+        assert!(scissor[2] < 128 && scissor[3] < 64);
+        g.replace(reference, Pass::Composite(layers.clone()))
+            .unwrap();
+        let actual = render(&mut g, output);
+        let expected = render(&mut g, reference);
+        assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
+    }
+    g.replace(a, list(super::Color::rgb(255, 0, 0))).unwrap();
+    g.replace(reference, Pass::Composite(layers)).unwrap();
+    let actual = render(&mut g, output);
+    let expected = render(&mut g, reference);
+    assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
 }

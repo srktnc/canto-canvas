@@ -1,0 +1,9 @@
+Apple M4 Max; time in microseconds, 20 warmup, 120 samples
+cached CPU p50 0.044 p95 0.045
+tile + GPU wait p50 256.542 p95 282.000
+Apple M4 Max; time in microseconds, 20 warmup, 120 samples
+cached CPU p50 0.036 p95 0.036
+tile + GPU wait p50 192.708 p95 243.541
+Apple M4 Max; time in microseconds, 20 warmup, 120 samples
+cached CPU p50 0.036 p95 0.045
+tile + GPU wait p50 184.916 p95 216.375
