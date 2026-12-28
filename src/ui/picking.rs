@@ -53,20 +53,34 @@ impl Tree {
         }
         let start = ui.active.partition_point(|&j| j <= parent);
         let end = ui.active.partition_point(|&j| j < el.subtree_end);
-        let active = &ui.active[start..end];
-        if active.len() > children.len() / BLOCK {
-            return None;
-        }
+        let has_active = end > start;
+        let scrolling = el.limit != (0., 0.);
         let base = children.len().div_ceil(BLOCK).next_power_of_two();
         let mut bounds = vec![Bounds::EMPTY; 2 * base];
         let mut reference: Option<usize> = None;
         let mut indexed = 0;
+        let mut last_style = None;
+        let mut moves = false;
         for (k, &j) in children.iter().enumerate() {
             let child = &ui.elements[j];
             let node = &mut bounds[base + k / BLOCK];
             // Keep exceptional leaves in the exact traversal. All indexed
             // leaves share one local matrix and follow parent scrolling.
-            if active.binary_search(&j).is_ok()
+            let s = &child.style;
+            if has_active && last_style != Some(std::rc::Rc::as_ptr(s)) {
+                last_style = Some(std::rc::Rc::as_ptr(s));
+                moves = s.animation.changes_transform()
+                    || s.transitions.changes_transform()
+                    || s.layout_transition.seconds != 0.
+                    || !s.path.is_empty()
+                    || s.hover.transform.is_some()
+                    || s.active.transform.is_some()
+                    || s.checked.transform.is_some()
+                    || s.focus.transform.is_some();
+            }
+            if moves
+                || (has_active && !child.visual.same_geometry(&s.base))
+                || (scrolling && s.base.transform != Default::default())
                 || matches!(
                     child.style.layout.position,
                     taffy::Position::Fixed | taffy::Position::Sticky
@@ -249,6 +263,34 @@ mod tests {
         }
         ui.try_layout(125., 120.).unwrap();
         compare(&ui, 1);
+    }
+
+    #[test]
+    fn paint_transitions_share_bounds_but_hover_geometry_is_checked_directly() {
+        let mut xml = String::from("<Row>");
+        for n in 0..80 {
+            xml.push_str(&format!("<Button id='b{n}'/>"));
+        }
+        xml.push_str("</Row>");
+        let mut ui = Ui::parse(
+            &xml,
+            "Row{display:grid;grid-template-columns:repeat(10,20px);grid-auto-rows:10px}
+            Button{background:red;transition:background 250ms linear}
+            Button:hover{background:blue}
+            #b0{z-index:1} #b0:hover{transform:translateX(110px)}",
+        )
+        .unwrap();
+        ui.try_layout(210., 100.).unwrap();
+        ui.update(0.);
+        compare(&ui, 0);
+        ui.pointer(1., 1., Pointer::Move);
+        ui.update(0.25);
+        assert_eq!(ui.inspect_at(111., 1.), Some(1));
+        compare(&ui, 0);
+        ui.pointer(151., 31., Pointer::Move);
+        ui.update(0.5);
+        assert_eq!(ui.inspect_at(1., 1.), Some(1));
+        compare(&ui, 0);
     }
 
     #[test]

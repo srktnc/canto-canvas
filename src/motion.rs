@@ -94,6 +94,9 @@ pub(crate) struct Transitions {
     distance: Timing,
 }
 impl Transitions {
+    pub fn changes_transform(&self) -> bool {
+        self.transform.seconds != 0. || self.transform.delay != 0.
+    }
     pub fn immediate(&self) -> bool {
         [self.bg, self.opacity, self.transform, self.distance]
             .iter()

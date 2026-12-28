@@ -163,6 +163,9 @@ impl Animations {
             })
     }
 
+    pub fn changes_transform(&self) -> bool {
+        self.0.iter().any(|a| a.frames.1.transform)
+    }
     pub fn has_projection(&self) -> bool {
         self.0.iter().any(|track| {
             track
