@@ -6,6 +6,8 @@ use std::{fs, path::Path};
 
 pub(super) struct View {
     pub ui: Ui,
+    program: Program,
+    data: Value,
     pub width: u32,
     pub height: u32,
 }
@@ -13,15 +15,15 @@ impl View {
     pub fn load(view: &str, style: &str, options: &[&str]) -> Result<Self> {
         let mut size = None;
         let mut props = None;
-        let mut fields = options.chunks_exact(2);
-        for pair in &mut fields {
+        let (fields, rest) = options.as_chunks::<2>();
+        for pair in fields {
             match pair {
                 ["--size", value] if size.is_none() => size = Some(*value),
                 ["--props", value] if props.is_none() => props = Some(*value),
                 _ => return Err(format!("unexpected or repeated option {}", pair[0]).into()),
             }
         }
-        if !fields.remainder().is_empty() {
+        if !rest.is_empty() {
             return Err("missing option value".into());
         }
         let (w, h) = size
@@ -40,9 +42,52 @@ impl View {
         } else {
             json!({})
         };
-        let mut ui = Program::load(Path::new(view), Path::new(style))?.render(&data, None)?;
+        let program = Program::load(Path::new(view), Path::new(style))?;
+        let mut ui = program.render(&data, None)?;
         ui.try_layout(width as f32, height as f32)?;
-        Ok(Self { ui, width, height })
+        Ok(Self {
+            ui,
+            width,
+            height,
+            program,
+            data,
+        })
+    }
+    pub fn open(self) -> Result<()> {
+        self.program
+            .app(canto_canvas::reactive::signal(self.data))
+            .size(self.width, self.height)
+            .title("Canto Preview")
+            .run()?;
+        Ok(())
+    }
+    pub fn snapshot(self, path: &str) -> Result<()> {
+        use canto_canvas::{
+            paint::Canvas,
+            window::{Gpu, Scene},
+        };
+        use std::io::Write;
+        if Path::new(path).extension().and_then(|s| s.to_str()) != Some("png") {
+            return Err("expected a new .png path".into());
+        }
+        struct Preview(Canvas, Ui);
+        impl Scene for Preview {
+            fn render(&mut self, g: &Gpu, target: &wgpu::Texture, scale: f32) {
+                self.0.frame(g, target, scale, |canvas, _| {
+                    self.1.draw_at(canvas, std::time::Duration::ZERO, |_, _| {})
+                })
+            }
+        }
+        let mut png = Vec::new();
+        canto_canvas::snapshot_to(&mut png, self.width, self.height, 1., |gpu| {
+            Preview(Canvas::new(gpu), self.ui)
+        })?;
+        fs::File::create_new(path)?.write_all(&png)?;
+        println!(
+            "{}",
+            json!({"output":path,"width":self.width,"height":self.height})
+        );
+        Ok(())
     }
     pub fn tree(&self) -> Value {
         let nodes:Vec<_>=self.ui.elements().iter().enumerate().map(|(index,el)|{

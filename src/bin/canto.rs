@@ -20,6 +20,8 @@ const HELP: &str = "Canto Canvas
   canto fix VIEW.ui STYLE.css --out NEW.css
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
   canto schema [VIEW.ui STYLE.css]
+  canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
+  canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
   canto dev                   rebuild and relaunch on source changes
@@ -287,6 +289,10 @@ fn cli() -> Result<()> {
             let css = Path::new(args.get(2).copied().unwrap_or("style.css"));
             let generated = compiler::compile_file(view, css)?;
             println!("Validated {} input files", generated.dependencies.len());
+        }
+        ["open", view, css, options @ ..] => tools::View::load(view, css, options)?.open()?,
+        ["snapshot", view, css, out, options @ ..] => {
+            tools::View::load(view, css, options)?.snapshot(out)?
         }
         ["schema"] => println!("{}", compiler::schema::catalog()),
         ["schema", view, css] => println!(

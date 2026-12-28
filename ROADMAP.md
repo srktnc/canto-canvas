@@ -164,3 +164,12 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 118 | Tab priorities, metadata retention, label and description references | Automated AccessKit checks. Native screen reader testing remains open. |
 
 [Editor, chart and focus timing](comparisons/controls/README.md) records the benchmark inputs and limitations.
+
+## Direct application tools
+
+| Phase | Implemented | Limits |
+| --- | --- | --- |
+| 119 | JSON tree inspection with real props and viewport dimensions | Layout bounds, no transformed pixel coverage |
+| 120 | Shared editor vocabulary and per-component JSON Schema | Built-in vocabulary, application extensions are host-specific |
+| 121 | Machine-readable validation and non-overwriting CSS typo repair | Only unambiguous candidate property names that pass validation |
+| 122 | [Direct native preview and PNG rendering](docs/components.md) | No application Rust callbacks or automatic refresh in these commands |

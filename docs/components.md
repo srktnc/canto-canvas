@@ -158,3 +158,22 @@ count.set(5);
 Drop any outstanding view borrow before writing to a bound signal. The binding calls `Ui::set_text`, so request a redraw after updating the model. See the [generated app's event routing](../src/bin/templates/counter.rs.in).
 
 Signals belong to one UI thread. For async work use `let (sender, inbox) = canto_canvas::reactive::inbox(initial)`. Send results from a worker and wake the host window. On the UI thread, `inbox.drain()` publishes the newest queued result to `inbox.value`. The engine starts no executor or worker of its own.
+
+## Inspect and preview without building the application
+
+Run the following from the checkout with a current canto binary. The CLI loads trusted local XML, CSS and includes. It does not build or execute project Rust. Pass real JSON data matching the component's schema. With no props file the CLI supplies an empty object.
+
+```sh
+canto schema
+canto schema tests/inline/view.ui tests/inline/view.css
+canto check tests/inline/view.ui tests/inline/view.css --json
+canto tree tests/inline/view.ui tests/inline/view.css --props tests/inline/data.json --size 320x180
+canto open tests/inline/view.ui tests/inline/view.css --props tests/inline/data.json
+canto snapshot tests/inline/view.ui tests/inline/view.css target/rows.png --props tests/inline/data.json --size 320x180
+```
+
+The global catalog lists built-in tags, attributes, presets, control bindings, events and CSS property names. Custom tags are allowed. A component schema describes the input object using JSON Schema draft 2020-12. Runtime validation also checks Rust numeric representations.
+
+Tree output contains the expanded preorder index, parent index, tag, final ID, text, control state, logical bounds and resolved declarations. Open wires up native two-way bindings. Named application callbacks, custom Canvas drawing and application-owned assets require the host. Snapshot draws at time zero at 1× scale, writing a new PNG. View sizes default to 1160×740 and are limited to 8192 per axis and 16,777,216 pixels in total. These commands load one revision per invocation.
+
+JSON check reports errors on stdout and exits unsuccessfully on invalid input. Use `canto fix app.ui style.css --out repaired.css` to write a separate candidate. Automatic correction handles a unique one-character edit or adjacent transposition in a CSS declaration name. It skips custom properties, never edits the source file, and validates the candidate with the original component before writing. Inspect the diff before adopting a correction. The check does not guarantee that every unmatched CSS rule is valid.

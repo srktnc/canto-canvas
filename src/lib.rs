@@ -2,7 +2,7 @@
 pub mod paint;
 mod snapshot;
 pub mod window;
-pub use snapshot::snapshot;
+pub use snapshot::{snapshot, snapshot_to};
 pub mod choreography;
 pub mod compiler;
 mod css;

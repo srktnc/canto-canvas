@@ -10,7 +10,38 @@ pub fn snapshot<S: Scene>(
     scale: f32,
     create: impl FnOnce(&Gpu) -> S,
 ) -> Result<(), Box<dyn Error>> {
-    let (gpu, _) = Gpu::new(&Instance::default(), None);
+    encode_snapshot(
+        || Ok(BufWriter::new(File::create(file)?)),
+        width,
+        height,
+        scale,
+        create,
+    )
+}
+/// Encode a PNG to a caller-owned sink without a temporary file.
+pub fn snapshot_to<S: Scene>(
+    sink: impl std::io::Write,
+    width: u32,
+    height: u32,
+    scale: f32,
+    create: impl FnOnce(&Gpu) -> S,
+) -> Result<(), Box<dyn Error>> {
+    encode_snapshot(|| Ok(sink), width, height, scale, create)
+}
+fn encode_snapshot<S: Scene, W: std::io::Write>(
+    sink: impl FnOnce() -> std::io::Result<W>,
+    width: u32,
+    height: u32,
+    scale: f32,
+    create: impl FnOnce(&Gpu) -> S,
+) -> Result<(), Box<dyn Error>> {
+    if width == 0 || height == 0 || !scale.is_finite() || scale <= 0. {
+        return Err("invalid snapshot dimensions or scale".into());
+    }
+    let (gpu, _) = Gpu::try_new(&Instance::default(), None)?;
+    if width.max(height) > gpu.device.limits().max_texture_dimension_2d {
+        return Err("snapshot exceeds device dimensions".into());
+    }
     let size = Extent3d {
         width,
         height,
@@ -29,7 +60,7 @@ pub fn snapshot<S: Scene>(
     });
     create(&gpu).render(&gpu, &target, scale);
     let pixels = read_rgba(&gpu, &target)?;
-    let mut png = png::Encoder::new(BufWriter::new(File::create(file)?), width, height);
+    let mut png = png::Encoder::new(sink()?, width, height);
     png.set_color(png::ColorType::Rgba);
     let mut writer = png.write_header()?;
     writer.write_image_data(&pixels)?;

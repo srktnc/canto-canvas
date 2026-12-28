@@ -63,3 +63,36 @@ fn schema_tree_and_safe_diagnostics() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn snapshot_renders_props_without_a_cargo_project() {
+    let dir = std::env::temp_dir().join(format!("canto-direct-preview-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let dest = dir.join("counter.png");
+    let props = dir.join("count.json");
+    fs::write(&props, r#"{"count":42}"#).unwrap();
+    let args = [
+        "snapshot",
+        "src/bin/templates/app.ui",
+        "src/bin/templates/style.css",
+        dest.to_str().unwrap(),
+        "--props",
+        props.to_str().unwrap(),
+        "--size",
+        "740x600",
+    ];
+    assert_eq!(canto(&args, true)["width"], 740);
+    let image = image::open(&dest).unwrap().into_rgba8();
+    assert_eq!(image.dimensions(), (740, 600));
+    assert_ne!(image.get_pixel(0, 0), image.get_pixel(200, 200));
+    assert!(
+        !Command::new(env!("CARGO_BIN_EXE_canto"))
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
