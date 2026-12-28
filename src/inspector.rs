@@ -19,6 +19,8 @@ const MINT: &str = "78edc6";
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub struct FrameSample {
     pub cpu_ms: f32,
+    /// Optional CPU wall time through completion of submitted GPU work.
+    pub fenced_ms: Option<f32>,
     pub draws: usize,
     pub instances: usize,
     pub reused: usize,
@@ -124,6 +126,17 @@ impl Inspector {
         self.frames.clear();
         self.events.clear();
     }
+    pub fn profiling(&self) -> bool {
+        self.visible && self.performance
+    }
+    /// Attach a measured draw-to-fence duration to the most recent sample.
+    pub fn finish_frame(&mut self, elapsed: Duration) {
+        if self.profiling()
+            && let Some(last) = self.frames.back_mut()
+        {
+            last.fenced_ms = Some(elapsed.as_secs_f32() * 1000.);
+        }
+    }
     pub fn toggle_performance(&mut self) {
         if !self.visible {
             self.toggle();
@@ -203,6 +216,7 @@ impl Inspector {
         let layout = ui.layout_stats();
         self.frames.push_back(FrameSample {
             cpu_ms: ms,
+            fenced_ms: None,
             draws: b.draws,
             instances: b.instances,
             reused: b.reused,
@@ -247,7 +261,14 @@ impl Inspector {
                     "Instance bytes".into(),
                     c.instance_buffer_bytes().to_string(),
                 ),
-                ("Last styles".into(), layout.styles_resolved.to_string()),
+                (
+                    "Prev CPU + GPU".into(),
+                    self.frames
+                        .iter()
+                        .rev()
+                        .find_map(|f| f.fenced_ms)
+                        .map_or_else(|| "—".into(), |n| format!("{n:.2} ms")),
+                ),
                 ("Last layout".into(), layout.layout_passes.to_string()),
                 ("Leaves".into(), layout.leaves_measured.to_string()),
                 ("Box draws".to_string(), b.draws.to_string()),

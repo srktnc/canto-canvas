@@ -898,20 +898,50 @@ impl Scene for App {
                 },
             );
         });
+        if self.overlay.profiling() && gpu.device.poll(wgpu::PollType::wait_indefinitely()).is_ok()
+        {
+            self.overlay.finish_frame(start.elapsed());
+        }
     }
     fn animating(&self) -> bool {
         self.studio.playing.is_some()
+            || (self.overlay.profiling() && self.overlay.frames().len() < 60)
     }
     fn event(&mut self, w: &Window, e: WindowEvent) {
         if let WindowEvent::KeyboardInput { event, .. } = &e
             && event.state.is_pressed()
             && !event.repeat
-            && event.logical_key == Key::Named(NamedKey::F1)
+            && matches!(
+                event.logical_key,
+                Key::Named(NamedKey::F1 | NamedKey::F2 | NamedKey::F3)
+            )
         {
-            self.overlay.toggle();
+            match event.logical_key {
+                Key::Named(NamedKey::F1) => self.overlay.toggle(),
+                Key::Named(NamedKey::F2) => self.overlay.toggle_performance(),
+                _ => {
+                    if let Some(path) = FileDialog::new()
+                        .set_file_name("studio-trace.json")
+                        .save_file()
+                    {
+                        if let Err(error) = write_trace(&path, &self.overlay) {
+                            self.studio.message = error
+                        } else {
+                            self.studio.message = "Saved frame trace".into()
+                        }
+                    }
+                }
+            }
             w.request_redraw();
             return;
         }
+        self.overlay.event(match &e {
+            WindowEvent::KeyboardInput { .. } => "keyboard",
+            WindowEvent::CursorMoved { .. } => "pointer",
+            WindowEvent::MouseInput { .. } => "button",
+            WindowEvent::MouseWheel { .. } => "scroll",
+            _ => "window",
+        });
         let s = &mut self.studio;
         if s.draft.is_some() {
             s.draft_event(&self.canvas, w, &e);
@@ -1129,8 +1159,14 @@ impl Scene for App {
         w.request_redraw();
     }
 }
+fn write_trace(path: &Path, overlay: &canto_canvas::inspector::Inspector) -> Result<(), String> {
+    let file = fs::File::create_new(path).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(file, &overlay.trace()).map_err(|e| e.to_string())
+}
 fn main() {
     let mut args = std::env::args_os().skip(1);
+    let mut profile = false;
+    let mut trace = None;
     let mut inspect = false;
     let mut graph = false;
     let mut capture = None;
@@ -1139,6 +1175,8 @@ fn main() {
     let mut export = None;
     while let Some(option) = args.next() {
         match option.to_str() {
+            Some("--profile") => profile = true,
+            Some("--trace") => trace = Some(args.next().expect("new JSON path")),
             Some("--inspect") => inspect = true,
             Some("--graph") => graph = true,
             Some("--source") => source = true,
@@ -1147,14 +1185,14 @@ fn main() {
             Some("--export") => export = Some(args.next().expect("new directory")),
             _ => {
                 eprintln!(
-                    "Usage: canto-studio [--graph] [--open FILE] [--source] [--snapshot FILE | --export NEW_FOLDER]"
+                    "Usage: canto-studio [--graph] [--open FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER]"
                 );
                 std::process::exit(2)
             }
         }
     }
     if graph {
-        if export.is_some() || !open.is_empty() || source {
+        if export.is_some() || !open.is_empty() || source || profile || inspect || trace.is_some() {
             eprintln!("Graph mode accepts only --snapshot");
             std::process::exit(2)
         }
@@ -1172,6 +1210,10 @@ fn main() {
             .unwrap()
         }
         return;
+    }
+    if trace.is_some() && (open.len() > 1 || capture.is_some() || export.is_some()) {
+        eprintln!("Trace requires a single input without --snapshot or --export");
+        std::process::exit(2)
     }
     if open.len() > 8 || (open.len() > 1 && (export.is_some() || capture.is_some())) {
         eprintln!("Use up to eight inputs or one for export or snapshot");
@@ -1201,7 +1243,9 @@ fn main() {
             eprintln!("Open failed: {e}");
             std::process::exit(1)
         }
-        if inspect {
+        if profile || trace.is_some() {
+            app.overlay.toggle_performance()
+        } else if inspect {
             app.overlay.toggle();
             app.studio.pointer = (640., 370.);
         }
@@ -1210,7 +1254,20 @@ fn main() {
         }
         app
     };
-    if let Some(path) = capture {
+    if let Some(path) = trace.as_ref() {
+        let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let mut app = create(&g, 0);
+        let target =
+            canto_canvas::shader::viewport(&g, &mut app.canvas, "studio-trace", 1280, 824).unwrap();
+        for i in 0..70 {
+            app.studio.time = (i * 4) % END;
+            app.render(&g, &target, 1.);
+        }
+        if let Err(error) = write_trace(Path::new(path), &app.overlay) {
+            eprintln!("{error}");
+            std::process::exit(1)
+        }
+    } else if let Some(path) = capture {
         snapshot(path, 1280, 824, 1., |g| create(g, 0)).unwrap();
     } else {
         window::run_windows(
