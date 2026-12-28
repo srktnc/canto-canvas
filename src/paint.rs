@@ -379,12 +379,25 @@ impl Canvas {
         self.flush_group(self.boxes.len(), [0., 0.], false);
         true
     }
+    pub(crate) fn patch_box(
+        &mut self,
+        slot: usize,
+        shape: SolidBox,
+        m: femtovg::Transform2D,
+    ) -> bool {
+        let f = self.frame.as_ref().unwrap();
+        let Some(instance) = shape.transformed(m, f.scale, &f.target) else {
+            return false;
+        };
+        self.boxes.patch(slot, instance);
+        true
+    }
     pub(crate) fn retained_group(
         &mut self,
         key: (u64, usize),
         count: usize,
         position: [f32; 2],
-        build: impl FnOnce(&mut Self) -> bool,
+        build: impl FnOnce(&mut Self, bool) -> bool,
     ) -> bool {
         let f = self.frame.as_ref().unwrap();
         let w = f.target.width();
@@ -395,7 +408,7 @@ impl Canvas {
             -2. * position[1] * f.scale / h as f32,
         ];
         let reused = self.boxes.select(Some(id));
-        if !reused && !build(self) {
+        if !build(self, reused) {
             self.boxes.abandon();
             return false;
         }
@@ -404,9 +417,6 @@ impl Canvas {
     }
     fn flush_group(&mut self, count: usize, offset: [f32; 2], reused: bool) {
         let target = &self.frame.as_ref().unwrap().target;
-        if reused {
-            self.stats.reused += count;
-        }
         self.stats.instances += count;
         self.stats.draws += 1;
         let clear = self.vg.clear.take().is_some();
@@ -419,6 +429,9 @@ impl Canvas {
             offset,
             (reused, clear),
         );
+        if reused {
+            self.stats.reused += count - uploaded;
+        }
         self.stats.uploaded_instances += uploaded;
         self.upload_bytes += self.boxes.last_upload_bytes();
         // Preserve paint order with one submission per run. Empty vector tails

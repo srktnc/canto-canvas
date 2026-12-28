@@ -118,6 +118,7 @@ pub struct Ui {
     index: HashMap<String, usize>,
     active: Vec<usize>,
     groups: Vec<bool>,
+    sparse_groups: HashMap<usize, Vec<usize>>,
     revision: u64,
     stats: SceneStats,
     fonts: crate::typography::Fonts,
@@ -162,6 +163,7 @@ impl Ui {
             index: HashMap::new(),
             active: vec![],
             groups: vec![],
+            sparse_groups: HashMap::new(),
             revision: revision(),
             stats: SceneStats::default(),
             tree: TaffyTree::with_capacity(capacity),
@@ -195,17 +197,30 @@ impl Ui {
                 .filter_map(|(i, e)| e.style.is_dynamic().then_some(i)),
         );
         self.groups.clear();
-        self.groups.extend(self.elements.iter().map(|e| {
-            e.children.len() >= 16
+        self.sparse_groups.clear();
+        for (i, e) in self.elements.iter().enumerate() {
+            let mut slots = Vec::new();
+            let eligible = e.children.len() >= 16
                 && e.style.layout.overflow.x == taffy::Overflow::Visible
                 && e.style.layout.overflow.y == taffy::Overflow::Visible
-                && e.children.iter().all(|&j| {
+                && e.children.iter().enumerate().all(|(slot, &j)| {
                     let child = &self.elements[j];
-                    !child.style.is_dynamic()
-                        && child.batch_box().is_some()
+                    if child.style.is_dynamic() {
+                        // Bound the number of independent GPU writes. Depth
+                        // sorting can change the meaning of a slot each frame.
+                        if e.children.len() < 64 || e.style.preserve_depth || slots.len() == 4 {
+                            return false;
+                        }
+                        slots.push(slot);
+                    }
+                    child.batch_box().is_some()
                         && child.style.layout.position != taffy::Position::Sticky
-                })
-        }));
+                });
+            self.groups.push(eligible && slots.is_empty());
+            if eligible && !slots.is_empty() {
+                self.sparse_groups.insert(i, slots);
+            }
+        }
         self.revision = revision();
     }
     pub fn scene_stats(&self) -> SceneStats {
@@ -972,21 +987,37 @@ impl Ui {
     fn draw_cached(&self, index: usize, c: &mut Canvas) -> bool {
         let el = &self.elements[index];
         let children = &el.children;
-        if !self.groups[index] {
+        let slots = if self.groups[index] {
+            &[][..]
+        } else if let Some(slots) = self.sparse_groups.get(&index) {
+            slots.as_slice()
+        } else {
             return false;
-        }
-        if let [1., 0., 0., 1., x, y] = el.world.0
-            && c.retained_group((self.revision, index), children.len(), [x, y], |canvas| {
-                children.iter().all(|&i| {
-                    let item = &self.elements[i];
+        };
+        let [1., 0., 0., 1., x, y] = el.world.0 else {
+            return false;
+        };
+        c.retained_group(
+            (self.revision, index),
+            children.len(),
+            [x, y],
+            |canvas, reused| {
+                if !reused
+                    && !children.iter().all(|&i| {
+                        let item = &self.elements[i];
+                        item.batch_box()
+                            .is_some_and(|shape| canvas.push_box(shape, item.local_matrix))
+                    })
+                {
+                    return false;
+                }
+                slots.iter().all(|&slot| {
+                    let item = &self.elements[children[slot]];
                     item.batch_box()
-                        .is_some_and(|shape| canvas.push_box(shape, item.local_matrix))
+                        .is_some_and(|shape| canvas.patch_box(slot, shape, item.local_matrix))
                 })
-            })
-        {
-            return true;
-        }
-        false
+            },
+        )
     }
     fn draw_children(
         &self,

@@ -46,6 +46,7 @@ struct Pipeline {
     buffer: wgpu::Buffer,
     count: usize,
     uploaded: Streams,
+    watched: Vec<(usize, Instance)>,
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
     offset: [f32; 2],
@@ -138,6 +139,7 @@ impl Pipeline {
             buffer: Self::buffer(device, count),
             count: 0,
             uploaded: Streams::default(),
+            watched: Vec::new(),
         }
     }
 }
@@ -188,6 +190,7 @@ pub struct Boxes {
     program: Option<(TextureFormat, wgpu::RenderPipeline)>,
     pipeline: Option<Pipeline>,
     data: Streams,
+    patches: Vec<(usize, Instance)>,
     upload_bytes: u64,
     #[cfg(feature = "profiling")]
     pub timestamps: Option<(wgpu::QuerySet, wgpu::Buffer)>,
@@ -203,9 +206,15 @@ impl Boxes {
             .pipeline
             .iter()
             .chain(self.idle.iter().map(|(_, pipeline)| pipeline))
-            .map(|pipeline| pipeline.uploaded.bytes())
+            .map(|pipeline| {
+                pipeline.uploaded.bytes()
+                    + pipeline.watched.capacity() as u64
+                        * std::mem::size_of::<(usize, Instance)>() as u64
+            })
             .sum::<u64>();
-        self.data.bytes() + retained
+        self.data.bytes()
+            + retained
+            + self.patches.capacity() as u64 * std::mem::size_of::<(usize, Instance)>() as u64
     }
     /// Instance buffer bytes written by the last draw, excluding uniforms.
     pub fn last_upload_bytes(&self) -> u64 {
@@ -224,7 +233,7 @@ impl Boxes {
         }
     }
     pub fn abandon(&mut self) {
-        self.data.clear();
+        self.clear();
         self.active = None;
     }
     pub fn select(&mut self, key: Option<RunKey>) -> bool {
@@ -255,7 +264,15 @@ impl Boxes {
     pub fn push(&mut self, instance: Instance) {
         self.data.push(instance)
     }
+    /// Replace a slot in a keyed run. Stage in increasing index order before
+    /// draw. On the first draw also push the complete run. Subsequent draws
+    /// only compare the staged slots against their last submitted values.
+    pub fn patch(&mut self, index: usize, instance: Instance) {
+        assert!(self.active.is_some() && self.patches.last().is_none_or(|p| p.0 < index));
+        self.patches.push((index, instance));
+    }
     pub fn clear(&mut self) {
+        self.patches.clear();
         self.data.clear();
     }
     pub fn is_empty(&self) -> bool {
@@ -309,6 +326,38 @@ impl Boxes {
         let split = n.max(1) as u64 * APPEARANCE_BYTES;
         let mut uploaded = 0;
         self.upload_bytes = 0;
+        // Compare only slots explicitly marked dynamic. The remaining
+        // instances stay on the GPU with no full CPU copy or scan.
+        for (at, &(index, ref value)) in self.patches.iter().enumerate() {
+            assert!(index < n);
+            if !reuse {
+                self.data.centers[index].copy_from_slice(&value[..2]);
+                self.data.appearance[index].copy_from_slice(&value[2..]);
+                continue;
+            }
+            let old = p.watched.get(at).filter(|v| v.0 == index).map(|v| &v.1);
+            let position = old.is_none_or(|v| v[..2] != value[..2]);
+            let appearance = old.is_none_or(|v| v[2..] != value[2..]);
+            if position {
+                queue.write_buffer(
+                    &p.buffer,
+                    split + index as u64 * CENTER_BYTES,
+                    value[..2].as_flattened(),
+                );
+                self.upload_bytes += CENTER_BYTES;
+            }
+            if appearance {
+                queue.write_buffer(
+                    &p.buffer,
+                    index as u64 * APPEARANCE_BYTES,
+                    value[2..].as_flattened(),
+                );
+                self.upload_bytes += APPEARANCE_BYTES;
+            }
+            uploaded += usize::from(position || appearance);
+        }
+        p.watched.clone_from(&self.patches);
+        self.patches.clear();
         if !reuse {
             if p.count != n {
                 p.uploaded.centers.clear();
@@ -429,7 +478,7 @@ impl Boxes {
         }
         if !reuse {
             p.count = n;
-            // A keyed hit replays the immutable GPU buffer. Only transient
+            // A keyed hit replays the retained GPU buffer. Only transient
             // runs need a CPU mirror for the next changed-range comparison.
             if self.active.is_some() {
                 p.uploaded = Streams::default();
