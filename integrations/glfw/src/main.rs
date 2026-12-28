@@ -54,6 +54,8 @@ fn main() -> Result<()> {
                     Key::LeftBracket => viewer.cycle(false),
                     Key::RightBracket => viewer.cycle(true),
                     Key::N => viewer.next_clip(),
+                    Key::Comma => viewer.step_clip(-1),
+                    Key::Period => viewer.step_clip(1),
                     Key::P => viewer.pbr = !viewer.pbr,
                     Key::W => viewer.gizmo_mut().mode(Mode::Move),
                     Key::E => viewer.gizmo_mut().mode(Mode::Rotate),

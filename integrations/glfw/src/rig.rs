@@ -331,6 +331,11 @@ impl Rig {
             self.time = (self.time + seconds).rem_euclid(clip.duration);
         }
     }
+    pub fn seek(&mut self, time: f32) {
+        if let Some(clip) = self.clips.get(self.clip) {
+            self.time = time.clamp(0., clip.duration);
+        }
+    }
     pub fn next(&mut self) {
         if !self.clips.is_empty() {
             self.clip = (self.clip + 1) % self.clips.len();

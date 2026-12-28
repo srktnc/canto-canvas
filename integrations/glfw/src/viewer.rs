@@ -215,6 +215,16 @@ impl Viewer {
             .parent
             .map_or(Mat4::IDENTITY, |p| self.transforms[p])
     }
+    pub fn step_clip(&mut self, frames: i32) {
+        if let Some(rig) = self.model.rig.as_mut()
+            && let Some((_, time, _)) = rig.current()
+        {
+            rig.seek(time + frames as f32 / 60.);
+        }
+    }
+    fn timeline(width: f32) -> canto_host::paint::Rect {
+        canto_host::paint::Rect::new(width - 232., 64., 212., 40.)
+    }
     pub fn next_clip(&mut self) {
         self.gizmo_mut().cancel();
         if let Some(rig) = &mut self.model.rig {
@@ -247,6 +257,15 @@ impl Viewer {
         self.select(index, self.model.nodes[index].faces.clone().next());
     }
     pub fn press(&mut self, point: Vec2, size: Vec2) {
+        let bar = Self::timeline(size.x);
+        if let Some(rig) = self.model.rig.as_mut()
+            && let Some((_, _, duration)) = rig.current()
+            && (bar.x..bar.x + bar.w).contains(&point.x)
+            && (bar.y..bar.y + bar.h).contains(&point.y)
+        {
+            rig.seek((point.x - bar.x - 10.) / (bar.w - 20.) * duration);
+            return;
+        }
         let axes = self.axes();
         let visible = self.show_handles;
         if !self.gizmo_mut().press(point, size, axes, visible) {
@@ -281,12 +300,26 @@ impl Viewer {
             );
         }
         if let Some((name, time, duration)) = self.model.rig.as_ref().and_then(|r| r.current()) {
-            let area = Rect::new(r.w - 232., r.h - 52., 212., 36.);
+            let area = Self::timeline(r.w);
             let name: String = name.chars().filter(|c| !c.is_control()).take(13).collect();
             c.rect(area, 8., &Paint::color(Color::hex("101b2ee0")));
+            let track = Rect::new(area.x + 10., area.y + 30., area.w - 20., 3.);
+            let u = if duration > 0. { time / duration } else { 0. };
+            c.rect(track, 1.5, &Paint::color(Color::hex("415368")));
+            if u > 0. {
+                c.rect(
+                    Rect {
+                        w: track.w * u,
+                        ..track
+                    },
+                    1.5,
+                    &Paint::color(Color::hex("64edb5")),
+                );
+            }
+            c.dot(track.x + track.w * u, track.y + 1.5, 4., Color::white());
             c.text(
-                area,
-                &format!("N   {name}   {time:.1}/{duration:.1}s"),
+                Rect { h: 26., ..area },
+                &format!("N   {name}   {time:.2}/{duration:.2}s"),
                 c.font(Color::white(), 12., 540., false),
                 Align::Center,
             );
@@ -952,7 +985,15 @@ fn deformed_readback_and_click_follow_the_current_clip() {
         target.read_rgba(&g).unwrap()
     };
     let rest = render(&mut viewer);
-    viewer.model.rig.as_mut().unwrap().advance(1.);
+    let bar = Viewer::timeline(640.);
+    viewer.press(
+        Vec2::new(bar.x + 10. + (bar.w - 20.) * 0.25, bar.y + 30.),
+        Vec2::new(640., 480.),
+    );
+    assert_eq!(viewer.model.rig.as_ref().unwrap().current().unwrap().1, 1.);
+    viewer.step_clip(-60);
+    assert!(render(&mut viewer) == rest);
+    viewer.step_clip(60);
     let bent = render(&mut viewer);
     assert!(bent == render(&mut viewer));
     let find = |a: &[u8], b: &[u8]| {
