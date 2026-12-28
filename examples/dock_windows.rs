@@ -132,3 +132,44 @@ fn main() {
     })
     .unwrap()
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn output_panel_moves_with_its_model() {
+    use canto_canvas::{shader::viewport, ui::Pointer};
+    let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut windows = DockWindows::new(3);
+    assert!(windows.transfer(0, 1, 1, None));
+    assert!(windows.transfer(0, 0, 2, Some((0, Placement::After))));
+    let shared = Rc::new(RefCell::new(Workspace {
+        windows,
+        open: [true; 2],
+        dirty: [false; 2],
+        owner: 0,
+        gain: 0.55,
+        muted: false,
+    }));
+    let mut hosts = [0, 1].map(|slot| Host {
+        shared: shared.clone(),
+        slot,
+        widgets: Widgets::default(),
+        canvas: Canvas::new(&g),
+    });
+    for slot in [0, 1] {
+        let host = &mut hosts[slot];
+        let target = viewport(&g, &mut host.canvas, "output", 520, 380).unwrap();
+        host.render(&g, &target, 1.);
+        if slot == 0 {
+            for phase in [Pointer::Down, Pointer::Up] {
+                host.widgets.pointer(236., 110., phase);
+            }
+            host.render(&g, &target, 1.);
+        }
+        assert!(shared.borrow().muted);
+        for phase in [Pointer::Down, Pointer::Up] {
+            host.widgets.pointer(100., 175., phase);
+        }
+        host.render(&g, &target, 1.);
+        assert_eq!(shared.borrow().owner, 1 - slot);
+    }
+}

@@ -246,10 +246,11 @@ impl Widgets {
                 let Key::Named(key) = event.logical_key else {
                     return false;
                 };
-                if !self.key(key, self.shift, event.repeat) {
+                let handled = self.key(key, self.shift, event.repeat);
+                if !handled {
                     return false;
                 }
-                true
+                handled
             }
             _ => return false,
         };
