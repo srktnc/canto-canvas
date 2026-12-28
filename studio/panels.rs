@@ -196,6 +196,10 @@ impl Studio {
                 ))
             }
         }
+        if let Some((ghost, _)) = self.drop_preview() {
+            fill(c, ghost, 6., "65dac633");
+            outline(c, ghost, "65dac6");
+        }
         if let Some(rect) = self.marquee() {
             fill(c, rect, 1., "ac99ff30");
             outline(c, rect, ACCENT);

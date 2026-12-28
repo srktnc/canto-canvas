@@ -142,6 +142,14 @@ struct Studio {
 fn inside(r: Rect, (x, y): (f32, f32)) -> bool {
     x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
 }
+impl Tool {
+    fn inserts(self) -> bool {
+        matches!(
+            self,
+            Self::Add(_) | Self::InsertAsset(_) | Self::InsertGroup(_)
+        )
+    }
+}
 impl Studio {
     fn new() -> Self {
         let project = Project::default();
@@ -685,7 +693,7 @@ impl Studio {
         let dy = self.pointer.1 - d.origin.1;
         let (x, y) = (dx / self.zoom, dy / self.zoom);
         let r = d.initial;
-        if matches!(d.tool, Tool::Marquee) {
+        if d.tool.inserts() || matches!(d.tool, Tool::Marquee) {
             return;
         }
         if let Tool::KeyAt(original) = d.tool {
@@ -904,10 +912,7 @@ impl Scene for App {
                 ..
             } => {
                 if state == ElementState::Released {
-                    if let Some(rect) = s.marquee() {
-                        s.select_rect(rect, s.mods.shift_key())
-                    }
-                    s.drag = None
+                    s.release(&mut self.canvas)
                 } else if !s.preview
                     && s.board_index == 0
                     && (s.mods.super_key() || s.mods.control_key())
@@ -927,7 +932,16 @@ impl Scene for App {
                         && (!matches!(t, Tool::Move | Tool::Resize)
                             || inside(s.viewport, s.pointer))
                 }) {
-                    s.click(&mut self.canvas, tool)
+                    if tool.inserts() {
+                        s.drag = Some(Drag {
+                            tool,
+                            origin: s.pointer,
+                            initial: Rect::default(),
+                            value: 0.,
+                        });
+                    } else {
+                        s.click(&mut self.canvas, tool)
+                    }
                 }
             }
             WindowEvent::MouseWheel { delta, .. } if inside(s.viewport, s.pointer) => {
@@ -998,7 +1012,9 @@ impl Scene for App {
                     Key::Named(NamedKey::ArrowDown) if !s.preview => s.nudge(0., step),
                     Key::Named(NamedKey::Space) => s.start(),
                     Key::Named(NamedKey::Escape)
-                        if s.drag.is_some_and(|d| matches!(d.tool, Tool::Marquee)) =>
+                        if s.drag.is_some_and(|d| {
+                            d.tool.inserts() || matches!(d.tool, Tool::Marquee)
+                        }) =>
                     {
                         s.drag = None
                     }

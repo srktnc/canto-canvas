@@ -511,3 +511,116 @@ fn marquee_uses_board_scale_and_ignores_hidden_layers() {
     assert_eq!(s.selection, BTreeSet::from([1]));
     assert!(s.undo.is_empty());
 }
+
+impl Studio {
+    pub fn drop_preview(&self) -> Option<(Rect, (f32, f32))> {
+        let d = self.drag?;
+        if !d.tool.inserts()
+            || self.preview
+            || self.board_index != 0
+            || self.zoom <= 0.
+            || !inside(self.viewport, self.pointer)
+            || !inside(self.board, self.pointer)
+        {
+            return None;
+        }
+        let (w, h) = match d.tool {
+            Tool::Add(true) => (300., 62.),
+            Tool::Add(false) => (128., 100.),
+            Tool::InsertAsset(_) => (256., 180.),
+            Tool::InsertGroup(id) => {
+                let b = self
+                    .members(id)
+                    .into_iter()
+                    .map(|i| self.project.layers[i].bounds(self.time))
+                    .reduce(layout::union)?;
+                (b.w, b.h)
+            }
+            _ => return None,
+        };
+        let (width, height) = self.board_size();
+        let x = ((self.pointer.0 - self.board.x) / self.zoom - w / 2.)
+            .round()
+            .clamp(0., (width - w).max(0.));
+        let y = ((self.pointer.1 - self.board.y) / self.zoom - h / 2.)
+            .round()
+            .clamp(0., (height - h).max(0.));
+        Some((
+            Rect::new(
+                self.board.x + x * self.zoom,
+                self.board.y + y * self.zoom,
+                w * self.zoom,
+                h * self.zoom,
+            ),
+            (x, y),
+        ))
+    }
+    pub fn release(&mut self, c: &mut Canvas) {
+        if let Some(rect) = self.marquee() {
+            self.select_rect(rect, self.mods.shift_key())
+        }
+        let drop = self.drop_preview();
+        let Some(d) = self.drag.take().filter(|d| d.tool.inserts()) else {
+            return;
+        };
+        let moved = (self.pointer.0 - d.origin.0).hypot(self.pointer.1 - d.origin.1) > 4.;
+        if moved && drop.is_none() {
+            return;
+        }
+        let count = self.project.layers.len();
+        let needed = if let Tool::InsertGroup(id) = d.tool {
+            self.members(id).len()
+        } else {
+            1
+        };
+        if needed == 0 || count + needed > 128 {
+            self.message = "Cannot insert selection".into();
+            return;
+        }
+        let before = self.snapshot();
+        self.click(c, d.tool);
+        if self.project.layers.len() == count {
+            return;
+        }
+        if let Some(saved) = self.undo.last_mut() {
+            *saved = before
+        }
+        if let Some((_, (x, y))) = drop {
+            let b = self.group_bounds();
+            for layer in &mut self.project.layers[count..] {
+                layer.translate(x - b.x, y - b.y)
+            }
+            self.rebuild();
+        }
+    }
+}
+#[test]
+#[ignore = "requires GPU"]
+fn dropping_a_shape_commits_once_and_outside_drop_cancels() {
+    let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&g);
+    let mut s = Studio::new();
+    let n = s.project.layers.len();
+    s.zoom = 0.5;
+    s.board = Rect::new(230., 140., 320., 210.);
+    s.viewport = s.board;
+    let drag = Drag {
+        tool: Tool::Add(false),
+        origin: (150., 110.),
+        initial: Rect::default(),
+        value: 0.,
+    };
+    s.drag = Some(drag);
+    s.pointer = (210., 100.);
+    s.drag_to();
+    s.release(&mut c);
+    assert!(s.undo.is_empty());
+    s.drag = Some(drag);
+    s.pointer = (390., 245.);
+    s.drag_to();
+    s.release(&mut c);
+    assert_eq!(s.project.layers[n].bounds(0).center(), (320., 210.));
+    assert_eq!(s.undo.len(), 1);
+    s.restore(true);
+    assert_eq!(s.project.layers.len(), n);
+}
