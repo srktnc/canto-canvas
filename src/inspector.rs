@@ -110,6 +110,13 @@ fn outlines(c: &mut Canvas, ui: &Ui, picked: Option<usize>) {
     }
 }
 
+/// Map a board inside a larger window to UI coordinates without scaling the inspector itself.
+#[derive(Clone, Copy)]
+pub struct BoardSpace {
+    pub origin: (f32, f32),
+    pub scale: f32,
+    pub clip: Rect,
+}
 impl Inspector {
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
@@ -158,7 +165,29 @@ impl Inspector {
     /// Pass CPU time spent generating this frame's draw commands before inspection.
     /// Samples exclude GPU execution, presentation and the inspector itself.
     pub fn draw(&mut self, c: &mut Canvas, view: Rect, ui: &Ui, cursor: (f32, f32), cpu: Duration) {
-        if !self.visible {
+        self.draw_board(
+            c,
+            view,
+            ui,
+            cursor,
+            cpu,
+            BoardSpace {
+                origin: (0., 0.),
+                scale: 1.,
+                clip: view,
+            },
+        )
+    }
+    pub fn draw_board(
+        &mut self,
+        c: &mut Canvas,
+        view: Rect,
+        ui: &Ui,
+        cursor: (f32, f32),
+        cpu: Duration,
+        space: BoardSpace,
+    ) {
+        if !self.visible || !space.scale.is_finite() || space.scale <= 0. {
             return;
         }
         if self.times.len() == HISTORY {
@@ -185,9 +214,22 @@ impl Inspector {
             last_layout_passes: layout.layout_passes,
             last_leaves_measured: layout.leaves_measured,
         });
-        let picked = ui.inspect_at(cursor.0, cursor.1);
+        let clip = space.clip;
+        let (x, y) = space.origin;
+        let picked = if (clip.x..clip.x + clip.w).contains(&cursor.0)
+            && (clip.y..clip.y + clip.h).contains(&cursor.1)
+        {
+            ui.inspect_at((cursor.0 - x) / space.scale, (cursor.1 - y) / space.scale)
+        } else {
+            None
+        };
         c.vg.save();
+        c.vg.save();
+        c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
+        c.vg.translate(x, y);
+        c.vg.scale(space.scale, space.scale);
         outlines(c, ui, picked);
+        c.vg.restore();
         let mut props = picked
             .into_iter()
             .flat_map(|i| ui.computed(i))

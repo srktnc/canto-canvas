@@ -862,12 +862,14 @@ impl Studio {
 }
 struct App {
     studio: Studio,
+    overlay: canto_canvas::inspector::Inspector,
     canvas: Canvas,
 }
 impl App {
     fn new(gpu: &Gpu) -> Self {
         Self {
             studio: Studio::new(),
+            overlay: Default::default(),
             canvas: Canvas::new(gpu),
         }
     }
@@ -878,13 +880,38 @@ impl Scene for App {
             self.studio.time = ((start.elapsed().as_secs_f64() * self.studio.rate as f64 * 100.)
                 % END as f64) as u16;
         }
-        self.canvas
-            .frame(gpu, target, scale, |c, r| self.studio.paint(c, r));
+        let start = Instant::now();
+        self.canvas.frame(gpu, target, scale, |c, r| {
+            let s = &mut self.studio;
+            s.paint(c, r);
+            let view = s.draft.as_ref().map_or(&s.view, |d| &d.preview);
+            self.overlay.draw_board(
+                c,
+                r,
+                view,
+                s.pointer,
+                start.elapsed(),
+                canto_canvas::inspector::BoardSpace {
+                    origin: (s.board.x, s.board.y),
+                    scale: s.zoom,
+                    clip: s.viewport,
+                },
+            );
+        });
     }
     fn animating(&self) -> bool {
         self.studio.playing.is_some()
     }
     fn event(&mut self, w: &Window, e: WindowEvent) {
+        if let WindowEvent::KeyboardInput { event, .. } = &e
+            && event.state.is_pressed()
+            && !event.repeat
+            && event.logical_key == Key::Named(NamedKey::F1)
+        {
+            self.overlay.toggle();
+            w.request_redraw();
+            return;
+        }
         let s = &mut self.studio;
         if s.draft.is_some() {
             s.draft_event(&self.canvas, w, &e);
@@ -1104,6 +1131,7 @@ impl Scene for App {
 }
 fn main() {
     let mut args = std::env::args_os().skip(1);
+    let mut inspect = false;
     let mut graph = false;
     let mut capture = None;
     let mut open = Vec::new();
@@ -1111,6 +1139,7 @@ fn main() {
     let mut export = None;
     while let Some(option) = args.next() {
         match option.to_str() {
+            Some("--inspect") => inspect = true,
             Some("--graph") => graph = true,
             Some("--source") => source = true,
             Some("--snapshot") => capture = Some(args.next().expect("PNG path")),
@@ -1171,6 +1200,10 @@ fn main() {
         {
             eprintln!("Open failed: {e}");
             std::process::exit(1)
+        }
+        if inspect {
+            app.overlay.toggle();
+            app.studio.pointer = (640., 370.);
         }
         if source {
             app.studio.begin_source()

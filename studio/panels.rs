@@ -887,6 +887,9 @@ impl Studio {
         let z = ((area.w - 56.) / width).min((area.h - 90.) / height);
         let left = cx - width * z / 2.;
         let top = cy - height * z / 2.;
+        self.board = Rect::new(left, top, width * z, height * z);
+        self.zoom = z;
+        self.viewport = area;
         label(
             c,
             left,
