@@ -61,9 +61,13 @@ The viewer centers the default scene, applies node transforms, and draws triangl
 Run `cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/reed.glb`.
 The generated [Reed fixture](glfw/reed.py) contains 3,840 triangles, three
 joints, smooth vertex weights and two four-second clips. Play and pause
-with the HUD button. Press **N** to switch clips and return to the start.
+with the HUD button. Press **N** while playing to crossfade into the next
+clip over 350 ms. The amber line below the time bar shows transition
+progress. Both timelines advance. Another switch during the fade starts
+from the current blended pose. Pausing holds that pose. Pressing **N**
+while paused starts the next clip at time zero without a fade.
 Click the time bar to seek. When paused, **comma** and **period** step by
-1/60 second. Use **[** and **]** to select joints and edit them with the
+1/60 second. Seeking or stepping ends the fade at the target time. Use **[** and **]** to select joints and edit them with the
 ordinary handles. Dragging pauses advancement. Manual offsets persist across
 clip changes. The mesh node's own edit acts on the final skinned surface.
 
@@ -76,8 +80,12 @@ An unchanged pose skips the palette upload. The skin vertex stream uses
 64 bytes per expanded vertex, including rigid vertices in a mixed scene.
 Both the influence stream and the joint palette are limited to 128 MiB each.
 
-The viewer plays one clip at a time. Morph channels are skipped. It has no
-clip blending or animation export. Joints must belong to the selected scene.
+Transitions interpolate local translations and scales linearly and rotations
+along the shortest quaternion arc, with a smoothstep weight. Missing channels
+use the imported rest pose. Manual offsets apply after blending. See the
+[transition measurements](../comparisons/render/README.md#clip-transitions).
+Morph channels are skipped. Animation export and layered blending are not
+available. Joints must belong to the selected scene.
 Transparent sorting uses the primitive's original centroid and can be
 inaccurate during large deformations. See [measurements](../comparisons/render/README.md#glfw-skeletal-animation).
 

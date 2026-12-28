@@ -413,3 +413,43 @@ Apple M4 Max, Metal, release builds, 960 × 540 offscreen. Eight alternating pai
 The fixed-camera times varied widely and the silhouette changes during playback. These measurements do not establish a general speedup. The fixture has three joints, writing 192 bytes per changed palette. It does not represent a crowd or a large rig.
 
 Build the release test executables as in the GLFW scene nodes section, using the two revisions above. Copy them to target/sprint/rigid-view and target/sprint/skinned-view. Run `python3 comparisons/render/viewport.py rig` and `python3 comparisons/render/viewport.py playback`.
+
+## Clip transitions
+
+The [CPU test](fade-clips.csv) alternates instant cuts and 350 ms crossfades
+in the same release executable on Apple M4 Max. Each of eight processes
+runs both cases in alternating order. Each case advances the three-joint Reed
+fixture at 60 simulated steps per second, switching clips every 30 frames.
+It discards 20 batches and times 100 batches of 300 frames. Values are
+medians of batch percentiles divided by 300. They cover local sampling,
+parent transforms, manual offsets and palette construction. They exclude
+uploads and drawing.
+
+| Transition | Batch p50 ns/frame | Batch p95 ns/frame |
+| --- | ---: | ---: |
+| Cut | 179.10 | 191.60 |
+| Crossfade | 240.63 | 254.24 |
+
+[Skipping identical rotations](steady-clips.csv) measured 240.70 ns/frame
+at p50 during crossfades. Its [fenced measurements](steady-joints.csv) varied
+by camera mode. The experiment was reverted.
+
+The [GPU comparison](transition.csv) uses the same switches and expects
+different images during the transition. The [continuous playback control](continuous.csv)
+expects identical captures with no switches. Both use eight alternating pairs
+on Metal at 960 × 540 with 20 warmups and 120 forced frames per camera mode.
+Fenced p50 for a stationary camera went from 414.79 to 353.02 µs with switches
+and from 351.42 to 415.77 µs without switches. The variability exceeds the
+isolated CPU difference. No overall frame-time improvement is established.
+
+Build the GLFW release tests at 2b746da, eddccf6 and 91608e8 and copy the
+executables to target/sprint/cut-view, fade-view and steady-view. Run from the
+reporting checkout after all builds finish.
+
+```sh
+python3 comparisons/render/clips.py fade
+python3 comparisons/render/clips.py steady
+python3 comparisons/render/viewport.py transition
+python3 comparisons/render/viewport.py continuous
+python3 comparisons/render/viewport.py steady-joints
+```
