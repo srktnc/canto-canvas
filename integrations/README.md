@@ -52,3 +52,5 @@ done
 ```
 
 The smoke mode opens a real window, checks cancellation and a simulated HUD click through the host's coordinate conversion, renders a frame, waits for GPU completion and exits. Physical mouse input and live display changes require interactive testing.
+
+Use Tab to focus the HUD button and Enter or Space to activate it. SDL3, GLFW and Bevy forward non-repeating key presses to the same Events dispatcher as pointer input. From a graphical desktop, run `python3 tools/check-hosts.py` for a one-frame smoke check of each host. Each executable exercises pointer cancellation, activation and keyboard dispatch before presentation, with a 35-second host timeout. This checks the common HUD on a real surface with synthetic inputs. It does not emulate hardware key presses.

@@ -1,5 +1,9 @@
 //! Shared presentation and input for the single-window examples.
-pub use canto_canvas::{paint, ui::Pointer};
+use canto_canvas::ui::events::{Events, Key, ModifiersState};
+pub use canto_canvas::{
+    paint,
+    ui::{Pointer, events::NamedKey},
+};
 use canto_canvas::{
     paint::Canvas,
     ui::{Action, Ui},
@@ -16,6 +20,7 @@ pub struct Host<'w> {
     queue: Queue,
     canvas: Canvas,
     hud: Ui,
+    events: Events,
     start: Instant,
     playing: bool,
     scale: f32,
@@ -53,6 +58,7 @@ impl<'w> Host<'w> {
             queue,
             canvas,
             hud,
+            events: Events::default(),
             start: Instant::now(),
             playing: false,
             scale: 1.,
@@ -66,6 +72,8 @@ impl<'w> Host<'w> {
         let (width, height) = pixels;
         if width == 0
             || height == 0
+            || !input.0.is_finite()
+            || !input.1.is_finite()
             || input.0 <= 0.
             || input.1 <= 0.
             || scale <= 0.
@@ -103,10 +111,33 @@ impl<'w> Host<'w> {
     }
 
     pub fn pointer(&mut self, x: f32, y: f32, event: Pointer) -> Result<()> {
-        if self.visible
-            && let Some(Action::Click(id)) =
-                self.hud
-                    .pointer(x * self.conversion.0, y * self.conversion.1, event)
+        if !self.visible || !x.is_finite() || !y.is_finite() {
+            self.cancel();
+            return Ok(());
+        }
+        let action = self.events.pointer(
+            &mut self.hud,
+            x * self.conversion.0,
+            y * self.conversion.1,
+            event,
+        );
+        self.handle(action)
+    }
+    /// Host sends one key-down per activation, suppressing keyboard repeat.
+    pub fn key(&mut self, key: NamedKey) -> Result<()> {
+        if !self.visible {
+            return Ok(());
+        }
+        let action = self.events.key(
+            &mut self.hud,
+            Key::Named(key),
+            ModifiersState::empty(),
+            true,
+        );
+        self.handle(action)
+    }
+    fn handle(&mut self, action: Option<Action>) -> Result<()> {
+        if let Some(Action::Click(id)) = action
             && id == "mode"
         {
             self.playing = !self.playing;
@@ -126,7 +157,7 @@ impl<'w> Host<'w> {
     }
 
     pub fn cancel(&mut self) {
-        self.hud.cancel();
+        self.events.cancel(&mut self.hud);
     }
 
     pub fn device(&self) -> &Device {
@@ -182,6 +213,12 @@ impl<'w> Host<'w> {
             assert_eq!(self.playing, before);
             self.pointer(x, y, Pointer::Down)?;
             self.pointer(x, y, Pointer::Up)?;
+            assert_ne!(self.playing, before);
+            self.key(NamedKey::Tab)?;
+            assert_eq!(self.hud.focused_id(), Some("mode"));
+            self.key(NamedKey::Enter)?;
+            assert_eq!(self.playing, before);
+            self.key(NamedKey::Space)?;
             assert_ne!(self.playing, before);
         }
         let frame = match self.surface.get_current_texture() {

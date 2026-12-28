@@ -39,6 +39,15 @@ fn draw(
     .expect("layout HUD");
     for event in events.read() {
         match event {
+            WindowEvent::KeyboardInput(e) if e.state.is_pressed() && !e.repeat => {
+                let key = match e.key_code {
+                    KeyCode::Tab => canto_host::NamedKey::Tab,
+                    KeyCode::Enter => canto_host::NamedKey::Enter,
+                    KeyCode::Space => canto_host::NamedKey::Space,
+                    _ => continue,
+                };
+                host.key(key).expect("route HUD key");
+            }
             WindowEvent::CursorMoved(e) => {
                 *cursor = Some(e.position);
                 host.pointer(e.position.x, e.position.y, Pointer::Move)

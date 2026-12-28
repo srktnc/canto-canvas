@@ -35,6 +35,16 @@ fn main() -> Result<()> {
                     keycode: Some(Keycode::Escape),
                     ..
                 } => return Ok(()),
+                Event::KeyDown {
+                    keycode: Some(key),
+                    repeat: false,
+                    ..
+                } => match key {
+                    Keycode::Tab => host.key(canto_host::NamedKey::Tab)?,
+                    Keycode::Return => host.key(canto_host::NamedKey::Enter)?,
+                    Keycode::Space => host.key(canto_host::NamedKey::Space)?,
+                    _ => (),
+                },
                 Event::MouseMotion { x, y, .. } => host.pointer(x, y, Pointer::Move)?,
                 Event::MouseButtonDown {
                     mouse_btn: MouseButton::Left,

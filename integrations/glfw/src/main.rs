@@ -44,6 +44,9 @@ fn main() -> Result<()> {
                     viewer.gizmo.cancel()
                 }
                 WindowEvent::Key(key, _, Action::Press, _) if key != Key::Escape => match key {
+                    Key::Tab => host.key(canto_host::NamedKey::Tab)?,
+                    Key::Enter => host.key(canto_host::NamedKey::Enter)?,
+                    Key::Space => host.key(canto_host::NamedKey::Space)?,
                     Key::W => viewer.gizmo.mode(Mode::Move),
                     Key::E => viewer.gizmo.mode(Mode::Rotate),
                     Key::R => viewer.gizmo.mode(Mode::Scale),
