@@ -59,6 +59,35 @@ struct Clip {
     duration: f32,
     channels: Vec<Channel>,
 }
+impl Clip {
+    fn tick(&self, time: f32, dt: f32) -> f32 {
+        if self.duration > 0. {
+            (time + dt).rem_euclid(self.duration)
+        } else {
+            0.
+        }
+    }
+    fn sample(&self, time: f32, rest: &[Pose], local: &mut [Pose]) {
+        local.copy_from_slice(rest);
+        for channel in &self.channels {
+            let p = &mut local[channel.node];
+            let v = channel.sample(time);
+            match channel.property {
+                Property::Translation => p.position = v.truncate(),
+                Property::Scale => p.scale = v.truncate(),
+                Property::Rotation => p.rotation = Quat::from_array(v.to_array()).normalize(),
+            }
+        }
+    }
+}
+
+struct Fade {
+    // Interruptions use a snapshot instead of a recursively growing stack of clips.
+    outgoing: Option<(usize, f32)>,
+    elapsed: f32,
+    duration: f32,
+}
+
 struct Joint {
     node: usize,
     inverse_bind: Mat4,
@@ -68,6 +97,8 @@ pub struct Rig {
     clips: Vec<Clip>,
     clip: usize,
     time: f32,
+    fade: Option<Fade>,
+    source: Vec<Pose>,
     rest: Vec<Pose>,
     local: Vec<Pose>,
     fixed: Vec<Option<Mat4>>,
@@ -292,6 +323,8 @@ impl Rig {
             clips,
             clip: 0,
             time: 0.,
+            fade: None,
+            source: Vec::new(),
             local: rest.clone(),
             rest,
             fixed,
@@ -325,21 +358,77 @@ impl Rig {
         self.radius = radius;
     }
     pub fn advance(&mut self, seconds: f32) {
-        if let Some(clip) = self.clips.get(self.clip)
-            && clip.duration > 0.
-        {
-            self.time = (self.time + seconds).rem_euclid(clip.duration);
+        if !seconds.is_finite() || seconds <= 0. {
+            return;
+        }
+        if let Some(clip) = self.clips.get(self.clip) {
+            self.time = clip.tick(self.time, seconds);
+        }
+        if let Some(fade) = &mut self.fade {
+            fade.elapsed += seconds;
+            if let Some((index, time)) = &mut fade.outgoing {
+                *time = self.clips[*index].tick(*time, seconds);
+            }
+            if fade.elapsed >= fade.duration {
+                self.fade = None;
+            }
         }
     }
     pub fn seek(&mut self, time: f32) {
-        if let Some(clip) = self.clips.get(self.clip) {
+        if let Some(clip) = self.clips.get(self.clip)
+            && time.is_finite()
+        {
+            self.fade = None;
             self.time = time.clamp(0., clip.duration);
         }
     }
-    pub fn next(&mut self) {
-        if !self.clips.is_empty() {
-            self.clip = (self.clip + 1) % self.clips.len();
-            self.time = 0.;
+    pub fn next(&mut self, duration: f32) {
+        if self.clips.is_empty() {
+            return;
+        }
+        self.fade = if self.clips.len() > 1 && duration.is_finite() && duration > 0. {
+            let outgoing = if self.fade.is_some() {
+                self.sample_pose();
+                self.source.clone_from(&self.local);
+                None
+            } else {
+                self.source.resize(self.rest.len(), Pose::default());
+                Some((self.clip, self.time))
+            };
+            Some(Fade {
+                outgoing,
+                elapsed: 0.,
+                duration,
+            })
+        } else {
+            None
+        };
+        self.clip = (self.clip + 1) % self.clips.len();
+        self.time = 0.;
+    }
+    pub fn blend_progress(&self) -> Option<f32> {
+        self.fade.as_ref().map(|fade| fade.elapsed / fade.duration)
+    }
+    fn sample_pose(&mut self) {
+        let Some(clip) = self.clips.get(self.clip) else {
+            return;
+        };
+        clip.sample(self.time, &self.rest, &mut self.local);
+        if let Some(fade) = &self.fade {
+            if let Some((index, time)) = fade.outgoing {
+                self.clips[index].sample(time, &self.rest, &mut self.source);
+            }
+            let t = fade.elapsed / fade.duration;
+            if t == 0. {
+                self.local.copy_from_slice(&self.source);
+                return;
+            }
+            let u = t * t * (3. - 2. * t);
+            for (pose, from) in self.local.iter_mut().zip(&self.source) {
+                pose.position = from.position.lerp(pose.position, u);
+                pose.scale = from.scale.lerp(pose.scale, u);
+                pose.rotation = from.rotation.slerp(pose.rotation, u).normalize();
+            }
         }
     }
     pub fn current(&self) -> Option<(&str, f32, f32)> {
@@ -348,18 +437,7 @@ impl Rig {
             .map(|c| (c.name.as_str(), self.time, c.duration))
     }
     pub fn evaluate(&mut self, nodes: &[Node], edits: &[Gizmo], transforms: &mut [Mat4]) -> bool {
-        self.local.copy_from_slice(&self.rest);
-        if let Some(clip) = self.clips.get(self.clip) {
-            for channel in &clip.channels {
-                let p = &mut self.local[channel.node];
-                let v = channel.sample(self.time);
-                match channel.property {
-                    Property::Translation => p.position = v.truncate(),
-                    Property::Scale => p.scale = v.truncate(),
-                    Property::Rotation => p.rotation = Quat::from_array(v.to_array()).normalize(),
-                }
-            }
-        }
+        self.sample_pose();
         let norm =
             Mat4::from_scale(Vec3::splat(1. / self.radius)) * Mat4::from_translation(-self.center);
         let denorm =
@@ -436,6 +514,127 @@ mod tests {
     }
 
     #[test]
+    fn both_clocks_advance_and_interruptions_preserve_the_visible_pose() {
+        let mut scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+        let mut rig = scene.rig.take().unwrap();
+        rig.seek(0.5);
+        rig.sample_pose();
+        let first = rig.local.clone();
+        rig.next(1.);
+        rig.sample_pose();
+        assert_eq!(rig.local, first);
+        rig.advance(0.5);
+        rig.sample_pose();
+        // Outgoing Breeze reaches 32 degrees while Bow reaches -12.5.
+        let angle = rig.local[2]
+            .rotation
+            .to_euler(glam::EulerRot::XYZ)
+            .2
+            .to_degrees();
+        assert!((angle - 9.75).abs() < 0.001);
+        let halfway = rig.local.clone();
+        for _ in 0..5 {
+            let visible = rig.local.clone();
+            rig.next(0.25);
+            rig.sample_pose();
+            assert_eq!(rig.local, visible);
+            rig.advance(0.05);
+            rig.sample_pose();
+        }
+        assert_ne!(rig.local, halfway);
+        rig.advance(0.3);
+        assert!(rig.blend_progress().is_none());
+        rig.sample_pose();
+        let end = rig.local.clone();
+        rig.seek(0.35);
+        rig.sample_pose();
+        for (a, b) in rig.local.iter().zip(end) {
+            assert!(a.matrix().abs_diff_eq(b.matrix(), 1e-5));
+        }
+        rig.next(0.25);
+        rig.seek(1.);
+        assert!(rig.blend_progress().is_none());
+        rig.sample_pose();
+        assert!(
+            (rig.local[2]
+                .rotation
+                .to_euler(glam::EulerRot::XYZ)
+                .2
+                .to_degrees()
+                + 25.)
+                .abs()
+                < 0.001
+        );
+    }
+
+    #[test]
+    fn missing_channels_use_rest_values_and_rotation_takes_the_short_arc() {
+        let mut model = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+        let rig = model.rig.as_mut().unwrap();
+        let rotation =
+            |degrees: f32| Vec4::from_array(Quat::from_rotation_z(degrees.to_radians()).to_array());
+        let key = |property, value| Channel {
+            node: 2,
+            property,
+            times: vec![0.],
+            values: vec![value],
+            interpolation: Interpolation::Step,
+        };
+        rig.clips[0].channels = vec![
+            key(Property::Translation, Vec4::new(2., 1.25, 0., 0.)),
+            key(Property::Rotation, rotation(170.)),
+        ];
+        rig.clips[1].channels = vec![
+            key(Property::Scale, Vec4::splat(3.)),
+            key(Property::Rotation, rotation(-170.)),
+        ];
+        rig.next(1.);
+        rig.advance(0.5);
+        rig.sample_pose();
+        let pose = rig.local[2];
+        assert_eq!(pose.position, Vec3::new(1., 1.25, 0.));
+        assert_eq!(pose.scale, Vec3::splat(2.));
+        assert!((pose.rotation * Vec3::X).abs_diff_eq(-Vec3::X, 1e-5));
+        rig.advance(0.5);
+        rig.sample_pose();
+        assert_eq!(rig.local[2].position, rig.rest[2].position);
+    }
+
+    #[test]
+    #[ignore = "release CPU benchmark"]
+    fn clip_cost() {
+        let mut scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+        let mut rig = scene.rig.take().unwrap();
+        let edits: Vec<Gizmo> = (0..scene.nodes.len()).map(|_| Gizmo::default()).collect();
+        let mut out = vec![Mat4::IDENTITY; scene.nodes.len()];
+        let mut cases = [0., 0.35];
+        if std::env::var_os("CLIP_REVERSE").is_some() {
+            cases.reverse();
+        }
+        for seconds in cases {
+            rig.clip = 0;
+            rig.seek(0.);
+            let mut samples = Vec::new();
+            for batch in 0..120 {
+                let start = std::time::Instant::now();
+                for i in 0..300 {
+                    if i % 30 == 15 {
+                        rig.next(seconds);
+                    }
+                    rig.advance(1. / 60.);
+                    std::hint::black_box(rig.evaluate(&scene.nodes, &edits, &mut out));
+                    std::hint::black_box(&rig.palette);
+                }
+                if batch >= 20 {
+                    samples.push(start.elapsed().as_secs_f64() * 1e9 / 300.);
+                }
+            }
+            samples.sort_by(f64::total_cmp);
+            println!("clip,{seconds},{:.2},{:.2}", samples[49], samples[94]);
+        }
+    }
+
+    #[test]
     fn rest_pose_interpolation_parent_edits_and_clip_switch() {
         let mut scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
         let mut rig = scene.rig.take().unwrap();
@@ -463,7 +662,7 @@ mod tests {
         edits[1].pose = Pose::default();
         rig.advance(3.5);
         assert_eq!(rig.current(), Some(("Breeze", 0., 4.)));
-        rig.next();
+        rig.next(0.);
         assert_eq!(rig.current(), Some(("Bow", 0., 4.)));
         rig.advance(1.);
         rig.evaluate(&scene.nodes, &edits, &mut out);

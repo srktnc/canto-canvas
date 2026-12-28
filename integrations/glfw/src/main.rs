@@ -53,7 +53,7 @@ fn main() -> Result<()> {
                     Key::Space => host.key(canto_host::NamedKey::Space)?,
                     Key::LeftBracket => viewer.cycle(false),
                     Key::RightBracket => viewer.cycle(true),
-                    Key::N => viewer.next_clip(),
+                    Key::N => viewer.next_clip(host.playing()),
                     Key::Comma => viewer.step_clip(-1),
                     Key::Period => viewer.step_clip(1),
                     Key::P => viewer.pbr = !viewer.pbr,

@@ -225,10 +225,10 @@ impl Viewer {
     fn timeline(width: f32) -> canto_host::paint::Rect {
         canto_host::paint::Rect::new(width - 232., 64., 212., 40.)
     }
-    pub fn next_clip(&mut self) {
+    pub fn next_clip(&mut self, playing: bool) {
         self.gizmo_mut().cancel();
         if let Some(rig) = &mut self.model.rig {
-            rig.next();
+            rig.next(if playing { 0.35 } else { 0. });
         }
     }
     fn axes(&self) -> Mat4 {
@@ -304,6 +304,13 @@ impl Viewer {
             let name: String = name.chars().filter(|c| !c.is_control()).take(13).collect();
             c.rect(area, 8., &Paint::color(Color::hex("101b2ee0")));
             let track = Rect::new(area.x + 10., area.y + 30., area.w - 20., 3.);
+            if let Some(t) = self.model.rig.as_ref().and_then(|r| r.blend_progress()) {
+                c.rect(
+                    Rect::new(area.x, area.y + area.h - 2., area.w * t, 2.),
+                    1.,
+                    &Paint::color(Color::hex("ffbc63")),
+                );
+            }
             let u = if duration > 0. { time / duration } else { 0. };
             c.rect(track, 1.5, &Paint::color(Color::hex("415368")));
             if u > 0. {
@@ -670,7 +677,7 @@ fn viewport_frames() {
             let start = Instant::now();
             let mut encoder = g.device.create_command_encoder(&Default::default());
             if variant.as_deref() == Some("transition") && i % 30 == 15 {
-                viewer.next_clip();
+                viewer.next_clip(true);
             }
             if matches!(variant.as_deref(), Some("playing" | "transition")) {
                 viewer.model.rig.as_mut().unwrap().advance(1. / 60.);
@@ -1017,7 +1024,25 @@ fn deformed_readback_and_click_follow_the_current_clip() {
     assert!(viewer.selected.is_some());
     viewer.selected = None;
     viewer.show_handles = false;
-    viewer.next_clip();
+    viewer.next_clip(true);
+    assert!(render(&mut viewer) == bent);
+    viewer.model.rig.as_mut().unwrap().advance(0.175);
+    let half = render(&mut viewer);
+    assert!(half != bent && half != rest);
+    assert!(half == render(&mut viewer));
+    viewer.next_clip(true);
+    assert!(half == render(&mut viewer));
+    viewer.step_clip(1);
+    assert!(
+        viewer
+            .model
+            .rig
+            .as_ref()
+            .unwrap()
+            .blend_progress()
+            .is_none()
+    );
+    viewer.next_clip(false);
     viewer.model.rig.as_mut().unwrap().advance(1.);
     let bow = render(&mut viewer);
     assert!(bow != bent && bow != rest);

@@ -160,6 +160,9 @@ impl<'w> Host<'w> {
         self.events.cancel(&mut self.hud);
     }
 
+    pub fn playing(&self) -> bool {
+        self.playing
+    }
     pub fn device(&self) -> &Device {
         &self.device
     }
