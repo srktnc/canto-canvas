@@ -157,3 +157,13 @@ Use global labels in every `Panel::dock_window` call. Use `transfer(source, dest
 ## Property inspector
 
 `Panel::inspector(area, scroll, fields, changed)` draws 36-pixel rows from borrowed application values. Pass distinct IDs and a callback to track changed fields. A Section opens or closes the rows up to the next section. Supported controls are Toggle, Integer, Scalar, Choice and ReadOnly. Use finite nonempty numeric ranges and a panel at least 120 logical pixels wide. Only fully visible controls accept input. Clamp scrolling to the returned height minus the viewport. See the Output panel in [dock_windows](../examples/dock_windows.rs).
+
+## Curve and gradient studio
+
+![Paired curve and color stop controls](curve-studio.png)
+
+Run `cargo run --example curve_studio` or supply a PNG path for a deterministic still. The preview uses the actual Timeline and GradientEditor values from the lower panel.
+
+- `CurveEditor::new(track, view)` takes a rectangle in seconds and scalar units. Set snap to a positive number of seconds for quantized editing. Drag a handle to change both coordinates. Click the background to seek. Insert at the playhead or remove the selected key. Timeline::set_easing changes the outgoing segment. Keys cannot cross or occupy the same time.
+- `GradientEditor::new(stops)` takes at least two strictly increasing normalized positions and straight RGBA colors. Click the ramp to insert an interpolated stop. Drag the handles to move them. Supply five stable IDs for the handles and the four RGBA sliders. Sample returns a straight-channel interpolation. At least two stops remain.
+- Keep both models between frames. When draw returns true, request a redraw for content drawn before the controls. Use a dedicated widget group with stable IDs. The examples use host-owned state, without file persistence.

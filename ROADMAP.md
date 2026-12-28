@@ -155,3 +155,5 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 109 | [Native host example](examples/dock_windows.rs), transfer, merge and persistence | Host creates the windows. Drag previews are local. |
 | 110 | [Property inspector](docs/widgets.md) with grouped borrowed controls | Fixed-height rows, host-managed scroll. |
 | 111 | Marquee selection, group drag and visibility culling | Graph traversal still visits all nodes and edges. |
+| 112 | [Curve studio](examples/curve_studio.rs) with editable, snappable timeline points and easing | Scalar channels. No multitrack sequencer. |
+| 113 | [Gradient editor](docs/widgets.md) with draggable stops and RGBA sliders | Straight-channel interpolation and distinct stop positions. |

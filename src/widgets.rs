@@ -827,3 +827,5 @@ mod properties;
 pub use properties::{Field, Property};
 mod curve;
 pub use curve::CurveEditor;
+mod gradient;
+pub use gradient::GradientEditor;
