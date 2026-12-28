@@ -84,7 +84,7 @@ impl Playback {
         for &i in active {
             let s = &elements[i].style;
             let mut source = i;
-            if s.animation.single_clock()
+            if s.animation.local_clocks()
                 && s.transitions.immediate()
                 && s.layout_transition.seconds == 0.
                 && s.path.is_empty()
@@ -110,8 +110,12 @@ impl Playback {
     pub(super) fn source(&self, at: usize, index: usize) -> Option<usize> {
         let &leader = self.sources.get(at)?;
         // A phase boundary needs independent event dispatch in preorder.
-        (leader != index && self.tracks[leader].slots[0].1 == self.tracks[index].slots[0].1)
-            .then_some(leader)
+        if leader == index {
+            return None;
+        }
+        let from = &self.tracks[leader].slots;
+        let to = &self.tracks[index].slots;
+        (from.len() == to.len() && from.iter().zip(to).all(|(a, b)| a.1 == b.1)).then_some(leader)
     }
     fn interrupt(&mut self, index: usize) {
         let old = std::mem::take(&mut self.tracks[index]);
@@ -391,6 +395,29 @@ mod tests {
         assert_eq!(a.elements[17].visual.opacity, 0.0625);
         assert_eq!(a.elements[18].visual.opacity, 0.125);
     }
+    #[test]
+    fn multi_track_sharing_checks_every_phase_and_excludes_scroll_timelines() {
+        let xml = format!(
+            "<Row>{}<Box class='scroll'/><Box class='scroll'/></Row>",
+            "<Box/>".repeat(18)
+        );
+        let css=format!("{CSS} @keyframes slide{{from{{transform:translateX(0)}}to{{transform:translateX(12px)}}}}
+            Box{{animation:slide 2s linear infinite alternate,fade 500ms 100ms linear 3 forwards}}
+            .scroll{{animation-timeline:auto,scroll()}}");
+        let build = || {
+            let mut ui = Ui::parse(&xml, &css).unwrap();
+            ui.layout(256., 64.);
+            ui
+        };
+        let (mut a, mut b) = (build(), build());
+        compare_frame(&mut a, &mut b, 0.);
+        assert_eq!(a.playback.source(17, 18), Some(1));
+        assert_eq!(a.playback.source(19, 20), None);
+        for t in [0.05, 0.1, 0.25, 0.6, 1., 1.1, 1.6, 1.9, 2., 2.1, 6.4] {
+            compare_frame(&mut a, &mut b, t);
+        }
+    }
+
     #[test]
     fn delayed_fractional_and_skipped_frames() {
         let mut ui = view("1s 250ms linear 2.5 forwards");

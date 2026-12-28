@@ -142,25 +142,25 @@ impl Keyframes {
 pub(crate) struct Animations(Vec<Animation>);
 
 impl Animations {
-    pub fn single_clock(&self) -> bool {
-        matches!(self.0.as_slice(), [a] if !a.scroll)
+    pub fn local_clocks(&self) -> bool {
+        !self.0.is_empty() && self.0.iter().all(|a| !a.scroll)
     }
     // Compare resolved tracks, including the actual keyframe allocation.
     // A name alone cannot distinguish element-dependent CSS variables.
     pub fn same_clock(&self, other: &Self) -> bool {
-        let ([a], [b]) = (self.0.as_slice(), other.0.as_slice()) else {
-            return false;
-        };
-        Rc::ptr_eq(&a.frames.0, &b.frames.0)
-            && a.timing == b.timing
-            && a.iterations == b.iterations
-            && a.alternate == b.alternate
-            && a.reverse == b.reverse
-            && a.forwards == b.forwards
-            && a.backwards == b.backwards
-            && a.paused == b.paused
-            && !a.scroll
-            && !b.scroll
+        self.0.len() == other.0.len()
+            && self.0.iter().zip(&other.0).all(|(a, b)| {
+                Rc::ptr_eq(&a.frames.0, &b.frames.0)
+                    && a.timing == b.timing
+                    && a.iterations == b.iterations
+                    && a.alternate == b.alternate
+                    && a.reverse == b.reverse
+                    && a.forwards == b.forwards
+                    && a.backwards == b.backwards
+                    && a.paused == b.paused
+                    && !a.scroll
+                    && !b.scroll
+            })
     }
 
     pub fn has_projection(&self) -> bool {
