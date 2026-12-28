@@ -43,3 +43,13 @@ Insert stable IDs and `Node { title, at }` values into [Graph](../src/widgets/gr
 ## Terminal sessions
 
 The desktop `terminal` feature provides [Terminal](../src/terminal.rs). Start a trusted local program explicitly, forward input with `write`, call `poll` to process output and draw the cells from `screen`. The host owns input bindings and painting. Running a terminal gives its child process the permissions of the host application.
+
+## Navigating and exchanging cells
+
+Route focused key presses to `tree.navigate(key)` or `table.navigate(key, shift)`. Trees use arrows to step, expand, enter children and return to a parent. Handle an ID returned by navigate exactly like the pending load from draw. Home, End and page keys reveal rows. Tables extend selections with Shift and highlight only visible cells. Home and End reach the first and last column.
+
+`table.select(cell, false)` starts a rectangle. Extend it with `table.select(other, true)`. Copy with `table.copy_tsv()` and paste using `table.paste_tsv(cell, &text)?`. The latter returns the number of changed cells. Group headers are skipped. Quoted tabs, doubled quotes and multiline cells round-trip. Pasting validates every row and column before changing data. Indices are fixed before writes so a change to the sort key cannot redirect the next row. The host owns clipboard access.
+
+## Large menus
+
+`Panel::dropdown` limits its popup to ten rows or the space above or below the control. Arrow and page keys, Home, End and the wheel move the highlight. Enter or Space commits. Escape cancels, and Tab proceeds to the next control. For embedding, `Widgets::key` accepts logical named keys without a window.

@@ -1,4 +1,5 @@
 //! Stable-ID models for the existing immediate grid and tree controls.
+mod sheet;
 use super::{DataGrid, Panel, Rect, contains};
 use crate::{editor::Editor, virtual_list::VirtualList};
 use std::collections::{HashMap, HashSet};
@@ -25,6 +26,8 @@ pub struct Table {
     filter: String,
     group: Option<usize>,
     selected: Option<Cell>,
+    anchor: Option<Cell>,
+    anchor_line: Option<usize>,
 }
 impl Table {
     pub fn new(
@@ -32,6 +35,9 @@ impl Table {
         rows: Vec<(u64, Vec<String>)>,
         height: f32,
     ) -> Result<Self, String> {
+        if !height.is_finite() || height <= 0. {
+            return Err("invalid row height".into());
+        }
         if headers.is_empty() || rows.iter().any(|(_, cells)| cells.len() != headers.len()) {
             return Err("expected one cell per column".into());
         }
@@ -52,6 +58,8 @@ impl Table {
             filter: String::new(),
             group: None,
             selected: None,
+            anchor: None,
+            anchor_line: None,
         };
         table.rebuild();
         Ok(table)
@@ -91,6 +99,7 @@ impl Table {
             self.lines.extend(order.into_iter().map(Line::Item));
         }
         self.grid.rows.resize(self.lines.len());
+        self.anchor_line = self.anchor.and_then(|a| self.line_of(a));
         self.grid.selected = self.selected.and_then(|cell| {
             self.lines
                 .iter()
@@ -145,7 +154,9 @@ impl Table {
             return false;
         }
         value.clone_into(text);
-        self.rebuild();
+        if self.affects_order(cell.column) {
+            self.rebuild();
+        }
         true
     }
     /// Draw virtualized rows and return the activated cell, if any.
@@ -170,6 +181,37 @@ impl Table {
             self.rebuild();
             return None;
         }
+        if let (Some(focus), Some(row)) = (self.selected, self.grid.selected) {
+            let anchor_row = self.anchor_line.unwrap_or(row);
+            let col = self
+                .anchor
+                .filter(|_| self.anchor_line.is_some())
+                .unwrap_or(focus)
+                .column;
+            let w = area.w / headers.len() as f32;
+            let rows = &self.grid.rows;
+            for i in rows.visible(0) {
+                if (row.min(anchor_row)..=row.max(anchor_row)).contains(&i)
+                    && matches!(self.lines[i], Line::Item(_))
+                {
+                    let top = area.y + 38. + rows.position(i).max(0.);
+                    let bottom = (area.y + 38. + rows.position(i + 1)).min(area.y + area.h);
+                    panel.fill(
+                        Rect::new(
+                            area.x + col.min(focus.column) as f32 * w,
+                            top,
+                            (1 + col.abs_diff(focus.column)) as f32 * w,
+                            bottom - top,
+                        ),
+                        0.,
+                        super::Color {
+                            a: 0.24,
+                            ..panel.theme.accent
+                        },
+                    );
+                }
+            }
+        }
         let (key, part) = panel.state.click?;
         if key != id || part <= headers.len() {
             return None;
@@ -178,6 +220,8 @@ impl Table {
         let Some(Line::Item(index)) = self.lines.get(line) else {
             self.grid.selected = None;
             self.selected = None;
+            self.anchor = None;
+            self.anchor_line = None;
             return None;
         };
         let column = ((panel.state.pointer.0 - area.x) / area.w * headers.len() as f32) as usize;
@@ -185,7 +229,7 @@ impl Table {
             row: self.rows[*index].0,
             column: column.min(headers.len() - 1),
         };
-        self.selected = Some(cell);
+        self.select(cell, panel.state.shift);
         Some(cell)
     }
 }
@@ -214,6 +258,9 @@ pub struct Tree {
 }
 impl Tree {
     pub fn new(roots: Vec<Item>, height: f32) -> Result<Self, String> {
+        if !height.is_finite() || height <= 0. {
+            return Err("invalid row height".into());
+        }
         let mut tree = Self {
             nodes: HashMap::new(),
             roots: vec![],

@@ -14,18 +14,17 @@ fn sample(name: &str, mut op: impl FnMut(usize)) {
     let mut times = Vec::with_capacity(120);
     for i in 0..140 {
         let start = Instant::now();
-        op(i);
-        let elapsed = start.elapsed();
+        let repetitions = if name == "dropdown" { 1 } else { 32 };
+        for j in 0..repetitions {
+            op(i * repetitions + j);
+        }
+        let elapsed = start.elapsed().as_secs_f64() * 1e6 / repetitions as f64;
         if i >= 20 {
             times.push(elapsed)
         }
     }
-    times.sort_unstable();
-    println!(
-        "{name},{:.3},{:.3}",
-        times[59].as_secs_f64() * 1e6,
-        times[113].as_secs_f64() * 1e6
-    );
+    times.sort_by(f64::total_cmp);
+    println!("{name},{:.3},{:.3}", times[59], times[113]);
 }
 fn main() {
     let mut tree = Tree::new(
