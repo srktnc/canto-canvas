@@ -248,8 +248,8 @@ impl Animations {
         self.sample(now, progress, false, v, running, |_, _, _| {})
     }
 
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(|a| a.name.as_str())
+    pub fn names(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.0.iter().map(|a| a.name.as_ref())
     }
 
     pub fn sample(
@@ -259,7 +259,7 @@ impl Animations {
         reduced: bool,
         v: &mut Visual,
         running: &mut bool,
-        mut observe: impl FnMut(usize, &str, Phase),
+        mut observe: impl FnMut(usize, &Rc<str>, Phase),
     ) {
         for (slot, a) in self.0.iter().enumerate() {
             if reduced {
@@ -287,7 +287,7 @@ impl Animations {
 }
 
 struct Animation {
-    name: String,
+    name: Rc<str>,
     timing: Timing,
     iterations: Option<f64>,
     alternate: bool,

@@ -1,7 +1,7 @@
 //! Frame-driven CSS keyframe events. Drain after drawing or calling [Ui::advance_animations].
 use super::{Duration, Element, Ui};
 use crate::keyframes::Phase;
-use std::collections::VecDeque;
+use std::{collections::VecDeque, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnimationKind {
@@ -28,7 +28,7 @@ const CAPACITY: usize = 256;
 #[derive(Default)]
 struct Tracks {
     offset: f64,
-    slots: Vec<(String, Phase)>,
+    slots: Vec<(Rc<str>, Phase)>,
 }
 #[derive(Default)]
 pub(super) struct Playback {
@@ -66,7 +66,7 @@ impl Playback {
                     .style
                     .animation
                     .names()
-                    .ne(slots.iter().map(|t| t.0.as_str()))
+                    .ne(slots.iter().map(|t| t.0.as_ref()))
             {
                 self.interrupt(i)
             }
@@ -145,8 +145,12 @@ impl Playback {
             self.tracks.resize_with(index + 1, Tracks::default);
         }
         let track = &mut self.tracks[index];
-        if self.has_frame && !self.reduced && track.slots.is_empty() {
-            track.offset = elapsed;
+        if !self.reduced && track.slots.is_empty() {
+            if self.has_frame {
+                track.offset = elapsed;
+            }
+            // Track count is fixed until changed() interrupts this list.
+            track.slots.reserve_exact(el.style.animation.names().len());
         }
         let local = elapsed - track.offset;
         el.style.animation.sample(
@@ -158,7 +162,7 @@ impl Playback {
             |slot, name, phase| {
                 let tracks = &mut self.tracks[index].slots;
                 if tracks.len() == slot {
-                    tracks.push((name.into(), Phase::Waiting));
+                    tracks.push((Rc::clone(name), Phase::Waiting));
                 }
                 let last = std::mem::replace(&mut tracks[slot].1, phase);
                 if last == phase {
