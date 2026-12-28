@@ -74,6 +74,10 @@ pub struct Element {
     motion: Option<Motion>,
 }
 impl Element {
+    /// Parent in the current elements() preorder stream. The root has no parent.
+    pub fn parent_index(&self) -> Option<usize> {
+        self.parent
+    }
     fn batch_box(&self) -> Option<crate::paint::SolidBox> {
         if !self.children.is_empty()
             || !self.text.is_empty()

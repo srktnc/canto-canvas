@@ -1,6 +1,8 @@
 //! Command line entry point for projects created with canto new.
 #[path = "canto/lsp.rs"]
 mod lsp;
+#[path = "canto/tools.rs"]
+mod tools;
 use canto_canvas::compiler;
 use std::{
     env, fs,
@@ -16,6 +18,7 @@ const HELP: &str = "Canto Canvas
   canto component FILE.ui
   canto check [VIEW.ui STYLE.css]
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
+  canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
   canto dev                   rebuild and relaunch on source changes
   canto build                 release build
@@ -279,6 +282,9 @@ fn cli() -> Result<()> {
             let css = Path::new(args.get(2).copied().unwrap_or("style.css"));
             let generated = compiler::compile_file(view, css)?;
             println!("Validated {} input files", generated.dependencies.len());
+        }
+        ["tree", view, css, options @ ..] => {
+            println!("{}", tools::View::load(view, css, options)?.tree())
         }
         ["compile", view, css, out] => {
             let output = Path::new(out);
