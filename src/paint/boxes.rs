@@ -96,6 +96,71 @@ mod gpu_tests {
 
     #[test]
     #[ignore = "requires a GPU"]
+    fn repeated_ui_draws_submit_before_the_same_uniform_is_rewritten() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let mut c = Canvas::new(&gpu);
+        let target = surface(&gpu);
+        let row = format!("<Row>{}</Row>", "<Box/>".repeat(16));
+        let mut ui = Ui::parse(
+            &format!("<Window>{row}{row}</Window>"),
+            "Row{height:10px;flex-direction:row;animation:step 1s linear forwards}
+             Box{width:8px;height:10px;background:red}
+             @keyframes step{from{transform:translateX(0)}to{transform:translateX(160px)}}",
+        )
+        .unwrap();
+        ui.layout(512., 128.);
+        c.frame(&gpu, &target, 1., |c, _| {
+            ui.draw_at(c, Duration::ZERO, |_, _| {})
+        });
+        c.frame(&gpu, &target, 1., |c, _| {
+            ui.draw_at(c, Duration::ZERO, |_, _| {});
+            ui.draw_at(c, Duration::from_secs(1), |_, _| {});
+        });
+        assert_eq!((c.batch_stats().draws, c.box_submissions()), (4, 2));
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        for y in [5, 15] {
+            assert_eq!(pixel(&pixels, 4, y), [255, 0, 0, 255]);
+            assert_eq!(pixel(&pixels, 140, y), [0, 0, 0, 255]);
+            assert_eq!(pixel(&pixels, 164, y), [255, 0, 0, 255]);
+        }
+    }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn small_panel_cache_obeys_count_and_byte_limits() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let mut c = Canvas::new(&gpu);
+        let target = surface(&gpu);
+        let row = format!("<Row>{}</Row>", "<Box/>".repeat(16));
+        let mut ui = Ui::parse(
+            &format!("<Window>{}</Window>", row.repeat(33)),
+            "Row{height:3px;flex-direction:row} Box{width:8px;height:3px;background:blue}
+            Row:nth-child(even) Box{background:red}",
+        )
+        .unwrap();
+        ui.layout(512., 128.);
+        for _ in 0..2 {
+            c.frame(&gpu, &target, 1., |c, _| {
+                ui.draw_at(c, Duration::ZERO, |_, _| {})
+            });
+            assert_eq!(c.instance_buffer_bytes(), 32 * 16 * 72);
+            let pixels = read_rgba(&gpu, &target).unwrap();
+            for i in 0..33 {
+                let rgba = if i % 2 == 0 {
+                    [0, 0, 255, 255]
+                } else {
+                    [255, 0, 0, 255]
+                };
+                assert_eq!(pixel(&pixels, 4, 3 * i + 1), rgba);
+            }
+        }
+        c.set_batch_cache_budget(16 * 72);
+        assert_eq!(c.instance_buffer_bytes(), 2 * 16 * 72);
+        c.set_batch_cache_budget(0);
+        assert_eq!(c.instance_buffer_bytes(), 16 * 72);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU"]
     fn adjacent_panels_preserve_clears_scissors_and_callback_order() {
         let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
         let target = surface(&gpu);

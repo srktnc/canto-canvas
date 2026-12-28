@@ -5,6 +5,9 @@
 //! before drawing. Submit the command buffer before rewriting the same run.
 use wgpu::{Device, Queue, Texture, TextureFormat};
 const WORDS: usize = 18;
+// Keep small independent panels resident without increasing the byte budget.
+// Bound driver objects even when most runs contain only a few boxes.
+const MAX_IDLE_RUNS: usize = 31;
 /// Native-endian f32 words in vertex order: clip center, half size in pixels,
 /// clip axes, radius, stroke width, premultiplied fill and stroke RGBA.
 pub type Instance = [[u8; 4]; WORDS];
@@ -228,7 +231,9 @@ impl Boxes {
         self.trim();
     }
     fn trim(&mut self) {
-        while self.idle.len() > 7 || self.idle_bytes() > self.budget.unwrap_or(16 * 1024 * 1024) {
+        while self.idle.len() > MAX_IDLE_RUNS
+            || self.idle_bytes() > self.budget.unwrap_or(16 * 1024 * 1024)
+        {
             self.idle.pop_front();
         }
     }
@@ -254,7 +259,8 @@ impl Boxes {
         let reused = hit.is_some() && key.is_some();
         self.pipeline = hit.map(|(_, p)| p);
         if self.pipeline.is_none()
-            && (self.idle.len() > 7 || self.idle_bytes() > self.budget.unwrap_or(16 * 1024 * 1024))
+            && (self.idle.len() > MAX_IDLE_RUNS
+                || self.idle_bytes() > self.budget.unwrap_or(16 * 1024 * 1024))
         {
             self.pipeline = self.idle.pop_front().map(|(_, p)| p);
         }

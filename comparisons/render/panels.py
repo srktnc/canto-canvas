@@ -22,7 +22,7 @@ def run(version, prefix=None):
     for r in rows:
         cpu, p50, p95 = (float(r[k]) for k in ("cpu_p50_us","total_p50_us","total_p95_us"))
         n = int(r["panels"])
-        retained = n <= 8 or version == "expanded"
+        retained = n <= 8 or version in ("expanded","expanded-final")
         changed = n if r["case"] == "patch" else 0
         expected = (n,1 if retained and version!="separate" else n,
                     n*100-changed if retained else 0,changed*8 if retained else n*7200)
