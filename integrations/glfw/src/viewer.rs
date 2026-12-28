@@ -406,7 +406,9 @@ fn viewport_frames() {
     let mut c = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
     let variant = std::env::var("VIEW_SWATCHES").ok();
-    let path = if variant.is_some() {
+    let path = if variant.as_deref() == Some("filtering") {
+        "filtering.gltf"
+    } else if variant.is_some() {
         "swatches.gltf"
     } else {
         "assembly.gltf"
@@ -415,7 +417,12 @@ fn viewport_frames() {
     if variant.as_deref() == Some("plain") {
         scene.materials = Default::default();
     }
+    let begin = Instant::now();
     let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
+    if variant.as_deref() == Some("filtering") {
+        g.device.poll(PollType::wait_indefinitely()).unwrap();
+        println!("setup,{:.3}", begin.elapsed().as_secs_f64() * 1e6);
+    }
     for orbit in [false, true] {
         let mut cpu = Vec::new();
         let mut total = Vec::new();
