@@ -145,6 +145,48 @@ fn symbols(text: &str) -> Vec<(&str, &str, usize)> {
     }
     result
 }
+// Only resolve fields in a loop that encloses the cursor. Return byte
+// positions in the original XML for conversion to UTF-16 by position().
+fn row_fields(text: &str, at: usize) -> Option<Vec<(&str, &str, usize)>> {
+    let before = &text[..at];
+    let (prefix, tail) = before.rsplit_once('.')?;
+    let delimiter = |c: char| !c.is_ascii_alphanumeric() && c != '_';
+    if tail.contains(delimiter) {
+        return None;
+    }
+    let local = prefix.rsplit(delimiter).next()?;
+    let doc = roxmltree::Document::parse(text).ok()?;
+    let list = doc
+        .descendants()
+        .filter(|n| n.is_element() && n.range().contains(&at))
+        .filter_map(|n| n.attribute("each")?.split_once(" in "))
+        .find(|(v, _)| *v == local)?
+        .1;
+    let field_attr = doc
+        .root_element()
+        .children()
+        .find(|n| {
+            n.has_tag_name("Prop")
+                && n.attribute("name") == Some(list)
+                && n.attribute("type") == Some("rows")
+        })?
+        .attribute_node("fields")?;
+    let fields = &text[field_attr.range_value()];
+    Some(
+        fields
+            .split(',')
+            .filter_map(|pair| {
+                let (name, kind) = pair.split_once(':')?;
+                let name = name.trim();
+                Some((
+                    name,
+                    kind.trim(),
+                    name.as_ptr() as usize - text.as_ptr() as usize,
+                ))
+            })
+            .collect(),
+    )
+}
 fn lookup(text: &str, params: &Value, hover: bool) -> Value {
     let Some(i) = byte_at(text, &params["position"]) else {
         return Value::Null;
@@ -153,7 +195,7 @@ fn lookup(text: &str, params: &Value, hover: bool) -> Value {
     let left = text[..i].rsplit(delimiter).next().unwrap_or("");
     let right = text[i..].split(delimiter).next().unwrap_or("");
     let word = &text[i - left.len()..i + right.len()];
-    for (name, ty, start) in symbols(text) {
+    for (name, ty, start) in row_fields(text, i).unwrap_or_else(|| symbols(text)) {
         if name == word {
             if hover {
                 return json!({"contents":{"kind":"plaintext","value":format!("{name}: {ty}")}});
@@ -173,6 +215,14 @@ fn complete(text: &str, params: &Value, css: bool) -> Value {
     let prefix = &text[..i];
     if prefix.rfind("<Style>") > prefix.rfind("</Style>") {
         return Value::Array(completions(true));
+    }
+    if let Some(fields) = row_fields(text, i) {
+        return Value::Array(
+            fields
+                .into_iter()
+                .map(|(name, ty, _)| json!({"label":name,"kind":5,"detail":ty}))
+                .collect(),
+        );
     }
     if prefix.rfind('{') > prefix.rfind('}')
         || prefix
@@ -331,4 +381,21 @@ fn prop_locations_use_utf16_and_completion_uses_context() {
         ),
         None
     );
+}
+
+#[test]
+fn field_completion_is_scoped_and_definitions_point_to_the_record() {
+    let text = "<Component><Prop name='books' type='rows' fields='id:String, year:u32'/><Box><Text each='b in books'>💡{b.year}</Text><Text>{b.year}</Text></Box></Component>";
+    let pos = |i| json!({"textDocument":{"uri":"file:///app.ui"},"position":position(text,i)});
+    let i = text.find("b.year").unwrap() + 2;
+    assert_eq!(complete(text, &pos(i), false)[1]["label"], "year");
+    assert_eq!(
+        lookup(text, &pos(i + 1), true)["contents"]["value"],
+        "year: u32"
+    );
+    assert_eq!(
+        lookup(text, &pos(i + 1), false)["range"]["start"],
+        position(text, text.find("year").unwrap())
+    );
+    assert!(lookup(text, &pos(text.rfind("year").unwrap() + 1), true).is_null());
 }

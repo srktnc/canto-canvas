@@ -31,7 +31,7 @@ const HELP: &str = "Canto Canvas
   canto registry add DIRECTORY name@1.0.0 VIEW.ui STYLE.css
   canto registry list DIRECTORY
   canto registry install DIRECTORY name@1.0.0 NEW_FOLDER
-  canto recipe [mixer|queue|settings]
+  canto recipe [mixer|queue|settings|library]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]

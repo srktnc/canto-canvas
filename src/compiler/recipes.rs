@@ -1,6 +1,6 @@
 //! Local, packaged examples shared by the CLI and MCP.
 use serde_json::{Value, json};
-pub const NAMES: &[&str] = &["mixer", "queue", "settings"];
+pub const NAMES: &[&str] = &["mixer", "queue", "settings", "library"];
 pub fn recipe(name: &str) -> Option<Value> {
     macro_rules! load{
     ($name:literal)=>{{
@@ -12,6 +12,7 @@ pub fn recipe(name: &str) -> Option<Value> {
         "mixer" => load!("mixer"),
         "queue" => load!("queue"),
         "settings" => load!("settings"),
+        "library" => load!("library"),
         _ => return None,
     })
 }
