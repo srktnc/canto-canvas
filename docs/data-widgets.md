@@ -55,3 +55,5 @@ Route focused key presses to `tree.navigate(key)` or `table.navigate(key, shift)
 `Panel::dropdown` limits its popup to ten rows or the space above or below the control. Arrow and page keys, Home, End and the wheel move the highlight. Enter or Space commits. Escape cancels, and Tab proceeds to the next control. For embedding, `Widgets::key` accepts logical named keys without a window.
 
 Use `graph.select_rect(rect, extend)` for a marquee relative to the graph viewport. Negative widths or heights work for reverse drags. Drag a selected node to move the group or click an unselected node to replace it. `graph.selected()` yields stable IDs. Titles are clipped inside node bodies. Link culling considers both Bézier control points so a cable crossing the viewport is retained even when neither endpoint is visible.
+
+For dense Plot::Line data, the renderer groups samples by approximate output columns and emits up to four points per bucket in time order. Use line_at with the plot rectangle and pointer x to retrieve a raw sample. This assumes evenly spaced samples. The tradeoffs and timing are in [controls measurements](../comparisons/controls/README.md).

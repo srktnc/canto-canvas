@@ -19,7 +19,7 @@ Call `pointer` with logical coordinates, `wheel` with logical deltas and `key` w
 
 `stop_propagation` finishes listeners at the current node. `prevent_default` vetoes raw input before control behavior. Click, slide, focus and blur are notifications. The returned `Action` also supports the typed compiler adapter, so avoid processing it twice.
 
-Tab and Shift+Tab cycle through enabled, visible buttons and sliders in document order. Space and Enter activate buttons. Arrows change sliders by 0.05, Home and End select endpoints. To open a modal, save `ui.focused_id()` as an owned string and call `events.trap_focus(&mut ui, Some("dialog"))`. Release with `None` and restore focus with `events.focus`. A subtree without enabled controls cannot become a trap.
+Tab and Shift+Tab cycle through enabled, visible buttons and sliders. Positive tabindex values come first in ascending order. Ties, zero and omitted values follow document order. Negative values allow explicit focus but skip sequential navigation. Space and Enter activate buttons. Arrows change sliders by 0.05, Home and End select endpoints. To open a modal, save `ui.focused_id()` as an owned string and call `events.trap_focus(&mut ui, Some("dialog"))`. Release with `None` and restore focus with `events.focus`. A subtree without enabled controls cannot become a trap.
 
 ## Components
 
@@ -57,7 +57,7 @@ With the `desktop` feature, the App scene supplies an AccessKit tree and routes 
 </Window>
 ```
 
-On runtime XML, set `aria-label`, `aria-description`, image `alt`, `aria-hidden="true"` and `aria-live` (polite, assertive or off). Status and alert roles default to polite and assertive announcements. Use `ui.set_checked` for checkbox, switch, radio and tab buttons to expose current state. Click handlers own state changes. Other supported roles include link buttons, group, list, listitem, dialog, heading, navigation, tablist and tabpanel. Avoid placing focusable controls under `aria-hidden`. Use CSS `display:none` to remove content from both navigation and the accessibility tree. Generated views retain native Button, Slider, Image and Text semantics but lack the runtime XML attributes.
+On runtime XML, set `aria-label`, `aria-description`, image `alt`, `aria-hidden="true"` and `aria-live` (polite, assertive or off). Status and alert roles default to polite and assertive announcements. Use `ui.set_checked` for checkbox, switch, radio and tab buttons to expose current state. Click handlers own state changes. Other supported roles include link buttons, group, list, listitem, dialog, heading, navigation, tablist and tabpanel. Avoid placing focusable controls under `aria-hidden`. Use CSS `display:none` to remove content from both navigation and the accessibility tree. Compiled views and Program snapshots retain role, alt, tabindex, aria-*, draggable and dropzone metadata by expanded element index. Use aria-labelledby and aria-describedby with whitespace-separated final IDs. Hidden or missing references are ignored. aria-expanded accepts true or false.
 
 ## Single-window app
 
@@ -98,3 +98,7 @@ Use `build()` in place of `run()` to load, mount and lay out the component witho
 Use `App::from_ui(Ui::parse(include_str!("main.ui"), include_str!("main.css"))?)` for packaged strings or pass an already compiled Ui. Choose either a prepared view or file paths. `App::run_with_canvas` accepts an initialization callback returning `Result<(), String>` and a custom drawing callback for Canvas elements. The latter receives the canvas and current element. See the [drawing and asset guide](rendering.md).
 
 Primary pointer transitions emit PointerEnter and PointerLeave on the hit element. Consecutive clicks on the same button within four logical pixels and 400 ms emit DoubleClick after the second Click. Secondary presses send ContextMenu. The app emits Resize on first render and logical size changes. After a frame the app sends queued [animation events](text-motion.md) to listeners. Custom hosts may drain them directly or call `events.animations(&mut ui)` and request a follow-up frame when it returns true.
+
+## Drop routing
+
+Mark a named pointer target with `draggable="true"`. Once movement reaches four logical pixels, DragStart can veto the drag with prevent_default. Releasing an active drag skips normal button activation and dispatches Drop with the source ID and logical coordinates to the nearest enabled `dropzone="true"` ancestor of the hit. Cancellation discards the pending drop. FileDrop carries a native path, which the application decides how to handle. No automatic file reads occur. Embedded hosts call Events::drop_file with the last client pointer coordinates. Active modal scope applies to both routes.

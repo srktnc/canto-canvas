@@ -167,3 +167,9 @@ Run `cargo run --example curve_studio` or supply a PNG path for a deterministic 
 - `CurveEditor::new(track, view)` takes a rectangle in seconds and scalar units. Set snap to a positive number of seconds for quantized editing. Drag a handle to change both coordinates. Click the background to seek. Insert at the playhead or remove the selected key. Timeline::set_easing changes the outgoing segment. Keys cannot cross or occupy the same time.
 - `GradientEditor::new(stops)` takes at least two strictly increasing normalized positions and straight RGBA colors. Click the ramp to insert an interpolated stop. Drag the handles to move them. Supply five stable IDs for the handles and the four RGBA sliders. Sample returns a straight-channel interpolation. At least two stops remain.
 - Keep both models between frames. When draw returns true, request a redraw for content drawn before the controls. Use a dedicated widget group with stable IDs. The examples use host-owned state, without file persistence.
+
+## Editor and command shortcuts
+
+In multiline Editor controls, select lines and press Tab or Shift+Tab to indent or outdent as a single undoable transaction. Command on macOS or Control elsewhere with B or I toggles Markdown delimiters. Document::toggle_markup also supports strikethrough and backticks. This is source editing, without a WYSIWYG preview. Document::paste distributes lines across selections in document order when the counts match. Otherwise every caret receives the full payload.
+
+The [gallery](../examples/gallery/main.rs) accepts Command+K on macOS or Control+K elsewhere. The Commands model ranks exact matches, prefixes, substrings and unordered word matches. Up and Down wrap. Page keys, Home and End move within the filtered results. Enter chooses the current command by its original index. Escape closes the overlay. Route editor text separately from navigation.

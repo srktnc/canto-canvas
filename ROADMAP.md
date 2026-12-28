@@ -157,3 +157,10 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 111 | Marquee selection, group drag and visibility culling | Graph traversal still visits all nodes and edges. |
 | 112 | [Curve studio](examples/curve_studio.rs) with editable, snappable timeline points and easing | Scalar channels. No multitrack sequencer. |
 | 113 | [Gradient editor](docs/widgets.md) with draggable stops and RGBA sliders | Straight-channel interpolation and distinct stop positions. |
+| 114 | Unicode boundary search, block indentation, undoable Markdown formatting | Source editing, no WYSIWYG document model. |
+| 115 | Dense line envelopes and raw sample lookup | Equally spaced finite samples. |
+| 116 | Drag threshold, scoped drop zones, file paths and multi-caret paste | Native file delivery is host-dependent. |
+| 117 | Ranked palette, context menu and platform command shortcut | Gallery integration, host owns shortcuts. |
+| 118 | Tab priorities, metadata retention, label and description references | Automated AccessKit checks. Native screen reader testing remains open. |
+
+[Editor, chart and focus timing](comparisons/controls/README.md) records the benchmark inputs and limitations.
