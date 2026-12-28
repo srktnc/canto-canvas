@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "canto-gpui-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = {version="=0.3.0",default-features=false, features=["bench-support"]}
+gpui_platform_apple = {version="=0.3.0",features=["runtime_shaders","bench-support","font-kit"]}
