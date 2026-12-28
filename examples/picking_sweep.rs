@@ -3,6 +3,7 @@ use canto_canvas::ui::{Action, Pointer, Ui};
 use std::fmt::Write;
 use std::time::Instant;
 fn main() {
+    let paint = std::env::args().any(|s| s == "--paint");
     println!("count,case,first_us,p50_us,p95_us");
     for (cols, rows) in [(8, 4), (40, 25), (100, 100), (400, 250)] {
         let count = cols * rows;
@@ -11,11 +12,20 @@ fn main() {
             write!(xml, "<Button id='b{i}'/>").unwrap();
         }
         xml.push_str("</Grid>");
-        let css = format!(
+        let mut css = format!(
             "Grid{{display:grid;grid-template-columns:repeat({cols},3px);grid-auto-rows:3px}}Button{{background:#6055dc}}"
         );
+        if paint {
+            css.push_str(
+                "Button{transition:background 200ms linear} Button:hover{background:#ee6767}",
+            );
+        }
         let mut ui = Ui::parse(&xml, &css).unwrap();
         ui.try_layout(1280., 800.).unwrap();
+        if paint {
+            ui.advance_animations(std::time::Duration::ZERO);
+            assert_eq!(ui.scene_stats().sampled, count);
+        }
         let start = Instant::now();
         let hit = ui.inspect_at(1., 1.);
         let first = start.elapsed().as_secs_f64() * 1e6;
