@@ -132,7 +132,15 @@ impl DockLayout {
         {
             return false;
         }
-        let stack = self.root.stack(target).unwrap();
+        self.insert(tab, target, position)
+    }
+    fn insert(&mut self, tab: usize, target: usize, position: Placement) -> bool {
+        if matches!(position,Placement::Split(_,t) if !(0.1..=0.9).contains(&t)) {
+            return false;
+        }
+        let Some(stack) = self.root.stack(target) else {
+            return false;
+        };
         if let Placement::Split(edge, fraction) = position {
             let new = Node::Stack {
                 tabs: vec![tab],
@@ -423,4 +431,150 @@ mod tests {
         assert!(d.float(1, Rect::new(1., 2., 3., 4.)));
         assert!(!d.float(0, Rect::new(1., 2., 3., 4.)));
     }
+}
+
+/// One global tab namespace across host-owned native windows.
+/// The host supplies window slots and maps them to native handles.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DockWindows {
+    layouts: std::collections::BTreeMap<usize, DockLayout>,
+}
+impl DockWindows {
+    pub fn new(count: usize) -> Self {
+        Self {
+            layouts: std::collections::BTreeMap::from([(0, DockLayout::new(count))]),
+        }
+    }
+    pub fn layout(&self, window: usize) -> Option<&DockLayout> {
+        self.layouts.get(&window)
+    }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap()
+    }
+    pub fn from_json(source: &str, count: usize) -> Result<Self, String> {
+        let workspace: Self = serde_json::from_str(source).map_err(|e| e.to_string())?;
+        let mut ids = Vec::new();
+        if workspace.layouts.is_empty() {
+            return Err("missing dock windows".into());
+        }
+        for layout in workspace.layouts.values() {
+            if !layout.root.valid(&mut ids) {
+                return Err("invalid dock structure".into());
+            }
+            for f in &layout.floating {
+                if !f.bounds.iter().all(|v| v.is_finite()) || f.bounds[2] <= 0. || f.bounds[3] <= 0.
+                {
+                    return Err("invalid floating bounds".into());
+                }
+                ids.push(f.tab)
+            }
+        }
+        ids.sort_unstable();
+        if ids.into_iter().ne(0..count) {
+            return Err("duplicate or missing tab".into());
+        }
+        Ok(workspace)
+    }
+    /// Move a tab to another window. Pass no destination anchor only when
+    /// starting an empty window. The final tab removes its previous window slot.
+    pub fn transfer(
+        &mut self,
+        source: usize,
+        destination: usize,
+        tab: usize,
+        anchor: Option<(usize, Placement)>,
+    ) -> bool {
+        if source == destination {
+            return anchor.is_some_and(|(target, place)| {
+                self.layouts
+                    .get_mut(&source)
+                    .is_some_and(|l| l.place(tab, target, place))
+            });
+        }
+        let Some(mut from) = self.layouts.get(&source).cloned() else {
+            return false;
+        };
+        let last = matches!(&from.root,Node::Stack{tabs,..} if tabs.as_slice()==[tab])
+            && from.floating.is_empty();
+        if !last && !from.detach(tab) {
+            return false;
+        }
+        let next = match (self.layouts.get(&destination), anchor) {
+            (None, None) => DockLayout {
+                root: Node::Stack {
+                    tabs: vec![tab],
+                    active: tab,
+                },
+                floating: vec![],
+            },
+            (Some(layout), Some((target, place))) => {
+                let mut next = layout.clone();
+                if !next.insert(tab, target, place) {
+                    return false;
+                }
+                next
+            }
+            _ => return false,
+        };
+        if last {
+            self.layouts.remove(&source);
+        } else {
+            self.layouts.insert(source, from);
+        }
+        self.layouts.insert(destination, next);
+        true
+    }
+    /// Merge the complete source layout as a split, preserving all its stacks.
+    pub fn merge(&mut self, source: usize, destination: usize, edge: Dock, fraction: f32) -> bool {
+        if source == destination
+            || !self.layouts.contains_key(&destination)
+            || !(0.1..=0.9).contains(&fraction)
+        {
+            return false;
+        }
+        let Some(mut from) = self.layouts.remove(&source) else {
+            return false;
+        };
+        let to = self.layouts.get_mut(&destination).unwrap();
+        to.root = Node::Split {
+            edge,
+            fraction,
+            children: Box::new([from.root, to.root.clone()]),
+        };
+        to.floating.append(&mut from.floating);
+        true
+    }
+}
+impl Panel<'_> {
+    /// Draw only the layout belonging to this host window, with global tab labels.
+    pub fn dock_window(
+        &mut self,
+        id: u64,
+        r: Rect,
+        windows: &mut DockWindows,
+        slot: usize,
+        labels: &[&str],
+        show: impl FnMut(&mut Panel<'_>, usize, Rect),
+    ) {
+        if let Some(layout) = windows.layouts.get_mut(&slot) {
+            self.dock_area(id, r, layout, labels, show)
+        }
+    }
+}
+#[test]
+fn window_transfers_preserve_global_identity_and_rollback() {
+    let mut w = DockWindows::new(4);
+    assert!(w.transfer(0, 1, 2, None));
+    let snapshot = w.to_json();
+    assert!(!w.transfer(0, 1, 0, Some((3, Placement::After))));
+    assert_eq!(w.to_json(), snapshot);
+    assert!(w.transfer(0, 1, 0, Some((2, Placement::Split(Dock::Left, 0.4)))));
+    assert_eq!(DockWindows::from_json(&w.to_json(), 4).unwrap(), w);
+    assert!(w.transfer(1, 0, 2, Some((1, Placement::Before))));
+    assert!(w.transfer(1, 0, 0, Some((1, Placement::After))));
+    assert!(w.layout(1).is_none());
+    assert!(w.transfer(0, 3, 1, None));
+    assert!(w.merge(3, 0, Dock::Right, 0.25));
+    assert_eq!(DockWindows::from_json(&w.to_json(), 4).unwrap(), w);
+    assert!(DockWindows::from_json(&w.to_json(), 3).is_err());
 }

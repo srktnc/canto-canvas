@@ -147,3 +147,9 @@ Styles on retained text elements apply to measurement, paint and selection. The 
 | `text-transform`, `tab-size` | Uppercase, lowercase, capitalize or none. Casing is locale-independent and capitalization follows whitespace. Each tab expands to a fixed count of 1–64 spaces. Case expansions and tabs map back to source graphemes during selection. |
 | `font-width`, `font-stretch`, `font-optical-sizing` | Width percentages and named widths request the wdth font axis. Optical sizing auto requests opsz in points, and none leaves the font's default. Explicit variation settings take precedence. A visible change requires a font with that axis. |
 | `text-decoration-color`, `text-decoration-style`, `text-decoration-thickness`, `text-underline-offset`, `text-underline-position` | Combine with a decoration line. Choose solid, double, dotted, dashed or wavy. Thickness and offset accept pixels. Underline position supports auto and under. Customized decorations use font-size-relative placement and have no skip-ink pass. |
+
+## Moving tabs across native windows
+
+Run `cargo run --example dock_windows`. Move the Output tab between Studio and Monitor using its button. Each host creates a separate canvas and GPU resources. Both share one DockWindows model and gain value. Closing a host merges its dock tree into the survivor.
+
+Use global labels in every `Panel::dock_window` call. Use `transfer(source, destination, tab, None)` to split a tab out to a new slot and pass `Some((target, Placement::After))` for an occupied slot. The final tab removes its source slot. A slot must keep a docked anchor while it still has floating panels. The host creates and closes native windows. Drag previews remain local to each window. Save the full model with to_json and restore with from_json, passing the same total tab count.
