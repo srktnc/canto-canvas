@@ -53,3 +53,5 @@ Route focused key presses to `tree.navigate(key)` or `table.navigate(key, shift)
 ## Large menus
 
 `Panel::dropdown` limits its popup to ten rows or the space above or below the control. Arrow and page keys, Home, End and the wheel move the highlight. Enter or Space commits. Escape cancels, and Tab proceeds to the next control. For embedding, `Widgets::key` accepts logical named keys without a window.
+
+Use `graph.select_rect(rect, extend)` for a marquee relative to the graph viewport. Negative widths or heights work for reverse drags. Drag a selected node to move the group or click an unselected node to replace it. `graph.selected()` yields stable IDs. Titles are clipped inside node bodies. Link culling considers both Bézier control points so a cable crossing the viewport is retained even when neither endpoint is visible.

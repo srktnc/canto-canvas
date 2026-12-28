@@ -1,0 +1,9 @@
+round,version,workload,p50_us,p95_us
+1,before,graph,106747.42,108016.79
+1,after,graph,729.38,1991.46
+2,after,graph,712.08,1465.83
+2,before,graph,106963.12,109211.88
+3,before,graph,106775.29,107861.79
+3,after,graph,707.92,1469.04
+4,after,graph,688.46,1867.83
+4,before,graph,106201.88,107552.04

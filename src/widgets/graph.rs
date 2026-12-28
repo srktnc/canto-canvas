@@ -1,6 +1,9 @@
 //! Canvas-based node editor and plots. Coordinates are logical pixels.
 use super::*;
-use std::{collections::BTreeMap, f32::consts::TAU};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    f32::consts::TAU,
+};
 pub struct Node {
     pub title: String,
     pub at: [f32; 2],
@@ -14,6 +17,7 @@ enum Drag {
 /// A directed graph with one input and one fan-out port per node.
 pub struct Graph {
     pub nodes: BTreeMap<u64, Node>,
+    selection: BTreeSet<u64>,
     links: BTreeMap<u64, u64>,
     zoom: f32,
     pan: [f32; 2],
@@ -24,6 +28,7 @@ impl Default for Graph {
     fn default() -> Self {
         Self {
             nodes: BTreeMap::new(),
+            selection: BTreeSet::new(),
             links: BTreeMap::new(),
             zoom: 1.,
             pan: [0.; 2],
@@ -40,8 +45,16 @@ fn stroke(c: &mut Canvas, p: &Path, ink: Color, w: f32) {
     paint.set_line_width(w);
     c.vg.stroke_path(p, &paint);
 }
-fn wire(c: &mut Canvas, a: [f32; 2], b: [f32; 2]) {
+fn wire(c: &mut Canvas, viewport: Rect, a: [f32; 2], b: [f32; 2]) {
     let d = ((a[0] - b[0]).abs() * 0.45).max(45.);
+    // The cubic stays inside the convex hull of its four control points.
+    if a[0].min(b[0] - d) > viewport.x + viewport.w
+        || (a[0] + d).max(b[0]) < viewport.x
+        || a[1].min(b[1]) > viewport.y + viewport.h
+        || a[1].max(b[1]) < viewport.y
+    {
+        return;
+    }
     let mut p = Path::new();
     p.move_to(a[0], a[1]);
     p.bezier_to(a[0] + d, a[1], b[0] - d, b[1], b[0], b[1]);
@@ -69,6 +82,7 @@ impl Graph {
         self.links.get(&to).copied()
     }
     pub fn remove(&mut self, id: u64) {
+        self.selection.remove(&id);
         self.nodes.remove(&id);
         self.links.retain(|&k, v| k != id && *v != id);
         self.drag = None
@@ -80,6 +94,26 @@ impl Graph {
         let p = self.local(at);
         self.zoom = (self.zoom * factor).clamp(0.25, 4.);
         self.pan = [at[0] - p[0] * self.zoom, at[1] - p[1] * self.zoom];
+    }
+    pub fn selected(&self) -> impl Iterator<Item = u64> + '_ {
+        self.selection
+            .iter()
+            .copied()
+            .filter(|id| self.nodes.contains_key(id))
+    }
+    /// Select nodes intersecting a viewport-relative marquee.
+    pub fn select_rect(&mut self, r: Rect, extend: bool) {
+        if !extend {
+            self.selection.clear()
+        }
+        let [x, y] = self.local([r.x, r.y]);
+        let [u, v] = self.local([r.x + r.w, r.y + r.h]);
+        self.selection
+            .extend(self.nodes.iter().filter_map(|(&id, node)| {
+                let [a, b] = node.at;
+                (a <= x.max(u) && a + 150. >= x.min(u) && b <= y.max(v) && b + 72. >= y.min(v))
+                    .then_some(id)
+            }));
     }
     pub fn pointer(&mut self, at: [f32; 2], phase: Pointer) {
         let p = self.local(at);
@@ -97,17 +131,28 @@ impl Graph {
                         return;
                     }
                     if contains(Rect::new(x, y, 150., 72.), (p[0], p[1])) {
+                        if !self.selection.contains(&id) {
+                            self.selection.clear();
+                            self.selection.insert(id);
+                        }
                         self.drag = Some(Drag::Move(id, [p[0] - x, p[1] - y]));
                         return;
                     }
                 }
+                self.selection.clear();
                 self.drag = Some(Drag::Pan([at[0] - self.pan[0], at[1] - self.pan[1]]));
             }
             Pointer::Move => match self.drag {
                 Some(Drag::Pan([x, y])) => self.pan = [at[0] - x, at[1] - y],
                 Some(Drag::Move(id, [x, y])) => {
-                    if let Some(n) = self.nodes.get_mut(&id) {
-                        n.at = [p[0] - x, p[1] - y]
+                    if let Some(n) = self.nodes.get(&id) {
+                        let delta = [p[0] - x - n.at[0], p[1] - y - n.at[1]];
+                        for key in &self.selection {
+                            if let Some(node) = self.nodes.get_mut(key) {
+                                node.at[0] += delta[0];
+                                node.at[1] += delta[1];
+                            }
+                        }
                     }
                 }
                 _ => (),
@@ -130,26 +175,47 @@ impl Graph {
         c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
         c.vg.translate(r.x + self.pan[0], r.y + self.pan[1]);
         c.vg.scale(self.zoom, self.zoom);
+        let [left, top] = self.local([0., 0.]);
+        let viewport =
+            Rect::new(left, top, r.w / self.zoom, r.h / self.zoom).inset(-2. - 2. / self.zoom);
         for (end, start) in &self.links {
             if let (Some(a), Some(b)) = (self.nodes.get(start), self.nodes.get(end)) {
-                wire(c, [a.at[0] + 150., a.at[1] + 36.], [b.at[0], b.at[1] + 36.])
+                wire(
+                    c,
+                    viewport,
+                    [a.at[0] + 150., a.at[1] + 36.],
+                    [b.at[0], b.at[1] + 36.],
+                )
             }
         }
         if let Some(Drag::Link(k)) = self.drag
             && let Some(a) = self.nodes.get(&k)
         {
-            wire(c, [a.at[0] + 150., a.at[1] + 36.], self.cursor)
+            wire(c, viewport, [a.at[0] + 150., a.at[1] + 36.], self.cursor)
         }
-        for node in self.nodes.values() {
+        for (id, node) in &self.nodes {
             let [x, y] = node.at;
+            if x + 156. < viewport.x
+                || y + 72. < viewport.y
+                || x - 6. > viewport.x + viewport.w
+                || y > viewport.y + viewport.h
+            {
+                continue;
+            }
             let r = Rect::new(x, y, 150., 72.);
+            if self.selection.contains(id) {
+                c.rect(r.inset(-2.), 14., &Paint::color(Color::hex("b4a2ff")))
+            }
             c.rect(r, 12., &Paint::color(Color::hex("37324e")));
+            c.vg.save();
+            c.vg.intersect_scissor(x + 9., y, 132., 72.);
             c.text(
                 r,
                 &node.title,
                 c.font(Color::white(), 15., 540., false),
                 Align::Center,
             );
+            c.vg.restore();
             c.dot(x, y + 36., 6., Color::hex("7eccfa"));
             c.dot(x + 150., y + 36., 6., Color::hex("f6b593"));
         }
@@ -299,4 +365,50 @@ fn ports_connect_and_cycles_are_rejected() {
     assert_eq!(g.local([10., 50.]), [10., 50.]);
     g.remove(1);
     assert_eq!(g.source(2), None);
+}
+
+#[test]
+fn marquee_moves_a_zoomed_group() {
+    let mut g = Graph::default();
+    for i in 0..3 {
+        g.nodes.insert(
+            i,
+            Node {
+                at: [200. * i as f32, 0.],
+                title: i.to_string(),
+            },
+        );
+    }
+    g.zoom_at([0., 0.], 2.);
+    g.select_rect(Rect::new(600., 100., -550., -50.), false);
+    assert_eq!(g.selected().collect::<Vec<_>>(), [0, 1]);
+    g.pointer([80., 60.], Pointer::Down);
+    g.pointer([120., 80.], Pointer::Move);
+    g.pointer([120., 80.], Pointer::Up);
+    assert_eq!(g.nodes[&0].at, [20., 10.]);
+    assert_eq!(g.nodes[&1].at, [220., 10.]);
+    assert_eq!(g.nodes[&2].at, [400., 0.]);
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn offscreen_ports_can_still_cross_the_clip() {
+    use crate::{shader::viewport, snapshot::read_rgba, window::Gpu};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = viewport(&gpu, &mut c, "wires", 100, 72).unwrap();
+    let mut graph = Graph::default();
+    for (i, x) in [(0, -250.), (1, 200.)] {
+        graph.nodes.insert(
+            i,
+            Node {
+                at: [x, 0.],
+                title: String::new(),
+            },
+        );
+    }
+    assert!(graph.connect(0, 1));
+    c.frame(&gpu, &target, 1., |c, r| graph.draw(c, r));
+    let data = read_rgba(&gpu, &target).unwrap();
+    assert!(data[(36 * 100 + 50) * 4] > 100);
 }

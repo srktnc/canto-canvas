@@ -144,3 +144,14 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 103 | Responsive validation across four sizes and custom CLI sizes with data | These checks cannot prove every layout. |
 | 104 | Typed reload, state preservation and retry after invalid changes | Host supplies file notifications. CLI process restarts still reset state. |
 | 105 | [Compact app API](examples/compact.rs), cached matches and [paired benchmarks](comparisons/components/README.md) | Two token fixtures. Broader model comparisons remain open. |
+
+## Professional controls
+
+| Phase | Implemented and tested | Limits |
+| --- | --- | --- |
+| 106 | Bounded popup rows, cancel/commit, arrow and page keys | The caller provides the option slice. |
+| 107 | Incremental lazy tree expansion and selection navigation | A branch near the beginning can still move the suffix. |
+| 108 | Rectangular table selection, atomic TSV paste, edit invalidation | No formula engine. [Measurements](comparisons/widgets/README.md) cover specific edits. |
+| 109 | [Native host example](examples/dock_windows.rs), transfer, merge and persistence | Host creates the windows. Drag previews are local. |
+| 110 | [Property inspector](docs/widgets.md) with grouped borrowed controls | Fixed-height rows, host-managed scroll. |
+| 111 | Marquee selection, group drag and visibility culling | Graph traversal still visits all nodes and edges. |
