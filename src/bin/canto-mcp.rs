@@ -1,6 +1,12 @@
 //! Local MCP over stdio. A view lives only in this process. No command,
 //! compiler include, filesystem path or URL is accepted from the client.
-use canto_canvas::ui::Ui;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use canto_canvas::{
+    compiler::{Program, schema},
+    paint::Canvas,
+    ui::Ui,
+    window::{Gpu, Scene},
+};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
 
@@ -9,13 +15,19 @@ const MAX_LINE: u64 = 256 * 1024;
 struct Session {
     view: Option<Ui>,
     revision: u64,
+    size: Option<(u32, u32)>,
+    component: Option<(Program, Value)>,
 }
 fn tools() -> Value {
     let sizes = json!({"width":{"type":"integer","minimum":1,"maximum":8192},"height":{"type":"integer","minimum":1,"maximum":8192}});
     let mut input = sizes.clone();
     input["ui"] = json!({"type":"string"});
     input["css"] = json!({"type":"string"});
+    input["props"] = json!({"type":"object"});
     json!({"tools":[
+        {"name":"canto_schema","description":"List Canto elements, control bindings and CSS names.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"canto_validate","description":"Validate inline UI, CSS and optional component props without replacing the current view.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
+        {"name":"canto_snapshot","description":"Render the current view to a PNG in memory. At most 4 megapixels.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_set_view","description":"Replace this session's in-memory XML and CSS after validation. Returns a layout summary.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_layout","description":"Measure the current view at a logical viewport size.","inputSchema":{"type":"object","properties":sizes,"additionalProperties":false}},
         {"name":"canto_inspect","description":"Get resolved declarations for an element by ID.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}
@@ -41,9 +53,34 @@ impl Session {
                 Err("invalid viewport")
             }
         };
-        let (w, h) = (size("width", 800)?, size("height", 600)?);
+        let (width, height) = self.size.unwrap_or((800, 600));
+        let (w, h) = (size("width", width as u64)?, size("height", height as u64)?);
         match p["name"].as_str() {
-            Some("canto_set_view") => {
+            Some("canto_schema") => return Ok(schema::catalog()),
+            Some("canto_snapshot") => {
+                let (width, height) = self.size.ok_or("set a view first")?;
+                if width * height > 4_194_304 {
+                    return Err("snapshot exceeds 4 Mi pixels".into());
+                }
+                struct Frame<'a>(Canvas, &'a mut Ui);
+                impl Scene for Frame<'_> {
+                    fn render(&mut self, g: &Gpu, t: &wgpu::Texture, scale: f32) {
+                        self.0.frame(g, t, scale, |c, _| {
+                            self.1.draw_at(c, std::time::Duration::ZERO, |_, _| {})
+                        })
+                    }
+                }
+                let mut bytes = vec![];
+                let ui = self.view.as_mut().ok_or("set a view first")?;
+                canto_canvas::snapshot_to(&mut bytes, width, height, 1., |gpu| {
+                    Frame(Canvas::new(gpu), ui)
+                })
+                .map_err(|e| e.to_string())?;
+                return Ok(
+                    json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(bytes)}),
+                );
+            }
+            Some("canto_set_view" | "canto_validate") => {
                 let xml = value("ui")?;
                 let css = value("css")?;
                 let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
@@ -52,8 +89,47 @@ impl Session {
                 {
                     return Err("view exceeds the session limits".into());
                 }
-                let mut candidate = Ui::parse(xml, css)?;
+                if doc.descendants().any(|n| n.has_tag_name("Include")) {
+                    return Err("only inline templates are supported".into());
+                }
+                let component = if doc.root_element().has_tag_name("Component")
+                    || !args["props"].is_null()
+                {
+                    let data = args.get("props").cloned().unwrap_or_else(|| json!({}));
+                    let program = Program::parse(xml, css)?;
+                    program.validate(&data)?;
+                    // Bound repetition before allocating the expanded tree.
+                    let mut total = 0usize;
+                    for n in doc.descendants().filter(|n| n.is_element()) {
+                        let mut count = 1usize;
+                        for expr in n.ancestors().filter_map(|a| a.attribute("each")) {
+                            let (_, list) = expr.split_once(" in ").ok_or("invalid loop")?;
+                            count = count
+                                .saturating_mul(data[list].as_array().ok_or("invalid list")?.len());
+                            if count > 1024 {
+                                return Err("expanded list exceeds session limits".into());
+                            }
+                        }
+                        total = total.saturating_add(count);
+                    }
+                    if total > 1024 {
+                        return Err("expanded view exceeds session limits".into());
+                    }
+                    Some((program, data))
+                } else {
+                    None
+                };
+                let mut candidate = match &component {
+                    Some((program, data)) => program.render(data, None)?,
+                    None => Ui::parse(xml, css)?,
+                };
                 candidate.try_layout(w, h)?;
+                if p["name"] == "canto_validate" {
+                    return Ok(
+                        json!({"valid":true,"nodes":candidate.elements().len(),"revision":self.revision}),
+                    );
+                }
+                self.component = component;
                 self.view = Some(candidate);
                 self.revision += 1;
             }
@@ -74,13 +150,14 @@ impl Session {
             }
             _ => return Err("unknown tool".into()),
         }
+        self.size = Some((w as u32, h as u32));
         let ui = self.view.as_ref().unwrap();
         let nodes = ui
             .elements()
             .iter()
             .map(|e| {
                 let b = e.bounds;
-                json!({"id":e.id,"tag":e.tag,"bounds":[b.x,b.y,b.w,b.h]})
+                json!({"id":e.id,"tag":e.tag,"text":e.text,"checked":e.checked,"value":e.value,"bounds":[b.x,b.y,b.w,b.h]})
             })
             .collect::<Vec<_>>();
         Ok(json!({"revision":self.revision,"elements":nodes}))
@@ -93,13 +170,15 @@ impl Session {
             }
             Some("ping") => json!({}),
             Some("tools/list") => tools(),
-            Some("tools/call") => {
-                let (text, err) = match self.call(&v["params"]) {
-                    Ok(data) => (data.to_string(), false),
-                    Err(e) => (e, true),
-                };
-                json!({"content":[{"type":"text","text":text}],"isError":err})
-            }
+            Some("tools/call") => match self.call(&v["params"]) {
+                Ok(image) if v["params"]["name"] == "canto_snapshot" => {
+                    json!({"content":[image],"isError":false})
+                }
+                Ok(data) => {
+                    json!({"content":[{"type":"text","text":data.to_string()}],"isError":false})
+                }
+                Err(e) => json!({"content":[{"type":"text","text":e}],"isError":true}),
+            },
             _ => {
                 return Some(
                     json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}}),
@@ -159,4 +238,34 @@ fn edits_are_validated_and_isolated() {
             .call(&json!({"name":"canto_layout"}))
             .is_err()
     );
+}
+
+#[test]
+fn component_validation_is_isolated_and_bounded() {
+    let mut s = Session::default();
+    let mut request = json!({"name":"canto_validate","arguments":{"ui":"<Component props='rows:strings'><Window><Text each='x in rows'>{x}</Text></Window></Component>","css":"","props":{"rows":["<Box/>"]}}});
+    assert_eq!(s.call(&request).unwrap()["nodes"], 2);
+    assert!(s.view.is_none());
+    request["name"] = json!("canto_set_view");
+    assert_eq!(s.call(&request).unwrap()["elements"][1]["text"], "<Box/>");
+    request["arguments"]["props"]["rows"] = json!(vec!["a"; 1025]);
+    assert!(s.call(&request).is_err());
+    request["arguments"]["ui"] = json!("<Include src='private.ui'/>");
+    assert!(s.call(&request).is_err());
+    assert_eq!(s.revision, 1);
+}
+#[test]
+#[ignore = "requires a GPU"]
+fn snapshot_is_a_png_content_block() {
+    let mut s = Session::default();
+    s.call(&json!({"name":"canto_set_view","arguments":{"ui":"<Window/>","css":"Window{background:red}","width":48,"height":24}})).unwrap();
+    let response = s
+        .handle(json!({"id":3,"method":"tools/call","params":{"name":"canto_snapshot"}}))
+        .unwrap();
+    let image = &response["result"]["content"][0];
+    assert_eq!(image["type"], "image");
+    let png = STANDARD.decode(image["data"].as_str().unwrap()).unwrap();
+    let pixels = image::load_from_memory(&png).unwrap().into_rgba8();
+    assert_eq!(pixels.dimensions(), (48, 24));
+    assert_eq!(pixels.get_pixel(10, 10).0, [255, 0, 0, 255]);
 }

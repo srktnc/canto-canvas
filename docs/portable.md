@@ -40,3 +40,7 @@ For an arm64 Android APK, set ANDROID_HOME and ANDROID_NDK_HOME, install platfor
 Build `cargo build --release --locked --bin canto-mcp`. Set the absolute executable path in a local MCP client as a stdio command, without arguments. Each process keeps its own current view. Send `canto_set_view` with inline `ui` and `css`, then use `canto_layout` with optional integer `width` and `height` or `canto_inspect` with an element `id`. Invalid views leave the previous revision intact. Viewport dimensions range from 1 to 8192 and each line is limited to 256 KiB. The server has no file or command tools.
 
 To build a VSIX and a JetBrains TextMate grammar locally, follow the [editor instructions](../editors/vscode/README.md). These artifacts are for manual installation.
+
+### Inline AI tools
+
+`canto_schema` returns the CLI catalog. Supply optional JSON props with an inline Component in `canto_set_view`. The server rejects includes and checks loop cardinality before rendering. `canto_validate` accepts the same arguments without replacing the active revision. `canto_snapshot` returns a PNG image block from the active layout at time zero. It needs a GPU adapter and accepts at most 4,194,304 pixels. No application callbacks or project files are run. The server is a local developer tool, not a sandbox for hostile templates.

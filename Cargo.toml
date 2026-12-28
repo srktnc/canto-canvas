@@ -45,6 +45,7 @@ web-time = "1"
 winit = {version="0.30.12",features=["android-native-activity"]}
 
 [dependencies]
+base64 = "0.22.1"
 canto-render = { path = "crates/canto-render", version = "=1.0.0-rc.2" }
 canto-core = { path = "crates/canto-core", version = "=1.0.0-rc.2" }
 rodio = { version = "0.23", default-features = false, features = ["playback","mp3","wav","flac","vorbis","mp4"], optional = true }
