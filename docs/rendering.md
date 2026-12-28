@@ -68,3 +68,7 @@ Use `RenderGraph::half_float` to create RGBA16Float color targets at eight bytes
 - `DecodedImage::avif_with_ffmpeg(bytes, executable)` explicitly runs an installed desktop FFmpeg executable on trusted AVIF bytes. It uses pipe-only input and returns the first image. Regular asset decoding never launches a process.
 - `Canvas::cache_image` registers an evictable private image. `Canvas::image` updates its last use. The default pixel budget is 64 MiB. Change it between frames using `set_image_budget`, inspect `cached_image_bytes`, and resolve names again after eviction. Other registrations stay pinned.
 - Native `App::run` recreates its canvas after a device-loss notification. For custom resources use `App::run_recoverable` with a repeatable initializer or implement `Scene::restore_gpu`. Initializer failure is reported to the event loop. Browser reinitialization remains separate.
+
+### Retained graph scheduling
+
+A graph caches its most recent output's topologically ordered dependency list. Reusing that output visits only reachable passes. Switching outputs, replacing a pass or changing a layer source or visibility rebuilds the schedule. Each painted texture has a monotonic revision so a shared input rendered through another branch also invalidates older composites. Run `cargo run --release --example layers_bench` for cached scheduling (CPU only) and an opacity edit with GPU completion. This measures offscreen rendering and excludes presentation.

@@ -31,12 +31,15 @@ struct Node {
     image: ImageId,
     dirty: bool,
     needed: bool,
-    changed: bool,
+    revision: u64,
 }
 pub struct RenderGraph {
     canvas: Canvas,
     gpu: Gpu,
     nodes: Vec<Node>,
+    schedule: Vec<usize>,
+    scheduled_output: Option<usize>,
+    revision: u64,
     format: wgpu::TextureFormat,
     bytes: u64,
     budget: u64,
@@ -51,6 +54,9 @@ impl RenderGraph {
                 queue: gpu.queue.clone(),
             },
             nodes: vec![],
+            schedule: vec![],
+            scheduled_output: None,
+            revision: 0,
             format: wgpu::TextureFormat::Rgba8Unorm,
             bytes: 0,
             budget,
@@ -144,7 +150,7 @@ impl RenderGraph {
             image,
             dirty: true,
             needed: false,
-            changed: false,
+            revision: 0,
         });
         self.bytes += bytes;
         Ok(id)
@@ -152,6 +158,7 @@ impl RenderGraph {
     pub fn replace(&mut self, id: usize, pass: Pass) -> Result<(), String> {
         self.check(&pass, id)?;
         let node = self.nodes.get_mut(id).ok_or("unknown render pass")?;
+        self.scheduled_output = None;
         node.pass = pass;
         node.dirty = true;
         Ok(())
@@ -169,6 +176,9 @@ impl RenderGraph {
         if (previous.source, previous.opacity, a.x, a.y, a.w, a.h)
             != (layer.source, layer.opacity, b.x, b.y, b.w, b.h)
         {
+            if previous.source != layer.source || (previous.opacity > 0.) != (layer.opacity > 0.) {
+                self.scheduled_output = None;
+            }
             *previous = layer;
             node.dirty = true;
         }
@@ -198,6 +208,9 @@ impl RenderGraph {
             self.canvas.vg.delete_image(node.image);
         }
         self.bytes = 0;
+        self.schedule.clear();
+        self.scheduled_output = None;
+        self.revision = 0;
     }
     /// Output time is absolute. Always invalidate dependents, including
     /// branches omitted from this particular output.
@@ -210,28 +223,42 @@ impl RenderGraph {
         if output >= self.nodes.len() || !scale.is_finite() || scale <= 0. {
             return Err("invalid output or scale".into());
         }
-        for node in &mut self.nodes {
-            node.needed = false;
-            node.changed = false;
-            node.dirty |= self.scale != scale;
+        if self.scale != scale {
+            for node in &mut self.nodes {
+                node.dirty = true;
+            }
+            self.scale = scale;
         }
-        self.scale = scale;
-        self.nodes[output].needed = true;
-        for i in (0..=output).rev() {
-            let (inputs, tail) = self.nodes.split_at_mut(i);
-            if tail[0].needed
-                && let Pass::Composite(layers) = &tail[0].pass
-            {
-                for layer in layers {
-                    if layer.opacity > 0. {
-                        inputs[layer.source].needed = true
+        if self.scheduled_output != Some(output) {
+            // The graph is topologically ordered. Collect reachable nodes once,
+            // clearing the marks as we visit them so no full reset is needed.
+            self.schedule.clear();
+            self.nodes[output].needed = true;
+            for i in (0..=output).rev() {
+                let (inputs, tail) = self.nodes.split_at_mut(i);
+                let n = &mut tail[0];
+                if !std::mem::take(&mut n.needed) {
+                    continue;
+                }
+                self.schedule.push(i);
+                if let Pass::Composite(layers) = &n.pass {
+                    for layer in layers {
+                        if layer.opacity > 0. {
+                            inputs[layer.source].needed = true;
+                        }
                     }
                 }
             }
+            self.schedule.reverse();
+            self.scheduled_output = Some(output);
         }
         // Validate every fallible pass before writing any output. Otherwise
         // a bad sibling could leave a clean parent with an obsolete texture.
-        for n in self.nodes.iter_mut().filter(|n| n.needed && n.dirty) {
+        for &i in &self.schedule {
+            let n = &mut self.nodes[i];
+            if !n.dirty {
+                continue;
+            }
             match &mut n.pass {
                 Pass::List(list) => list.validate(&self.canvas)?,
                 Pass::View(view) => view.try_layout(
@@ -245,14 +272,14 @@ impl RenderGraph {
             texture_bytes: self.bytes,
             ..Default::default()
         };
-        for i in 0..self.nodes.len() {
+        for &i in &self.schedule {
             let (inputs, tail) = self.nodes.split_at_mut(i);
             let n = &mut tail[0];
             if let Pass::Composite(layers) = &n.pass {
-                n.dirty |= layers.iter().any(|l| inputs[l.source].changed);
-            }
-            if !n.needed {
-                continue;
+                // A shared dependency may have changed while another output was active.
+                n.dirty |= layers
+                    .iter()
+                    .any(|l| l.opacity > 0. && inputs[l.source].revision > n.revision);
             }
             if !n.dirty {
                 stats.reused += 1;
@@ -276,7 +303,8 @@ impl RenderGraph {
                 n.dirty = matches!(&n.pass,Pass::View(view) if view.animating());
             }
             stats.animating |= n.dirty;
-            n.changed = true;
+            self.revision += 1;
+            n.revision = self.revision;
             stats.drawn += 1;
         }
         Ok(stats)
@@ -344,7 +372,16 @@ fn cached_layers_repaint_only_dependent_outputs() {
     g.set_layer(output, 1, layer(top, 0.25)).unwrap();
     assert_eq!(render(&mut g, output).drawn, 0);
     assert!(g.set_layer(output, 1, layer(output, 1.)).is_err());
+    g.set_layer(output, 1, layer(top, 0.)).unwrap();
+    assert_eq!(render(&mut g, output).reused, 1);
+    g.set_layer(output, 1, layer(top, 1.)).unwrap();
+    assert_eq!(render(&mut g, output).reused, 2);
+    g.set_layer(output, 1, layer(base, 1.)).unwrap();
+    assert_eq!(render(&mut g, output).reused, 1);
+    assert_eq!(g.schedule, vec![base, output]);
+    assert_eq!(g.render(output, 2., Duration::ZERO).unwrap().drawn, 2);
     g.clear();
+    assert!(g.schedule.is_empty());
     assert!(g.texture(base).is_none());
 }
 
