@@ -124,7 +124,7 @@ view.try_sync()?;
 assert_eq!(view.ui.focused_id(), Some(sam.as_str()));
 ```
 
-Use `row_id("pick", &[outer, inner])` for nested loops. In a root listener, `row_keys(&event.target, "pick")` from `canto_canvas::compiler` returns the path, including keys with spaces, punctuation or Unicode. The compiler reserves the `@` prefix for generated IDs in keyed views. Changing a string key creates a new row. Use keyed click and slide events for per-row edits. The compiler rejects two-way bindings inside repeated rows because those props are shared scalars.
+Use `row_id("pick", &[outer, inner])` for nested loops. In a root listener, `row_keys(&event.target, "pick")` from `canto_canvas::compiler` returns the path, including keys with spaces, punctuation or Unicode. The compiler reserves the `@` prefix for generated IDs in keyed views. Changing a string key creates a new row. Use keyed click and slide events for per-row edits. Bind a keyed Button or Slider to a [typed row field](ui-language.md#editing-a-row) for two-way edits. Shared scalar props cannot be written from repeated rows.
 
 Reconciliation constructs a candidate tree and restores named controls by ID and tag. Focus, scroll position, checked state, slider values and unchanged text selections follow surviving controls. Generated two-way bindings then apply current props. Structural updates can rebuild layout and restart animations. For frequent text-only changes, use `bind_text` on a mounted view. See the [executable list checks](../tests/keyed_xml.rs) and [component lifecycle](runtime.md#components).
 

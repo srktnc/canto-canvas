@@ -37,7 +37,23 @@ Declare an object array with a standalone Prop. Give each record an independent 
 
 The generated Rust property is `tasks: Vec<TasksRow>`. Row fields accept String, bool, i32, u32, usize and f32. Supply every field exactly once in the declaration and provide an exact object shape in JSON. The interpreter checks numeric ranges. A field in an if condition must be bool. A key must reference a unique nonblank String field of the current row. Key checks include rows hidden by a row condition. IDs need a key on every enclosing loop.
 
-Use `row_keys(&event.target, "open")` to identify the record in a callback. Update its data and reconcile. Two-way bindings inside a repeated row remain unsupported. Field access is limited to one level. Nested loops can refer to enclosing rows and iterate other top-level lists. Try `canto recipe library` to obtain a complete example.
+Use `row_keys(&event.target, "open")` to identify the record in a callback. Update its data and reconcile. Inside a keyed loop, bind controls to typed row fields. Shared scalar props remain read-only within a loop. Field access is limited to one level. Nested loops can refer to enclosing rows and iterate other top-level lists. Try `canto recipe library` to obtain a complete example.
+
+### Editing a row
+
+```xml
+<Component>
+  <Prop name="tracks" type="rows" fields="id:String, name:String, gain:f32, muted:bool"/>
+  <Window>
+    <Row each="track in tracks" key="track.id">
+      <Button id="mute" bind-checked="track.muted">{track.name}</Button>
+      <Slider id="level" bind-value="track.gain"/>
+    </Row>
+  </Window>
+</Component>
+```
+
+Button bindings require a bool field and Slider bindings require f32. Render and reconcile apply the current model after restoring control state. Generated `update` and interpreted `dispatch` resolve keys against the current arrays, so a reordered record still receives its edit. An absent or ambiguous key in any enclosing loop prevents the write. Nested loops may bind an enclosing record. When a top-level list appears in multiple groups, the same record is shared by those groups. See the [compiled and interpreted tests](../tests/record_rows.rs).
 
 ## Included components
 

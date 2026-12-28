@@ -137,7 +137,7 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 96 | [Typed props shorthand](docs/ui-language.md), identical generated Rust for expanded syntax | XML attributes use hyphenated event and binding names. |
 | 97 | Repeated includes with prop remapping and instance prefixes | Local ID selectors must use final IDs. Caller slots keep their scope. |
 | 98 | Interpreted reactive snapshots with typed JSON values | Data updates rebuild a snapshot. |
-| 99 | Two-way slider and checked values through native app events | Button and Slider only. |
+| 99 | [Two-way slider and checked values](docs/ui-language.md#editing-a-row) for scalar props and keyed records through native app events | Button and Slider only. |
 | 100 | Conditional rendering and nested keyed identity | String lists and [typed object rows](docs/ui-language.md#typed-row-lists). Structural selectors remain restricted. |
 | 101 | Inline CSS in generated and interpreted node streams | Compile-time validation uses sample sizes. |
 | 102 | Root theme presets and design token overrides | Theme belongs to the whole component. |
@@ -179,7 +179,7 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 126 | Focused CLI documentation and generated llms-full.txt | Rebuild the CLI before regenerating. |
 | 127 | PNG comparison with RGBA deltas, tolerance, changed bounds and diff image | Requires equal dimensions. |
 | 128 | CLI and MCP interaction scripts | Preview model, without external application side effects. |
-| 129 | Three packaged recipes with automated interaction scripts | Small local catalog. |
+| 129 | Four packaged recipes with automated interaction scripts | Small local catalog. |
 | 130 | [Source-length pilot](comparisons/authoring/README.md) with React, QML and Canto fixtures | Independent model trials, cost, first-pass reliability and broader framework coverage still open. |
 
 ## Studio
