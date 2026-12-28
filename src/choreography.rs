@@ -22,6 +22,51 @@ impl Timeline {
             .push((seconds, value, Timing::parse("1s", Some(easing))?));
         Ok(())
     }
+    pub fn points(&self) -> impl ExactSizeIterator<Item = (f32, f32)> + '_ {
+        self.0.iter().map(|k| (k.0, k.1))
+    }
+    pub fn insert(&mut self, time: f32, value: f32, easing: &str) -> Result<usize, String> {
+        if !time.is_finite() || !value.is_finite() {
+            return Err("invalid key".into());
+        }
+        let i = self.0.partition_point(|k| k.0 < time);
+        if self.0.get(i).is_some_and(|k| k.0 == time) {
+            return Err("duplicate key time".into());
+        }
+        let curve = Timing::parse("1s", Some(easing))?;
+        self.0.insert(i, (time, value, curve));
+        Ok(i)
+    }
+    pub fn set_easing(&mut self, i: usize, easing: &str) -> Result<(), String> {
+        let k = self.0.get_mut(i).ok_or("unknown key")?;
+        k.2 = Timing::parse("1s", Some(easing))?;
+        Ok(())
+    }
+    /// Preserve key order and outgoing easing. Invalid moves leave the track untouched.
+    pub fn move_key(&mut self, i: usize, time: f32, value: f32) -> bool {
+        if i >= self.0.len()
+            || !time.is_finite()
+            || !value.is_finite()
+            || i > 0 && self.0[i - 1].0 >= time
+            || self.0.get(i + 1).is_some_and(|k| k.0 <= time)
+        {
+            return false;
+        }
+        let key = &mut self.0[i];
+        if (key.0, key.1) == (time, value) {
+            return false;
+        }
+        key.0 = time;
+        key.1 = value;
+        true
+    }
+    pub fn remove(&mut self, i: usize) -> bool {
+        if i >= self.0.len() {
+            return false;
+        }
+        self.0.remove(i);
+        true
+    }
     pub fn sample(&self, seconds: f32) -> f32 {
         let index = self.0.partition_point(|key| key.0 <= seconds);
         if index == 0 {

@@ -825,3 +825,5 @@ fn large_menu_navigation_is_bounded_and_cancelable() {
 
 mod properties;
 pub use properties::{Field, Property};
+mod curve;
+pub use curve::CurveEditor;
