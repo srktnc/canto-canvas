@@ -41,6 +41,8 @@ impl Studio {
         let prime = matches!(tool, Tool::Export | Tool::Apply)
             || matches!(tool,Tool::Inspector(i) if self.inspector==i)
             || matches!(tool,Tool::Library if self.library)
+            || matches!(tool,Tool::Weight(w) if self.project.layers[self.selected].weight==w)
+            || matches!(tool,Tool::Font(serif) if self.project.layers[self.selected].serif.unwrap_or(self.project.layers[self.selected].size>32.)==serif)
             || matches!(tool,Tool::Bind(kind) if self.kind==kind)
             || matches!(tool,Tool::Board(i) if self.board_index==i)
             || matches!(tool,Tool::Stack(column) if self.selected_group().and_then(|id|self.project.stacks.get(&id)).is_some_and(|s| s.column==column))
@@ -1035,6 +1037,39 @@ impl Studio {
         );
     }
     fn paint_style(&mut self, c: &mut Canvas, x: f32, layer: &Layer) {
+        if layer.text.is_some() {
+            label(c, x, 174., 12., "Font family", MUTED);
+            for (i, name) in ["Sans-serif", "Serif"].iter().enumerate() {
+                self.button(
+                    c,
+                    Rect::new(x + 106. * i as f32, 190., 98., 30.),
+                    name,
+                    Tool::Font(i == 1),
+                );
+            }
+            label(
+                c,
+                x,
+                246.,
+                12.,
+                &format!("Weight   {:.0}", layer.weight),
+                MUTED,
+            );
+            for (i, weight) in [300., 400., 500., 600., 700., 800.].into_iter().enumerate() {
+                self.button(
+                    c,
+                    Rect::new(
+                        x + 70. * (i % 3) as f32,
+                        262. + 35. * (i / 3) as f32,
+                        64.,
+                        30.,
+                    ),
+                    &format!("{weight:.0}"),
+                    Tool::Weight(weight),
+                );
+            }
+            label(c, x, 347., 12., "Text color", MUTED);
+        }
         if layer.asset.is_none() && layer.text.is_none() {
             label(c, x, 172., 12., "Shape", MUTED);
             for (i, name) in ["Box", "Pill", "Tri", "Kite"].into_iter().enumerate() {
@@ -1078,8 +1113,18 @@ impl Studio {
                     &format!("Angle  {:.0}°", g.angle),
                     Tool::Angle,
                 );
+                for (i, add) in [false, true].into_iter().enumerate() {
+                    if (add && g.stops.len() < 6) || (!add && g.stops.len() > 2) {
+                        self.button(
+                            c,
+                            Rect::new(x + 146. + i as f32 * 30., 316., 27., 29.),
+                            if add { "+" } else { "−" },
+                            Tool::StopCount(add),
+                        );
+                    }
+                }
                 for (i, color) in g.stops.iter().enumerate() {
-                    let r = Rect::new(x + i as f32 * 35., 319., 28., 24.);
+                    let r = Rect::new(x + i as f32 * 24., 319., 19., 24.);
                     fill(c, r, 6., color.split_whitespace().next().unwrap());
                     if i == self.stop.min(g.stops.len() - 1) {
                         outline(c, r.inset(-2.), ACCENT)

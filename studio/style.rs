@@ -44,6 +44,23 @@ impl Gradient {
             self.stops.join(", ")
         )
     }
+    pub fn edit_count(&mut self, index: usize, add: bool) -> usize {
+        let index = index.min(self.stops.len() - 1);
+        if add && self.stops.len() < 6 {
+            let slot = index.min(self.stops.len() - 2) + 1;
+            let ink = self.stops[index]
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .to_owned();
+            self.stops.insert(slot, ink);
+            return slot;
+        }
+        if !add && self.stops.len() > 2 {
+            self.stops.remove(index);
+        }
+        index.min(self.stops.len() - 1)
+    }
     pub fn recolor(&mut self, index: usize, color: &str) {
         let stop = &mut self.stops[index];
         stop.replace_range(
@@ -136,4 +153,21 @@ mod tests {
         let rect = view.get("layer0").unwrap().bounds;
         assert_eq!((rect.x, rect.w, rect.h), (376., 84., 168.));
     }
+}
+
+#[test]
+fn gradient_edits_preserve_existing_stop_offsets() {
+    let mut g = Gradient::parse("linear-gradient(45deg, #112233 10%, #8899aa 90%)").unwrap();
+    assert_eq!(g.edit_count(1, true), 1);
+    assert_eq!(g.stops[2], "#8899aa 90%");
+    g.recolor(1, "#445566");
+    for _ in 0..8 {
+        g.edit_count(0, true);
+    }
+    assert_eq!(g.stops.len(), 6);
+    for _ in 0..8 {
+        g.edit_count(1, false);
+    }
+    assert_eq!(g.stops.len(), 2);
+    assert_eq!(g.css(), "linear-gradient(45deg, #112233 10%, #8899aa 90%)");
 }

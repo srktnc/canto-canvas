@@ -53,6 +53,9 @@ enum Tool {
     Shape(usize),
     ChangeNodes(bool),
     Gradient,
+    StopCount(bool),
+    Font(bool),
+    Weight(f32),
     Stop(usize),
     Angle,
     Shadow(usize),
@@ -564,6 +567,24 @@ impl Studio {
                         self.node = i.min(points.len() - 1);
                     }
                     l.clip = Some(style::clip(&points));
+                }
+            }
+            Tool::Font(_) | Tool::Weight(_) => {
+                for &index in &self.selection {
+                    let layer = &mut self.project.layers[index];
+                    if layer.text.is_some() {
+                        match tool {
+                            Tool::Font(serif) => layer.serif = Some(serif),
+                            Tool::Weight(weight) => layer.weight = weight,
+                            _ => unreachable!(),
+                        }
+                    }
+                }
+            }
+            Tool::StopCount(add) => {
+                if let Some(mut g) = style::Gradient::parse(&l.color) {
+                    self.stop = g.edit_count(self.stop, add);
+                    l.color = g.css();
                 }
             }
             Tool::Gradient => {
