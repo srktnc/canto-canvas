@@ -84,6 +84,36 @@ impl Document {
         let next = self.matches(q).find(|r| r.start >= end);
         next.is_some_and(|r| self.add_selection(r))
     }
+    /// Distribute one clipboard line per selection in document order when
+    /// counts match. Otherwise paste the entire payload at every caret.
+    pub fn paste(&mut self, text: &str) {
+        if self.extra.is_empty() {
+            self.insert(text);
+            return;
+        }
+        let source = normalize(text, true);
+        let mut lines = source.split('\n').collect::<Vec<_>>();
+        if lines.len() == self.caret_count() + 1 && lines.last() == Some(&"") {
+            lines.pop();
+        }
+        if lines.len() != self.caret_count() {
+            self.insert(text);
+            return;
+        }
+        let mut ranges = self.selections().collect::<Vec<_>>();
+        ranges.sort_unstable_by_key(|r| r.start);
+        let start = ranges[0].start;
+        let mut last = start;
+        let mut replacement = String::new();
+        let mut carets = Vec::with_capacity(ranges.len());
+        for (range, line) in ranges.into_iter().zip(lines) {
+            replacement.push_str(&self.text[last..range.start]);
+            replacement.push_str(line);
+            carets.push(start + replacement.len());
+            last = range.end;
+        }
+        self.transact(start..last, &replacement, &carets);
+    }
     /// Replace every exact match in one undoable transaction.
     pub fn replace_all(&mut self, query: &str, replacement: &str) -> usize {
         if query.is_empty() {
@@ -186,4 +216,19 @@ mod tests {
         d.insert("d");
         assert_eq!(d.text(), "dc");
     }
+}
+
+#[test]
+fn paste_per_caret_is_one_unicode_safe_edit() {
+    let mut d = Document::new("a b", true);
+    d.select(2..3);
+    assert!(d.add_selection(0..1));
+    d.paste("猫\r\n💡\r\n");
+    assert_eq!(d.text(), "猫 💡");
+    assert_eq!(d.caret_count(), 2);
+    d.undo();
+    assert_eq!(d.text(), "a b");
+    assert_eq!(d.caret_count(), 2);
+    d.paste("one");
+    assert_eq!(d.text(), "one one");
 }

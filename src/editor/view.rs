@@ -294,7 +294,7 @@ impl Editor {
         }
         let clip = self.clip.as_mut().unwrap();
         match op {
-            'v' => self.document.insert(&clip.get_text()?),
+            'v' => self.document.paste(&clip.get_text()?),
             'x' | 'c' if self.document.selections().any(|s| !s.is_empty()) => {
                 let mut ranges = self
                     .document

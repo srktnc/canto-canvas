@@ -288,6 +288,9 @@ impl Scene for AppScene {
                     },
                 );
             }
+            WindowEvent::DroppedFile(path) => {
+                events.drop_file(ui, x, y, path);
+            }
             WindowEvent::CursorLeft { .. } => events.leave(ui),
             WindowEvent::MouseInput {
                 button: MouseButton::Right,

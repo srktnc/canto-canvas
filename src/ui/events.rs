@@ -16,6 +16,9 @@ pub enum EventKind {
     PointerMove(f32, f32),
     PointerUp(f32, f32),
     PointerCancel,
+    DragStart,
+    Drop { source: String, x: f32, y: f32 },
+    FileDrop(std::path::PathBuf),
     PointerEnter,
     PointerLeave,
     ContextMenu(f32, f32),
@@ -65,6 +68,8 @@ type Listener = (EventPhase, Box<dyn FnMut(&mut Event, &mut Ui)>);
 pub struct Events {
     listeners: HashMap<String, Vec<Listener>>,
     capture: Option<(usize, f32, f32)>,
+    drag_origin: Option<(f32, f32)>,
+    dragging: bool,
     trap: Option<String>,
     hovered: Option<usize>,
     last_click: Option<(usize, f32, f32, super::Instant)>,
@@ -343,7 +348,25 @@ impl Events {
         ui.hover = None;
         ui.cascade.hovered = None;
     }
+    fn drop_target(&self, ui: &Ui, hit: Option<usize>) -> Option<usize> {
+        let index = hit?;
+        if !ui.interactive(index) || !self.in_scope(ui, index) {
+            return None;
+        }
+        std::iter::successors(Some(index), |&i| ui.elements[i].parent)
+            .find(|&i| self.in_scope(ui, i) && ui.attribute(i, "dropzone") == Some("true"))
+    }
+    /// Deliver a path to the nearest enabled drop zone. The host decides
+    /// whether to open it. No file is read by event routing.
+    pub fn drop_file(&mut self, ui: &mut Ui, x: f32, y: f32, path: std::path::PathBuf) -> bool {
+        let Some(target) = self.drop_target(ui, ui.inspect_at(x, y)) else {
+            return false;
+        };
+        self.dispatch(ui, target, EventKind::FileDrop(path))
+    }
     pub fn cancel(&mut self, ui: &mut Ui) {
+        self.dragging = false;
+        self.drag_origin = None;
         self.last_click = None;
         self.leave(ui);
         ui.cancel();
@@ -379,10 +402,22 @@ impl Events {
             return None;
         }
         match phase {
-            Pointer::Down => self.capture = Some((target, x, y)),
+            Pointer::Down => {
+                self.capture = Some((target, x, y));
+                self.drag_origin = (ui.attribute(target, "draggable") == Some("true")
+                    && !ui.elements[target].id.is_empty())
+                .then_some((x, y));
+            }
             Pointer::Move => {
                 if let Some((i, px, py)) = self.capture {
                     self.capture = Some((i, x, y));
+                    if self
+                        .drag_origin
+                        .is_some_and(|(a, b)| (x - a).hypot(y - b) >= 4.)
+                    {
+                        self.drag_origin = None;
+                        self.dragging = self.dispatch(ui, i, EventKind::DragStart);
+                    }
                     if !self.dispatch(
                         ui,
                         i,
@@ -397,7 +432,19 @@ impl Events {
                     }
                 }
             }
-            Pointer::Up => self.capture = None,
+            Pointer::Up => {
+                self.capture = None;
+                self.drag_origin = None;
+                if std::mem::take(&mut self.dragging) {
+                    self.last_click = None;
+                    ui.cancel();
+                    if let Some(dest) = self.drop_target(ui, hit) {
+                        let source = ui.elements[target].id.clone();
+                        self.dispatch(ui, dest, EventKind::Drop { source, x, y });
+                    }
+                    return None;
+                }
+            }
         }
         let old = ui.focus;
         let release = phase == Pointer::Up;
@@ -622,4 +669,33 @@ fn hover_context_and_animation_notify_the_same_target() {
     assert!(events.animations(&mut ui));
     assert!(!events.animations(&mut ui));
     assert_eq!(*log.borrow(), ["enter", "context", "leave", "animation"]);
+}
+
+#[test]
+fn drag_to_nested_zone_cancels_click_and_respects_scope() {
+    use std::{cell::RefCell, rc::Rc};
+    let mut ui=Ui::parse("<Window><Button id='from' draggable='true'/><Box id='to' dropzone='true'><Text>Here</Text></Box></Window>","Button,Box,Text{height:40px}").unwrap();
+    ui.layout(200., 120.);
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let seen = log.clone();
+    let mut events = Events::default();
+    events.on("to", EventPhase::Bubble, move |event, _| {
+        match &event.kind {
+            EventKind::Drop { source, .. } => seen.borrow_mut().push(source.clone()),
+            EventKind::FileDrop(path) => seen.borrow_mut().push(path.display().to_string()),
+            _ => (),
+        }
+    });
+    for cancel in [true, false] {
+        events.pointer(&mut ui, 10., 10., Pointer::Down);
+        events.pointer(&mut ui, 10., 50., Pointer::Move);
+        if cancel {
+            events.cancel(&mut ui)
+        }
+        assert!(events.pointer(&mut ui, 10., 50., Pointer::Up).is_none());
+    }
+    assert!(events.drop_file(&mut ui, 10., 50., "picture.png".into()));
+    assert!(events.trap_focus(&mut ui, Some("from")));
+    assert!(!events.drop_file(&mut ui, 10., 50., "blocked".into()));
+    assert_eq!(*log.borrow(), ["from", "picture.png"]);
 }
