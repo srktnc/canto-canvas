@@ -168,3 +168,28 @@ python3 comparisons/render/style_memory.py owned compact
 python3 comparisons/render/clocks.py owned compact
 python3 comparisons/lead/pressure.py owned compact
 ```
+
+## Sparse updates in a retained batch
+
+Eight alternating pairs of release builds on Apple M4 Max, Metal, 1,280 × 800 offscreen. Each scene has 1,000 boxes and uses 20 warmups followed by 120 forced frames. The sparse scene animates the first and last box. All entries below are medians across runs, in microseconds. The CPU timer ends immediately after submission. The wait measures wall time from there through device completion, including host scheduling. It cannot isolate GPU execution. Each percentile is computed from its own observations.
+
+| Sparse scene | Rebuild | Retain and patch |
+| --- | ---: | ---: |
+| CPU p50 | 43.90 | 26.45 |
+| CPU p95 | 52.15 | 34.25 |
+| Wait p50 | 167.85 | 168.50 |
+| Wait p95 | 187.20 | 187.35 |
+| Complete frame p50 | 212.25 | 195.20 |
+| Complete frame p95 | 232.50 | 216.50 |
+
+Both versions wrote 16 instance bytes at the last sample. The new path skipped preparation of 998 static boxes and submitted one draw. The improvement was in CPU work. Keeping the sparse batch resident alongside a static and transient run increased the final GPU instance allocation in this sweep from 147,456 to 221,184 bytes. The usual idle buffer budget applies.
+
+The [initial variant](patched-frames.csv) increased CPU p50 for dense movement from 56.90 to 73.85 µs. After inlining the shared box transformation, the [paired retest](inline-frames.csv) measured 56.70 and 55.55 µs respectively. Some cases remain variable. Opposite movement p95 rose from 246.75 to 249.10 µs, and paint-only p50 went from 214.00 to 216.55 µs.
+
+Build `cargo build --release --locked --example render_sweep` separately at 389728d, 876b97e and d867789. Copy the executables to target/sprint/rebuild-render, target/sprint/patched-render and target/sprint/inline-render in the reporting checkout. Run these after compilation finishes.
+
+```sh
+python3 comparisons/render/clocks.py rebuild patched --phases
+python3 comparisons/render/clocks.py rebuild inline --phases
+cargo test --lib ui::tests::sparse -- --ignored --test-threads=1
+```
