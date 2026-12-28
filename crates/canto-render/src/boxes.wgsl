@@ -25,13 +25,9 @@ struct Vertex {
 }
 
 fn distance_to_box(p: vec2f, half_size: vec2f, radius: f32) -> f32 {
-    let edge = abs(p) - half_size;
-    let q = edge + radius;
-    // Outside the corner quadrants the distance is just the nearer edge.
-    if min(q.x, q.y) <= 0. {
-        return max(edge.x, edge.y);
-    }
-    return length(q) - radius;
+    // Keep neighboring fragments on the same path near rounded corners.
+    let q = abs(p) - half_size + radius;
+    return length(max(q, vec2f(0.))) + min(max(q.x, q.y), 0.) - radius;
 }
 
 @fragment fn fs(in: Vertex) -> @location(0) vec4f {

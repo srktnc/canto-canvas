@@ -19,7 +19,7 @@ The separate `profile --timestamps` probe returned only one valid pair on this m
 
 ## Reading the measurements
 
-Phases 75–78 use the same sweep as 74, with a final check at 85. The phase 74 run overlapped other builds. Use the paired run below for the overall comparison. Phase 75 moves code and does not itself claim a speedup. Phase 76 changes the sparse workload from 1,000 uploaded instances to 2 (72,000 to 144 bytes), without reducing dense uploads. Phase 77 takes display-list fills from the vector path to one instanced box draw. Phase 78 avoids computing radial distances on straight edges and reuses the outer distance for concentric inset strokes. Neither the timings nor the edge antialiasing are guaranteed identical across backends.
+Phases 75–78 use the same sweep as 74, with a final check at 85. The phase 74 run overlapped other builds. Use the paired run below for the overall comparison. Phase 75 moves code and does not itself claim a speedup. Phase 76 changes the sparse workload from 1,000 uploaded instances to 2 (72,000 to 144 bytes), without reducing dense uploads. Phase 77 takes display-list fills from the vector path to one instanced box draw. Phase 78 initially avoided computing radial distances on straight edges and reuses the outer distance for concentric inset strokes. Neither the timings nor the edge antialiasing are guaranteed identical across backends.
 
 For the following examples run `cargo run --release --locked --example NAME` three times. Each reported value is a median of three p50 values, never a comparison between unrelated scenes.
 
@@ -40,14 +40,18 @@ The layer workload uses 256 unrelated nodes and 128 layers of which 64 are visib
 
 Run `git worktree add --detach /tmp/canto-compare 3f4a8ae` and `sh comparisons/render/paired.sh /tmp/canto-compare` from the final checkout. Remove that test checkout with `git worktree remove /tmp/canto-compare` afterward. Both binaries are built first. Six rounds alternate execution order between the pre-extraction code and phase 85. [Raw measurements](paired.csv) include the mixed header + 1,000 tiles from bench (paused/running). Each column is a median of the corresponding six run percentiles, in microseconds, including GPU completion.
 
+The first comparison ([branch variant](paired-branch.csv)) showed a higher median on rounded boxes. The final shader restores branchless outer distance evaluation while retaining the concentric stroke optimization. This is a second complete run. Run `python3 comparisons/render/summarize.py comparisons/render/paired.csv` to rebuild the table.
+
 | Case | Before p50 | After p50 | Before p95 | After p95 |
 | --- | ---: | ---: | ---: | ---: |
-| square | 212.75 | 218.40 | 258.10 | 282.65 |
-| rounded | 138.60 | 182.55 | 171.25 | 249.05 |
-| sparse | 207.35 | 253.60 | 242.30 | 326.10 |
-| moving | 270.15 | 275.05 | 299.15 | 317.75 |
-| display | 1729.55 | 153.50 | 1793.30 | 164.70 |
-| labels | 624.15 | 707.10 | 675.75 | 850.00 |
-| tracks | 230.50 | 239.00 | 517.00 | 393.50 |
-| (paused) | 367.50 | 342.50 | 435.00 | 490.00 |
-| (running) | 255.00 | 258.50 | 287.50 | 348.00 |
+| square | 163.10 | 168.50 | 256.25 | 260.10 |
+| rounded | 152.40 | 150.55 | 166.60 | 167.25 |
+| sparse | 216.60 | 221.70 | 243.50 | 269.15 |
+| moving | 281.25 | 282.50 | 312.25 | 331.60 |
+| display | 1786.55 | 162.75 | 2091.10 | 187.95 |
+| labels | 627.75 | 575.05 | 696.80 | 625.40 |
+| tracks | 247.50 | 232.00 | 546.50 | 391.00 |
+| (paused) | 386.50 | 360.00 | 472.00 | 414.00 |
+| (running) | 255.50 | 257.50 | 299.00 | 319.50 |
+
+The large display-list win applies to contiguous eligible fills. The mixed running scene was essentially unchanged at p50 and slower at p95. Square and sparse p50 rose by 3.3% and 2.4% respectively. Less bandwidth did not translate into lower latency for two small writes. These measurements do not establish a general frame-time improvement. Individual runs can vary with power state, and later workloads can be affected by earlier ones. The original isolated bench output in final.txt predates the branch rollback.
