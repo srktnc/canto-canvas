@@ -364,3 +364,18 @@ python3 comparisons/render/filtering.py
 python3 comparisons/render/filtering.py pyramid fastmips
 python3 comparisons/render/filtering.py baselevel hybrid
 ```
+
+## GLFW transparency
+
+Apple M4 Max, Metal, release builds. Eight alternating pairs at 960 × 540 with 20 warmups and 120 forced frames per case. Times below are medians of per-run percentiles in microseconds, including GPU completion. They exclude asset loading, the HUD, presentation and picking. The [transparency fixture](alpha.csv) explicitly clears its color target each frame. The old renderer treated all five panes as solid. The new one renders their different alpha modes and stores a visible triangle ID alongside color. This changes the expected result. The [opaque control](opaque.csv) uses the separate two-panel swatch fixture and requires byte-identical images at frame 19.
+
+| Scene | Camera | p50 before / after | p95 before / after |
+| --- | --- | ---: | ---: |
+| Transparent | Static | 189.63 / 218.81 | 246.33 / 251.90 |
+| Transparent | Orbit | 242.35 / 242.52 | 296.12 / 317.25 |
+| Opaque | Static | 156.79 / 157.06 | 194.42 / 195.58 |
+| Opaque | Orbit | 209.42 / 211.08 | 244.77 / 276.96 |
+
+The additional ID attachment consumes about 1.98 MiB at this size. The [click probe](alpha-click.csv) times Viewer::press on an already completed transparency frame, including the synchronous four-byte readback. Eight runs with 20 warmups and 120 measured presses gave median p50 125.69 µs and p95 213.08 µs. A busy GPU can increase this wait.
+
+Build the GLFW release test executables at 736ccc0 and f3eed5c as described in the node test. Copy them to target/sprint/solid-view and target/sprint/alpha-view. Run `python3 comparisons/render/viewport.py alpha` and `python3 comparisons/render/viewport.py opaque`. For the click probe run `cargo test --manifest-path integrations/glfw/Cargo.toml --release --locked coverage_click_cost -- --ignored --nocapture` eight times on the current checkout. The separate coverage test verifies both camera directions, edited transforms, mask holes, zero alpha, depth, selection highlights and a resized framebuffer.

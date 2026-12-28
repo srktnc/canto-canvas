@@ -52,9 +52,9 @@ See the [paired rendering results](../comparisons/render/README.md#glfw-scene-no
 
 The toolbar also selects the active tool. Camera movement pauses during a drag. An axis nearly aligned with the camera can be hidden. Orbit to separate the handles. Focus loss and framebuffer changes cancel a drag.
 
-The viewer centers the default scene, applies node transforms, and draws static triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient for primitives without a material. Animation, skinning and other primitive modes remain outside this sample. Picking tests each triangle on the CPU. External buffer references are resolved from the model's directory.
+The viewer centers the default scene, applies node transforms, and draws static triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient for primitives without a material. Animation, skinning and other primitive modes remain outside this sample. Opaque-only scenes use CPU ray picking. Scenes with transparency use visible triangle IDs. External buffer references are resolved from the model's directory.
 
-### Opaque base colors and textures
+### Base colors and textures
 
 ![UV quadrants on the left, selected coral triangle on the right](glfw/swatches.png)
 
@@ -72,10 +72,33 @@ chosen UV set, S/T wrapping and minification and magnification filters.
 Color sampling decodes sRGB before multiplication by the linear factor
 and flat lighting. The result is encoded for the host's UNORM target.
 
-This preview treats all materials as opaque. Alpha masking, blending,
-metallic and roughness maps, normal maps, vertex colors, texture transform
+Metallic and roughness maps, normal maps, vertex colors and texture transform
 extensions are not implemented. Missing requested UV sets
 fail the load. Drop failures keep the previous scene. See [measurements](../comparisons/render/README.md#glfw-materials).
+
+### Alpha masking and blending
+
+![Cutout over two translucent panes](glfw/transparency.png)
+
+Run `cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/transparency.gltf`.
+Click inside the green frame to select the pane behind the opening. Click the
+green edge to select the mask. Right-drag to view the assembly from behind.
+The invisible pane never captures a click. The yellow piece uses OPAQUE
+with zero base alpha to check that the material mode takes precedence.
+
+OPAQUE ignores alpha. MASK multiplies texture and factor alpha and discards
+fragments below alphaCutoff (default 0.5). Both write depth. BLEND runs
+after them with depth testing and no depth writes. The viewer orders blended
+primitives back to front by transformed centroid, with source order breaking
+ties. Intersecting surfaces or self-overlap inside a primitive can sort
+incorrectly. Compositing uses the existing display-encoded UNORM target.
+
+For scenes using MASK or BLEND, a four-byte-per-pixel R32Uint attachment
+tracks the last contributing triangle at each pixel. A click reads one
+physical pixel synchronously, including the same texture filtering and
+discard decisions as the visible frame. A nonzero blended fragment can
+capture the click. The extra attachment is recreated on resize. See
+[rendering and click costs](../comparisons/render/README.md#glfw-transparency).
 
 ### Mip filtering
 

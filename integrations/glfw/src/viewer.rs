@@ -771,3 +771,35 @@ fn coverage_tracks_cutouts_blend_order_opaque_depth_and_resize() {
         }
     }
 }
+
+#[test]
+#[ignore = "GPU readback timing after a completed frame"]
+fn coverage_click_cost() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let model = crate::model::load(std::path::Path::new("transparency.gltf")).unwrap();
+    let target = Viewport3D::new(&g, &mut canvas, "click", [960, 540]).unwrap();
+    let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, model);
+    viewer.yaw = 0.;
+    viewer.pitch = 0.;
+    let mut encoder = g.device.create_command_encoder(&Default::default());
+    viewer.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+    g.queue.submit([encoder.finish()]);
+    g.device.poll(PollType::wait_indefinitely()).unwrap();
+    let mut times = Vec::with_capacity(120);
+    for i in 0..140 {
+        let start = Instant::now();
+        viewer.press(
+            Vec2::new(480. + (i % 13) as f32, 270.),
+            Vec2::new(960., 540.),
+        );
+        let elapsed = start.elapsed();
+        assert!(viewer.selected.is_some() && viewer.active == 0);
+        if i >= 20 {
+            times.push(elapsed.as_secs_f64() * 1e6);
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    println!("pick,{:.3},{:.3}", times[59], times[113]);
+}
