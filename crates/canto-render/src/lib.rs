@@ -156,6 +156,17 @@ impl Boxes {
     fn idle_bytes(&self) -> u64 {
         self.idle.iter().map(|(_, p)| p.buffer.size()).sum()
     }
+    /// Heap capacity of CPU instance arrays including staging and saved runs.
+    /// Does not include graphics API objects, the UI tree or allocator overhead.
+    pub fn host_instance_bytes(&self) -> u64 {
+        let retained = self
+            .pipeline
+            .iter()
+            .chain(self.idle.iter().map(|(_, pipeline)| pipeline))
+            .map(|pipeline| pipeline.uploaded.capacity() as u64)
+            .sum::<u64>();
+        (self.data.capacity() as u64 + retained) * STRIDE
+    }
     pub fn resident_bytes(&self) -> u64 {
         self.idle_bytes() + self.pipeline.as_ref().map_or(0, |p| p.buffer.size())
     }

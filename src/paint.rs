@@ -331,6 +331,10 @@ impl Canvas {
     pub fn instance_buffer_bytes(&self) -> u64 {
         self.boxes.resident_bytes()
     }
+    /// CPU heap capacity of the box renderer's staging and comparison arrays.
+    pub fn host_instance_bytes(&self) -> u64 {
+        self.boxes.host_instance_bytes()
+    }
     pub fn batch_stats(&self) -> BatchStats {
         self.stats
     }
