@@ -1,4 +1,5 @@
-//! Versioned, single-call C ABI. No application or allocator handles cross calls.
+//! Versioned one-shot and retained C ABI.
+pub mod session;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use canto_canvas::ui::{Action, Pointer, Ui};
 use serde::Deserialize;

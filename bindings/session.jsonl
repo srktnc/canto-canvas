@@ -1,0 +1,4 @@
+{"op":"mount","ui":"<Component props='active:bool'><Window><Button id='toggle' bind-checked='active' on-click='Changed'>Güç {active}</Button></Window></Component>","css":"Button{height:44px}","props":{"active":false},"width":320,"height":120}
+{"op":"drive","steps":[{"op":"click","id":"toggle"},{"op":"expect","id":"toggle","checked":true,"text":"Güç true"}]}
+{"op":"resize","width":420,"height":240}
+{"op":"inspect"}
