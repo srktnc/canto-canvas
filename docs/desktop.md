@@ -41,3 +41,7 @@ cargo run --release --features audio --example player
 Select local audio or drag in a file. Playback starts paused. Press Space to play and use the Left and Right keys to change tracks. The seek and volume sliders control the local player. MP3, Ogg Vorbis, FLAC, WAV and AAC in MP4 containers depend on decoder and device support. Seeking requires a track with a known duration.
 
 The moving cover uses a procedural WGSL shader. Its time follows the player position. Playback icons share a GPU atlas. No music is bundled or fetched.
+
+## Native presentation probe
+
+Run `cargo run --locked --example window_probe` on a desktop with a GPU adapter. The example creates one native 400×240 logical window, renders two frames, probes button hit testing in logical coordinates and exits. It prints the actual physical size, format and scale. The mixed-monitor unit tests also exercise 125% and 150% placement. On Windows check the probe on each monitor and compare the logged scale to the display settings. Synthetic clicks do not exercise an OS mouse driver.

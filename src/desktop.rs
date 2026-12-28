@@ -106,3 +106,22 @@ fn placement_handles_disconnected_displays_and_scale_changes() {
     p.offset[0] = f64::NAN;
     assert!(p.fit([0, 0], [100, 100], 1.).is_none());
 }
+
+#[test]
+fn fractional_dpi_restores_logical_bounds_on_mixed_monitors() {
+    let p = WindowPlacement {
+        monitor: Some("Display 2".into()),
+        offset: [80., 24.],
+        size: [720., 520.],
+        maximized: false,
+    };
+    assert_eq!(
+        p.fit([-1920, -120], [1920, 1080], 1.25),
+        Some(([-1820, -90], [900, 650]))
+    );
+    assert_eq!(
+        p.fit([2560, 0], [1920, 1080], 1.5),
+        Some(([2680, 36], [1080, 780]))
+    );
+    assert_eq!(p.fit([0, 0], [0, 1080], 1.5), None);
+}
