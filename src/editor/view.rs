@@ -335,6 +335,12 @@ impl Editor {
         if command && let Key::Character(s) = key {
             match s.to_ascii_lowercase().as_str() {
                 "a" => self.document.select_all(),
+                "b" if self.document.multiline => {
+                    self.document.toggle_markup("**");
+                }
+                "i" if self.document.multiline => {
+                    self.document.toggle_markup("_");
+                }
                 "d" => {
                     self.document.add_next();
                 }
@@ -402,6 +408,11 @@ impl Editor {
                 shift,
             ),
             Key::Named(NamedKey::Enter) if d.multiline => d.insert("\n"),
+            Key::Named(NamedKey::Tab)
+                if d.multiline && d.caret_count() == 1 && (shift || !d.selection().is_empty()) =>
+            {
+                d.indent_lines(shift);
+            }
             Key::Named(NamedKey::Tab) if d.multiline => d.insert("    "),
             _ => {
                 if command {

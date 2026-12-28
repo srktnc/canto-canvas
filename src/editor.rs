@@ -98,13 +98,18 @@ impl Document {
         if index == 0 || index == b.len() || (b[index].is_ascii() && b[index - 1].is_ascii()) {
             return index;
         }
-        let row = self.row_at(index);
-        let start = self.starts[row];
-        self.line(row)
-            .grapheme_indices(true)
-            .map(|(i, _)| i + start)
-            .find(|&byte| byte >= index)
-            .unwrap_or_else(|| self.line_range(row).end)
+        // Query the requested offset with full Unicode context instead of
+        // segmenting the line prefix on every match.
+        let offset = self.text.ceil_char_boundary(index);
+        let mut cursor = unicode_segmentation::GraphemeCursor::new(offset, b.len(), true);
+        if cursor.is_boundary(&self.text, 0).expect("full document") {
+            offset
+        } else {
+            cursor
+                .next_boundary(&self.text, 0)
+                .expect("full document")
+                .unwrap_or(b.len())
+        }
     }
     pub fn move_to(&mut self, pos: usize, extend: bool) {
         self.extra.clear();
@@ -350,3 +355,5 @@ pub use analysis::{Analysis, Language, Section};
 mod workspace;
 #[cfg(feature = "code")]
 pub use workspace::{FileItem, SourceFile, Workspace};
+
+mod formatting;
