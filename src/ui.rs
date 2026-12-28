@@ -868,7 +868,14 @@ impl Ui {
             }
             self.update_transforms();
         }
-        for &i in &self.active {
+        for (at, &i) in self.active.iter().enumerate() {
+            if let Some(j) = self.playback.source(at, i) {
+                let next = self.elements[j].visual;
+                let el = &mut self.elements[i];
+                el.dirty |= !el.visual.same_geometry(&next);
+                el.visual = next;
+                continue;
+            }
             let el = &mut self.elements[i];
             let old = el.visual;
             let s = &el.style;
@@ -906,6 +913,7 @@ impl Ui {
             }
             el.dirty |= !old.same_geometry(&el.visual);
         }
+        self.playback.group_clocks(&self.active, &self.elements);
         self.playback.has_frame = true;
         // Nodes are stored in preorder. A dirty ancestor already covers its
         // descendants. No work is required for clean sibling subtrees.

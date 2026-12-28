@@ -52,7 +52,7 @@ pub(crate) fn time(value: &str) -> Result<f64, String> {
     Ok(seconds)
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub(crate) struct Timing {
     pub seconds: f64,
     pub delay: f64,
@@ -105,7 +105,7 @@ impl Timing {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub(crate) enum Curve {
     #[default]
     Linear,

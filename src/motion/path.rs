@@ -38,6 +38,9 @@ pub(crate) struct MotionPath {
     pub anchor: Option<super::Origin>,
 }
 impl MotionPath {
+    pub fn is_empty(&self) -> bool {
+        self.curve.is_none()
+    }
     pub fn parse(s: &str) -> Result<Self, String> {
         if s == "none" {
             return Ok(Self::default());

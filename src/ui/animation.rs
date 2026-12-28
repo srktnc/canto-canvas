@@ -38,6 +38,10 @@ pub(super) struct Playback {
     tracks: Vec<Tracks>,
     events: VecDeque<AnimationEvent>,
     cancelled: bool,
+    // Indexed by the position in Ui::active. Each entry points at itself
+    // or an earlier element sampled on the same frame.
+    sources: Vec<usize>,
+    regroup: bool,
 }
 impl Playback {
     fn emit(&mut self, index: usize, slot: usize, name: &str, kind: AnimationKind, iteration: u64) {
@@ -53,6 +57,8 @@ impl Playback {
         });
     }
     pub fn changed(&mut self, elements: &[Element]) {
+        self.sources.clear();
+        self.regroup = true;
         for (i, el) in elements.iter().enumerate().take(self.tracks.len()) {
             let slots = &self.tracks[i].slots;
             if !slots.is_empty()
@@ -65,6 +71,47 @@ impl Playback {
                 self.interrupt(i)
             }
         }
+    }
+    // Build only after the first independent sample has initialized local
+    // offsets and motion state. Limit comparisons for heterogeneous scenes.
+    pub(super) fn group_clocks(&mut self, active: &[usize], elements: &[Element]) {
+        if !std::mem::take(&mut self.regroup) || self.cancelled || self.reduced || active.len() < 16
+        {
+            return;
+        }
+        let mut leaders = [0usize; 8];
+        let mut used = 0;
+        for &i in active {
+            let s = &elements[i].style;
+            let mut source = i;
+            if s.animation.single_clock()
+                && s.transitions.immediate()
+                && s.layout_transition.seconds == 0.
+                && s.path.is_empty()
+                && [s.active, s.focus, s.hover, s.checked]
+                    .iter()
+                    .all(|p| *p == Default::default())
+            {
+                if let Some(&j) = leaders[..used].iter().find(|&&j| {
+                    let other = &elements[j].style;
+                    self.tracks[j].offset == self.tracks[i].offset
+                        && other.base == s.base
+                        && other.animation.same_clock(&s.animation)
+                }) {
+                    source = j;
+                } else if used < leaders.len() {
+                    leaders[used] = i;
+                    used += 1;
+                }
+            }
+            self.sources.push(source);
+        }
+    }
+    pub(super) fn source(&self, at: usize, index: usize) -> Option<usize> {
+        let &leader = self.sources.get(at)?;
+        // A phase boundary needs independent event dispatch in preorder.
+        (leader != index && self.tracks[leader].slots[0].1 == self.tracks[index].slots[0].1)
+            .then_some(leader)
     }
     fn interrupt(&mut self, index: usize) {
         let old = std::mem::take(&mut self.tracks[index]);
@@ -79,6 +126,8 @@ impl Playback {
             self.interrupt(index);
         }
         self.tracks.clear();
+        self.sources.clear();
+        self.regroup = true;
         self.cancelled = false;
         self.has_frame = false;
     }
@@ -245,6 +294,102 @@ mod tests {
     const CSS: &str = "@keyframes fade{from{opacity:0}to{opacity:1}}";
     fn view(options: &str) -> Ui {
         Ui::parse("<Box/>", &format!("{CSS} Box{{animation:fade {options}}}")).unwrap()
+    }
+    fn compare_frame(shared: &mut Ui, independent: &mut Ui, now: f64) {
+        independent.playback.sources.clear();
+        independent.update(now);
+        shared.update(now);
+        assert_eq!(shared.animating(), independent.animating());
+        assert_eq!(
+            shared.drain_animation_events().collect::<Vec<_>>(),
+            independent.drain_animation_events().collect::<Vec<_>>()
+        );
+        for (a, b) in shared.elements.iter().zip(&independent.elements) {
+            assert_eq!(a.visual, b.visual);
+            assert_eq!(a.world, b.world);
+        }
+    }
+    #[test]
+    fn shared_tracks_match_independent_events_and_local_clocks() {
+        let xml = format!(
+            "<Row>{}<Box id='late'/></Row>",
+            "<Box class='on'/><Box class='on reverse'/>".repeat(12)
+        );
+        let css = format!(
+            "{CSS} Row{{flex-direction:row}}Box{{width:8px;height:16px}}
+            .on{{animation:fade 1s 100ms linear 3.5 alternate forwards}}
+            .reverse{{animation-direction:alternate-reverse}}"
+        );
+        let build = || {
+            let mut ui = Ui::parse(&xml, &css).unwrap();
+            ui.layout(256., 64.);
+            ui
+        };
+        let (mut a, mut b) = (build(), build());
+        compare_frame(&mut a, &mut b, 0.);
+        assert_eq!(a.playback.source(2, 3), Some(1));
+        assert_eq!(a.playback.source(3, 4), Some(2));
+        for t in [0.05, 0.1, 0.3, 0.6] {
+            compare_frame(&mut a, &mut b, t);
+        }
+        for ui in [&mut a, &mut b] {
+            assert!(ui.set_class("late", "on"));
+        }
+        compare_frame(&mut a, &mut b, 0.7);
+        assert_eq!(a.playback.source(24, 25), None);
+        for t in [0.9, 1.1, 1.8, 3.2, 3.6, 4.4] {
+            compare_frame(&mut a, &mut b, t);
+        }
+        for ui in [&mut a, &mut b] {
+            ui.restart_animations();
+        }
+        compare_frame(&mut a, &mut b, 5.);
+        assert_eq!(a.playback.source(24, 25), Some(1));
+        compare_frame(&mut a, &mut b, 5.8);
+        for ui in [&mut a, &mut b] {
+            ui.set_reduced_motion(true);
+        }
+        compare_frame(&mut a, &mut b, 6.);
+        assert!(a.playback.sources.is_empty());
+        for ui in [&mut a, &mut b] {
+            ui.set_reduced_motion(false);
+        }
+        compare_frame(&mut a, &mut b, 7.);
+        compare_frame(&mut a, &mut b, 7.5);
+        for ui in [&mut a, &mut b] {
+            ui.cancel_animations();
+        }
+        compare_frame(&mut a, &mut b, 8.);
+    }
+    #[test]
+    fn sharing_excludes_distinct_bases_interactions_and_multiple_tracks() {
+        let xml = format!(
+            "<Row>{}<Box class='dim'/><Box class='button' id='toggle'/><Box class='dual'/><Box class='slow'/></Row>",
+            "<Box/>".repeat(16)
+        );
+        let css = "Box{animation:fade 1s linear infinite alternate}
+            .dim{opacity:0.25}.button:checked{opacity:0.5}
+            .dual{animation:fade 1s infinite,fade 2s infinite}
+            .slow{animation-duration:5s}
+            @keyframes fade{to{opacity:0}}";
+        let build = || {
+            let mut ui = Ui::parse(&xml, css).unwrap();
+            ui.layout(256., 64.);
+            ui
+        };
+        let (mut a, mut b) = (build(), build());
+        compare_frame(&mut a, &mut b, 0.);
+        assert_eq!(a.playback.source(15, 16), Some(1));
+        for i in 17..=20 {
+            assert_eq!(a.playback.source(i - 1, i), None);
+        }
+        for ui in [&mut a, &mut b] {
+            ui.get_mut("toggle").unwrap().checked = true;
+        }
+        compare_frame(&mut a, &mut b, 0.5);
+        compare_frame(&mut a, &mut b, 0.75);
+        assert_eq!(a.elements[17].visual.opacity, 0.0625);
+        assert_eq!(a.elements[18].visual.opacity, 0.125);
     }
     #[test]
     fn delayed_fractional_and_skipped_frames() {

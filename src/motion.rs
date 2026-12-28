@@ -60,7 +60,7 @@ impl Default for Visual {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub(crate) struct Patch {
     pub bg: Option<Color>,
     pub opacity: Option<f32>,
@@ -94,6 +94,12 @@ pub(crate) struct Transitions {
     distance: Timing,
 }
 impl Transitions {
+    pub fn immediate(&self) -> bool {
+        [self.bg, self.opacity, self.transform, self.distance]
+            .iter()
+            .all(|t| t.seconds == 0. && t.delay == 0.)
+    }
+
     pub fn parse(s: &str) -> Result<Self, String> {
         let mut spec = Self::default();
         if s == "none" {
