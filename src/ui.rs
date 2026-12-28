@@ -22,6 +22,7 @@ use std::time::Duration;
 use std::time::Instant;
 use std::{
     collections::HashMap,
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 #[cfg(target_arch = "wasm32")]
@@ -66,7 +67,7 @@ pub struct Element {
     progress: f32,
     pub(crate) world: Transform2D,
     node: NodeId,
-    style: Style,
+    style: Rc<Style>,
     rules: Vec<usize>,
     src: String,
     layout_motion: crate::motion::LayoutMotion,
@@ -663,7 +664,7 @@ impl Ui {
                 el.limit,
                 el.children
                     .iter()
-                    .map(|&j| (&self.elements[j].style, self.elements[j].bounds)),
+                    .map(|&j| (self.elements[j].style.as_ref(), self.elements[j].bounds)),
             );
             if next != old {
                 self.revision = revision();

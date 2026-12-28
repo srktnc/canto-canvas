@@ -370,6 +370,33 @@ impl Ui {
             self.layout(w, h);
         }
     }
+    // Only consider siblings already resolved in this pass. Their parent
+    // supplies identical inheritance, container size and viewport context.
+    // Keep label wrapping private and preserve tolerant-mode diagnostics.
+    pub(super) fn style_peer(
+        &self,
+        index: usize,
+        start: usize,
+        parent: Option<usize>,
+        rules: &[usize],
+        text: &str,
+    ) -> Option<usize> {
+        if parent.is_none()
+            || !text.is_empty()
+            || !self.cascade.inline(index).is_empty()
+            || self.sheet.warnings.is_some()
+        {
+            return None;
+        }
+        (start..index).rev().take(4).find(|&j| {
+            let e = &self.elements[j];
+            e.parent == parent
+                && e.rules == rules
+                && e.text.is_empty()
+                && self.cascade.inline(j).is_empty()
+        })
+    }
+
     pub(super) fn resolve_changes(
         &mut self,
         w: f32,
@@ -386,7 +413,7 @@ impl Ui {
         } else {
             std::slice::from_ref(&all)
         };
-        let mut next = Vec::with_capacity(ranges.iter().map(Range::len).sum());
+        let mut next: Vec<Rc<Style>> = Vec::with_capacity(ranges.iter().map(Range::len).sum());
         let mut ctx = crate::values::Context {
             viewport: (w, h),
             parent: (w, h),
@@ -414,8 +441,16 @@ impl Ui {
                     }
                 });
                 let style =
-                    self.sheet
-                        .resolve_inline(&el.rules, parent, ctx, self.cascade.inline(i))?;
+                    if let Some(j) = self.style_peer(i, start, el.parent, &el.rules, &el.text) {
+                        Rc::clone(&next[offset + (j - start)])
+                    } else {
+                        Rc::new(self.sheet.resolve_inline(
+                            &el.rules,
+                            parent.map(Rc::as_ref),
+                            ctx,
+                            self.cascade.inline(i),
+                        )?)
+                    };
                 style.validate_projection(el.parent.is_none() && el.tag == "ProjectedScene")?;
                 if i == 0 {
                     ctx.root = style.size;
@@ -463,6 +498,58 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sibling_sharing_is_scoped_to_the_parent_and_the_current_pass() {
+        let mut ui = Ui::parse(
+            "<Window><Row id='p'><Box id='a'/><Box id='b'/></Row><Row class='other'><Box id='c'/></Row></Window>",
+            "Row{--w:10px} .other{--w:20px} Box{width:var(--w);height:5px}
+            @media(min-width:300px){Row{--w:30px}}"
+        ).unwrap();
+        let same = |ui: &Ui, a: &str, b: &str| {
+            Rc::ptr_eq(&ui.get(a).unwrap().style, &ui.get(b).unwrap().style)
+        };
+        assert!(same(&ui, "a", "b"));
+        assert!(!same(&ui, "b", "c"));
+        ui.try_layout(200., 100.).unwrap();
+        assert!(same(&ui, "a", "b"));
+        assert_eq!(ui.get("a").unwrap().bounds.w, 10.);
+        assert_eq!(ui.get("c").unwrap().bounds.w, 20.);
+        ui.try_layout(400., 100.).unwrap();
+        assert!(same(&ui, "a", "b"));
+        assert_eq!(ui.get("b").unwrap().bounds.w, 30.);
+        ui.set_inline_style("a", "width:44px").unwrap();
+        ui.try_layout(400., 100.).unwrap();
+        assert!(!same(&ui, "a", "b"));
+        assert_eq!(ui.get("a").unwrap().bounds.w, 44.);
+        assert_eq!(ui.get("b").unwrap().bounds.w, 30.);
+        ui.set_variable("p", "--w", "57px").unwrap();
+        ui.try_layout(400., 100.).unwrap();
+        assert_eq!(ui.get("a").unwrap().bounds.w, 44.);
+        assert_eq!(ui.get("b").unwrap().bounds.w, 57.);
+    }
+    #[test]
+    fn compiled_styles_skip_inline_rules_and_distinct_text_caches() {
+        let nodes = ["", "", "", "", "one", "two"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, text)| crate::compiler::CompiledNode {
+                depth: usize::from(i > 0),
+                tag: if i == 0 { "Row" } else { "Box" },
+                id: "".into(),
+                src: "",
+                text: text.into(),
+                disabled: false,
+                rules: vec![],
+            })
+            .collect();
+        let ui = Ui::from_compiled_styled("", nodes, &[(2, "width:12px")]).unwrap();
+        let styles = |i: usize| &ui.elements[i].style;
+        assert!(Rc::ptr_eq(styles(1), styles(3)));
+        assert!(!Rc::ptr_eq(styles(1), styles(2)));
+        assert_eq!(ui.computed(2)["width"], "12px");
+        assert!(!Rc::ptr_eq(styles(3), styles(4)));
+        assert!(!Rc::ptr_eq(styles(4), styles(5)));
+    }
     #[test]
     fn live_inheritance_and_relations() {
         let mut ui=Ui::parse("<Window id='root'><Card id='card'><Title id='title'/></Card><Text id='next'/></Window>",":root{--span:10px} Title{width:var(--span)} .large Title{height:33px} .large + Text {width:23px} Window:has(.large) {--span:40px}").unwrap();
