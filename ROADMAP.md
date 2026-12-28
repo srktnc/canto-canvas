@@ -173,3 +173,11 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 120 | Shared editor vocabulary and per-component JSON Schema | Built-in vocabulary, application extensions are host-specific |
 | 121 | Machine-readable validation and non-overwriting CSS typo repair | Only unambiguous candidate property names that pass validation |
 | 122 | [Direct native preview and PNG rendering](docs/components.md) | No application Rust callbacks or automatic refresh in these commands |
+| 123 | Schema, isolated validation, typed components and PNG results over MCP | In-memory inputs only. No includes or project callbacks. |
+| 124 | LSP buffer-aware completion, hover and prop definitions | Local XML only. |
+| 125 | Preview and layout commands in a locally packaged VSIX | Extension host testing on VS Code and Cursor remains open. |
+| 126 | Focused CLI documentation and generated llms-full.txt | Rebuild the CLI before regenerating. |
+| 127 | PNG comparison with RGBA deltas, tolerance, changed bounds and diff image | Requires equal dimensions. |
+| 128 | CLI and MCP interaction scripts | Preview model, without external application side effects. |
+| 129 | Three packaged recipes with automated interaction scripts | Small local catalog. |
+| 130 | [Source-length pilot](comparisons/authoring/README.md) with React, QML and Canto fixtures | Independent model trials, cost, first-pass reliability and broader framework coverage still open. |

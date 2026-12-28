@@ -177,3 +177,18 @@ The global catalog lists built-in tags, attributes, presets, control bindings, e
 Tree output contains the expanded preorder index, parent index, tag, final ID, text, control state, logical bounds and resolved declarations. Open wires up native two-way bindings. Named application callbacks, custom Canvas drawing and application-owned assets require the host. Snapshot draws at time zero at 1× scale, writing a new PNG. View sizes default to 1160×740 and are limited to 8192 per axis and 16,777,216 pixels in total. These commands load one revision per invocation.
 
 JSON check reports errors on stdout and exits unsuccessfully on invalid input. Use `canto fix app.ui style.css --out repaired.css` to write a separate candidate. Automatic correction handles a unique one-character edit or adjacent transposition in a CSS declaration name. It skips custom properties, never edits the source file, and validates the candidate with the original component before writing. Inspect the diff before adopting a correction. The check does not guarantee that every unmatched CSS rule is valid.
+
+## Automated interaction and visual comparison
+
+Use `canto recipe` to list built-in examples. `canto recipe mixer` emits XML, CSS, props and a replay script as JSON. For the checked-in mixer run:
+
+```sh
+canto interact recipes/mixer/view.ui recipes/mixer/view.css recipes/mixer/steps.json --props recipes/mixer/view.props.json --size 420x360
+canto compare reference.png actual.png --tolerance 4 --max-changed 10 --diff changes.png
+```
+
+Interact accepts an array of 1–256 steps. Each step has an op. Click and focus take a control id. Slide takes id and value in [0,1]. Key accepts a key name and optional shift. Expect takes id and one or more of text, checked, value, focused and exists. Spell op values in lowercase. See [mixer](../recipes/mixer/steps.json), [queue](../recipes/queue/steps.json) and [settings](../recipes/settings/steps.json). Named callbacks are reported but application Rust is never invoked. Binding updates render a new snapshot with preserved state. Failed assertions stop execution without rolling back earlier interactions.
+
+Compare requires matching PNG dimensions. A pixel counts when the largest absolute RGBA channel difference exceeds tolerance. The JSON bounds are x, y, width and height in pixels. Diff writes a new transparent PNG with changed pixels highlighted. An exceeded budget returns a failing exit status. Use identical font availability, scale, dimensions and animation time for reproducible baselines.
+
+Use `canto docs quick` for the [short guide](../llms.txt) and `canto docs all > llms-full.txt` to regenerate the combined CLI, language and vocabulary reference after building the command-line tool.

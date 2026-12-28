@@ -19,6 +19,10 @@ Use a single visual root. Declare props on Component. Pass bare names to if, eac
 
 Run canto schema before choosing properties. Use canto check app.ui style.css --json and canto schema app.ui style.css to verify the template and model. Use canto tree app.ui style.css --props app.props.json --size 960x640 to inspect real geometry. Use canto snapshot app.ui style.css preview.png --props app.props.json for a new PNG. Change output names between captures. Direct previews omit host-provided Rust callbacks and external GPU content.
 
+## Automated checks
+
+Use canto recipe mixer for a self-contained example. Run canto interact with view, stylesheet and steps paths followed by --props and a JSON path. Use canto compare with two PNG paths to enforce visual parity. For in-memory tools, see the [MCP guide](docs/portable.md#inline-ai-tools).
+
 ## CLI 1.0.0-rc.2
 
 ```text
