@@ -95,6 +95,55 @@ mod gpu_tests {
 
     #[test]
     #[ignore = "requires a GPU"]
+    fn split_streams_preserve_motion_picking_and_batch_resize() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let target = surface(&gpu);
+        let mut canvas = Canvas::new(&gpu);
+        // All three counts fit the same allocation. The center stream moves
+        // in both directions, while the unchanged paint prefix stays valid.
+        for (count, bytes) in [(20, 20 * 72), (16, 16 * 8), (18, 18 * 8 + 2 * 64)] {
+            let xml = format!("<Row><Box id='first'/>{}</Row>", "<Box/>".repeat(count - 1));
+            let mut ui = Ui::parse(
+                &xml,
+                "Row{flex-direction:row}
+                Box{width:10px;height:10px;background:red;animation:slide 1s linear forwards}
+                Box:checked{background:blue}
+                @keyframes slide{from{transform:translateY(0px)}to{transform:translateY(20px)}}",
+            )
+            .unwrap();
+            ui.layout(256., 64.);
+            let draw = |canvas: &mut Canvas, ui: &mut Ui, ms| {
+                canvas.frame(&gpu, &target, 2., |c, _| {
+                    ui.draw_at(c, Duration::from_millis(ms), |_, _| {})
+                })
+            };
+            draw(&mut canvas, &mut ui, 0);
+            assert_eq!(canvas.instance_upload_bytes(), bytes);
+            let x = count * 20 - 10;
+            assert_eq!(
+                pixel(&read_rgba(&gpu, &target).unwrap(), x, 10),
+                [255, 0, 0, 255]
+            );
+            draw(&mut canvas, &mut ui, 500);
+            assert_eq!(canvas.instance_upload_bytes(), count as u64 * 8);
+            assert_eq!(ui.inspect_at(x as f32 / 2., 15.), Some(count));
+            assert_ne!(ui.inspect_at(x as f32 / 2., 5.), Some(count));
+            ui.get_mut("first").unwrap().checked = true;
+            draw(&mut canvas, &mut ui, 1000);
+            assert_eq!(canvas.instance_upload_bytes(), count as u64 * 8 + 64);
+            assert_eq!(canvas.batch_stats().uploaded_instances, count);
+            let pixels = read_rgba(&gpu, &target).unwrap();
+            assert_eq!(pixel(&pixels, 10, 50), [0, 0, 255, 255]);
+            assert_eq!(pixel(&pixels, x, 50), [255, 0, 0, 255]);
+            assert_eq!(pixel(&pixels, x, 10), [0, 0, 0, 255]);
+            ui.get_mut("first").unwrap().checked = false;
+            draw(&mut canvas, &mut ui, 1000);
+            assert_eq!(canvas.instance_upload_bytes(), 64);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a GPU"]
     fn reuse_uploads_and_limit_damage_on_a_persistent_target() {
         let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
         let target = surface(&gpu);

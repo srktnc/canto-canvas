@@ -304,44 +304,66 @@ impl Boxes {
             queue.write_buffer(&p.uniform, 0, offset.map(f32::to_ne_bytes).as_flattened());
             p.offset = offset;
         }
-        let split = p.buffer.size() / STRIDE * CENTER_BYTES;
+        // Place centers after the larger stream so changing the number of
+        // instances only relocates the smaller one.
+        let split = n.max(1) as u64 * APPEARANCE_BYTES;
         let mut uploaded = 0;
         self.upload_bytes = 0;
         if !reuse {
+            if p.count != n {
+                p.uploaded.centers.clear();
+            }
             let centers = upload_ranges(&p.uploaded.centers, &self.data.centers);
             let attrs = upload_ranges(&p.uploaded.appearance, &self.data.appearance);
-            for dirty in &centers {
-                if dirty.is_empty() {
-                    continue;
-                }
-                uploaded += dirty.len();
-                let bytes = self.data.centers[dirty.clone()]
-                    .as_flattened()
-                    .as_flattened();
-                queue.write_buffer(&p.buffer, dirty.start as u64 * CENTER_BYTES, bytes);
-                self.upload_bytes += bytes.len() as u64;
-            }
-            for dirty in attrs {
-                if dirty.is_empty() {
-                    continue;
-                }
-                // The public counter counts each instance touched only once.
-                uploaded += dirty.len();
-                for xy in &centers {
-                    uploaded -= dirty
-                        .end
-                        .min(xy.end)
-                        .saturating_sub(dirty.start.max(xy.start));
-                }
-                let bytes = self.data.appearance[dirty.clone()]
-                    .as_flattened()
-                    .as_flattened();
-                queue.write_buffer(
+            // Adjacent full streams share one staging allocation and copy.
+            // Fall back to separate writes if staging is unavailable.
+            if n != 0
+                && centers[0].len() == n
+                && attrs[0].len() == n
+                && let Some(mut staging) = queue.write_buffer_with(
                     &p.buffer,
-                    split + dirty.start as u64 * APPEARANCE_BYTES,
-                    bytes,
-                );
-                self.upload_bytes += bytes.len() as u64;
+                    0,
+                    wgpu::BufferSize::new(n as u64 * STRIDE).unwrap(),
+                )
+            {
+                staging
+                    .slice(..split as usize)
+                    .copy_from_slice(self.data.appearance.as_flattened().as_flattened());
+                staging
+                    .slice(split as usize..)
+                    .copy_from_slice(self.data.centers.as_flattened().as_flattened());
+                uploaded = n;
+                self.upload_bytes = n as u64 * STRIDE;
+            } else {
+                for dirty in &centers {
+                    if dirty.is_empty() {
+                        continue;
+                    }
+                    uploaded += dirty.len();
+                    let bytes = self.data.centers[dirty.clone()]
+                        .as_flattened()
+                        .as_flattened();
+                    queue.write_buffer(&p.buffer, split + dirty.start as u64 * CENTER_BYTES, bytes);
+                    self.upload_bytes += bytes.len() as u64;
+                }
+                for dirty in attrs {
+                    if dirty.is_empty() {
+                        continue;
+                    }
+                    // The public counter counts each instance touched only once.
+                    uploaded += dirty.len();
+                    for xy in &centers {
+                        uploaded -= dirty
+                            .end
+                            .min(xy.end)
+                            .saturating_sub(dirty.start.max(xy.start));
+                    }
+                    let bytes = self.data.appearance[dirty.clone()]
+                        .as_flattened()
+                        .as_flattened();
+                    queue.write_buffer(&p.buffer, dirty.start as u64 * APPEARANCE_BYTES, bytes);
+                    self.upload_bytes += bytes.len() as u64;
+                }
             }
         }
         // A retained run uses the same buffer and pipeline even when its
@@ -356,8 +378,8 @@ impl Boxes {
             });
             b.set_pipeline(&p.pipeline);
             b.set_bind_group(0, &p.group, &[]);
-            b.set_vertex_buffer(0, p.buffer.slice(..split));
-            b.set_vertex_buffer(1, p.buffer.slice(split..));
+            b.set_vertex_buffer(0, p.buffer.slice(split..));
+            b.set_vertex_buffer(1, p.buffer.slice(..split));
             b.draw(0..4, 0..n as u32);
             p.bundle = Some((n, b.finish(&Default::default())));
         }
@@ -395,8 +417,8 @@ impl Boxes {
             } else {
                 pass.set_pipeline(&p.pipeline);
                 pass.set_bind_group(0, &p.group, &[]);
-                pass.set_vertex_buffer(0, p.buffer.slice(..split));
-                pass.set_vertex_buffer(1, p.buffer.slice(split..));
+                pass.set_vertex_buffer(0, p.buffer.slice(split..));
+                pass.set_vertex_buffer(1, p.buffer.slice(..split));
                 pass.draw(0..4, 0..n as u32);
             }
         }

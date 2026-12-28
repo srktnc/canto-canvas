@@ -4,12 +4,13 @@ import math
 from pathlib import Path
 from statistics import median
 import subprocess
+import sys
 
-versions = ("interleaved", "streams")
+versions = ("interleaved", sys.argv[1] if len(sys.argv) > 1 else "streams")
 cases = ("rounded", "sparse", "moving", "opposite", "paint", "mixed")
 expected = {
     "interleaved": (0, 144, 72000, 72000, 72000, 72000),
-    "streams": (0, 16, 8000, 8000, 64000, 72000),
+    versions[1]: (0, 16, 8000, 8000, 64000, 72000),
 }
 results = []
 for run in range(8):
@@ -29,7 +30,8 @@ for run in range(8):
                 raise ValueError(row)
             results.append(dict(round=run + 1, version=version, **row))
 
-with Path(__file__).with_suffix(".csv").open("w") as out:
+name = "traffic" if versions[1]=="streams" else versions[1]
+with Path(__file__).with_name(name+".csv").open("w") as out:
     writer = csv.DictWriter(out, fieldnames=results[0], lineterminator="\n")
     writer.writeheader()
     writer.writerows(results)
