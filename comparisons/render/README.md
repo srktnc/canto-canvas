@@ -10,3 +10,9 @@
 | [GPUI](https://zed.dev/blog/this-month-in-gpui-2026-11) | Compatible ordered primitives batch together. Simple shapes can avoid fragment work. | Preserve order and clip boundaries. Specialize SDF work for square corners. |
 
 These are design references, not head-to-head measurements. The reference run in baseline.txt is examples/bench.rs on f90143f. No native backend fork is justified by that test.
+
+## 74. Measurement protocol
+
+Run `sh comparisons/render/run.sh 74` from the workspace, replacing 74 with the phase number. Read three consecutive blocks of six cases per file. Each case uses 20 warmups and 120 measured frames on a 1280×800 Metal target. Values are microseconds. CPU includes submission, total includes the completion fence. No presentation. The last frame supplies box counters only. Sparse moves the first and last of 1,000 boxes. Display replays 1,000 fills. Labels draws 180 text runs. Total percentiles cannot be subtracted from CPU percentiles to obtain GPU time.
+
+The separate `profile --timestamps` probe returned only one valid pair on this machine (profile.txt). Do not report GPU-only timings. Background builds can affect these runs, especially p95. Treat the rows as regression probes, not isolated speedup claims.

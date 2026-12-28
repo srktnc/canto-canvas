@@ -1,0 +1,4 @@
+Frame 20: buffers 12 (bytes not reported), textures 2 (bytes not reported), retained boxes 1000
+Frame 140: buffers 12 (bytes not reported), textures 2 (bytes not reported), retained boxes 1000
+Synchronized CPU + GPU frame p50 0.2995 ms, p95 0.4984 ms
+Error: "1 of 120 valid timestamp pairs. GPU percentiles unavailable on this backend"
