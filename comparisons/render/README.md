@@ -288,3 +288,26 @@ python3 comparisons/render/picking.py allactive geometry --paint
 python3 comparisons/render/picking.py linear geometry
 cargo test --lib ui::picking
 ```
+
+## Scrolling retained lists
+
+Apple M4 Max, Metal, 640 × 480 offscreen at 1×. Every row stays in the UI tree. A 360 px high viewport shows about 15 rows of 24 px each, advancing by 13 px per sample. The [direct comparison](rows-scroll.csv) alternates six pairs of release processes with 10 warmups and 60 measured frames per case. All values are medians of per-run percentiles in microseconds. Input includes Ui::scroll and its pointer update. CPU includes input, animation sampling, drawing and submission. Total adds the GPU completion wait. Startup, initial layout and display presentation are excluded.
+
+| Scene | Input p50 before / after | CPU p50 before / after | Total p50 before / after | Total p95 before / after |
+| --- | ---: | ---: | ---: | ---: |
+| 100 boxes | 1.75 / 0.58 | 98.54 / 65.21 | 364.31 / 309.17 | 439.52 / 390.60 |
+| 1,000 boxes | 13.19 / 0.61 | 373.65 / 62.83 | 560.48 / 234.06 | 637.29 / 322.90 |
+| 10,000 boxes | 129.33 / 0.65 | 3132.40 / 64.98 | 3696.33 / 345.54 | 3958.19 / 653.90 |
+| 1,000 text labels | 13.79 / 0.65 | 499.10 / 164.90 | 806.38 / 460.19 | 1066.96 / 709.42 |
+
+[Visible range selection](culled-scroll.csv) cut draw preparation but still updated every row matrix. Its 100-box p95 rose from 447 to 616 µs in that run. [Resolving the translation on demand](lazy-scroll.csv) removed most of the remaining scroll cost. The direct comparison above reruns the original and final implementations. Each run verifies the row under the pointer after every frame. A separate capture process compares all RGBA bytes for frames 0, 9 and 69 in all four cases. Additional GPU tests compare fractional offsets at 1× and 2× with the unculled path.
+
+Build `cargo build --release --locked --example scroll_sweep` in separate checkouts at c755622, b7cbf74 and 889e4f7. Copy each executable into target/sprint under the reporting checkout as all-scroll, culled-scroll and lazy-scroll respectively. Run serially.
+
+```sh
+cp target/sprint/lazy-scroll target/sprint/rows-scroll
+python3 comparisons/render/scroll.py all culled
+python3 comparisons/render/scroll.py culled lazy
+python3 comparisons/render/scroll.py all rows
+cargo test --lib ui::rows -- --include-ignored --test-threads=1
+```

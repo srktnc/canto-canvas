@@ -125,3 +125,19 @@ Each input remains 18 native-endian float words. The GPU allocation stores 64 by
 For an eligible group with at least 64 box leaves and up to four dynamic children, Canto can retain the whole run in draw order. On a hit it prepares only those dynamic slots. Position and appearance are compared separately. The reused count excludes slots that received data. A depth-sorted group, sticky child or incompatible paint can prevent this path. Changing the revision, scale, target size or format requires a matching cache entry or a rebuild.
 
 Standalone renderers can call `Boxes::patch` after selecting a keyed run. Use strictly increasing, in-range indices. On a miss, push every instance and stage the watched slots as well to initialize their comparison values. On a hit, stage the current watched values and draw with reuse enabled. A slot omitted on a hit keeps its last GPU contents. Change the key if the order or any unwatched content changes. Submit each draw before the next update. See the [paired sparse measurements](../comparisons/render/README.md#sparse-updates-in-a-retained-batch).
+
+## Retained scrolling
+
+A vertical scroll container can skip painting offscreen rows when it has
+at least 64 static leaf children with both top and bottom edges in ascending
+paint order. Text must be clipped vertically by its own row. Canto keeps a
+two-physical-pixel margin and applies the parent scroll translation when a
+row is drawn or queried. The complete tree remains available for inspection
+and accessibility. All rows still participate in initial layout.
+
+Sticky and fixed rows, outlines, shadows, custom drawing, nested content,
+dynamic rows and depth sorting use the ordinary traversal. Rotation or skew
+disables range clipping. Direct mutable access to a row restores individual
+transforms and disables this optimization until the next layout refresh.
+For lists that should avoid allocating every row, use the virtualized list
+example. See the [retained scrolling benchmark](../comparisons/render/README.md#scrolling-retained-lists).
