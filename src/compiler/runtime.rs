@@ -14,6 +14,7 @@ pub struct Dispatch {
 pub struct Program {
     props: BTreeMap<String, String>,
     xml: String,
+    dark: Option<bool>,
     css: String,
 }
 impl Program {
@@ -30,11 +31,13 @@ impl Program {
         Self::build(doc, xml)
     }
     fn build(doc: Template, xml: String) -> Result<Self, String> {
+        let dark = doc.dark;
         let props = doc.props.clone();
         let generated = doc.generate(xml)?;
         Ok(Self {
             props,
             xml: generated.template,
+            dark,
             css: generated.css,
         })
     }
@@ -93,6 +96,9 @@ impl Program {
         let mut ui = Ui::from_compiled_styled(&self.css, snapshot.nodes, &snapshot.inline)?;
         if let Some(old) = old {
             ui.inherit_state(old)
+        }
+        if let Some(dark) = self.dark {
+            ui.set_dark(dark)
         }
         for n in doc.descendants().filter(Node::is_element) {
             if let Some(el) = n.attribute("id").and_then(|id| ui.get_mut(id)) {

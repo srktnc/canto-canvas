@@ -167,6 +167,7 @@ struct Template {
     imports: Vec<PathBuf>,
     css: String,
     next_scope: usize,
+    dark: Option<bool>,
 }
 impl Template {
     fn declare(&mut self, slots: &mut Slots, name: &str, ty: &str) -> Result<(), String> {
@@ -216,6 +217,17 @@ impl Template {
         let mut root = doc.root_element();
         let mut scope = None;
         if root.tag_name().name() == "Component" {
+            if let Some(name) = root.attribute("theme") {
+                if self.imports.len() > 1 {
+                    return Err("theme must be set by the top-level component".into());
+                }
+                let theme = crate::design::Theme::ALL
+                    .into_iter()
+                    .find(|theme| theme.name().eq_ignore_ascii_case(name))
+                    .ok_or_else(|| format!("unknown theme {name}"))?;
+                self.dark = Some(theme.is_dark());
+                self.css = theme.stylesheet(&self.css);
+            }
             if let Some(decls) = root.attribute("props") {
                 for field in decls.split(',') {
                     let (name, ty) = field
@@ -605,6 +617,9 @@ impl Template {
             return Err("IDs starting with @ are reserved in keyed views".into());
         }
         let mut ui = Ui::parse(&xml, &self.css)?;
+        if let Some(dark) = self.dark {
+            ui.set_dark(dark)
+        }
         ui.try_layout(1160., 740.)?;
         let mut code = Code {
             props: &self.props,
@@ -647,6 +662,9 @@ impl Template {
         };
         let extra = if styled { ",&inline" } else { "" };
         writeln!(rust, "let mut ui = ::canto_canvas::ui::Ui::{constructor}({:?},nodes{extra})?;\nif let Some(old) = previous {{ ui.inherit_state(old); }}", self.css).unwrap();
+        if let Some(dark) = self.dark {
+            writeln!(rust, "ui.set_dark({dark});").unwrap()
+        }
         if code.updates.is_empty() {
             rust.push_str("Ok(ui)\n}\n");
         } else {

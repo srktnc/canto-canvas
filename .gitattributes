@@ -1,2 +1,4 @@
 # The compiler emits LF. Keep byte-for-byte comparison fixtures identical on Windows.
 /tests/keyed/*.rs.in text eol=lf
+/tests/inline/*.rs.in text eol=lf
+/tests/inline/*.css text eol=lf

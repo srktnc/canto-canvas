@@ -127,3 +127,28 @@ fn inline_rules_follow_expansion_in_both_engines() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn root_theme_controls_media_and_tokens_after_replacement() -> Result<(), String> {
+    use canto_canvas::compiler::Program;
+    let css = ":root{--cc-space:22px} Box{width:var(--cc-space);height:8px} @media(prefers-color-scheme:light){Box{height:12px}}";
+    let template = |theme: &str| {
+        format!("<Component theme='{theme}'><Window><Box id='item'/></Window></Component>")
+    };
+    let mut old = None;
+    for (name, height) in [
+        ("dark", 8.),
+        ("light", 12.),
+        ("glass", 8.),
+        ("minimal", 12.),
+    ] {
+        let program = Program::parse(&template(name), css)?;
+        let mut ui = program.render(&serde_json::json!({}), old.as_ref())?;
+        ui.try_layout(300., 100.)?;
+        let r = ui.get("item").unwrap().bounds;
+        assert_eq!((r.w, r.h), (22., height), "{name}");
+        old = Some(ui);
+    }
+    assert!(compile(&template("unknown"), css).is_err());
+    Ok(())
+}
