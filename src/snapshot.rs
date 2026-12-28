@@ -175,6 +175,7 @@ impl AnimationExport {
         encoder.set_dispose_op(png::DisposeOp::None)?;
         encoder.validate_sequence(true);
         let mut writer = encoder.write_header()?;
+        let mut previous = Vec::new();
         for frame in 0..self.frames {
             let time = std::time::Duration::from_secs_f64(f64::from(frame) / f64::from(self.fps));
             render(&target, time)?;
@@ -192,7 +193,29 @@ impl AnimationExport {
                     };
                 }
             }
-            writer.write_image_data(&pixels)?;
+            let width = self.width as usize;
+            let height = self.height as usize;
+            if previous.is_empty() {
+                writer.write_image_data(&pixels)?;
+            } else {
+                let (x, y, w, h) = changed_rect(&previous, &pixels, width);
+                writer.reset_frame_position()?;
+                writer.set_frame_dimension(w as u32, h as u32)?;
+                writer.set_frame_position(x as u32, y as u32)?;
+                if w == width && h == height {
+                    writer.write_image_data(&pixels)?;
+                } else {
+                    // The old frame is no longer needed. Reuse it to pack
+                    // changed scanlines without a third full-size allocation.
+                    previous.clear();
+                    for row in y..y + h {
+                        let start = (row * width + x) * 4;
+                        previous.extend_from_slice(&pixels[start..start + w * 4]);
+                    }
+                    writer.write_image_data(&previous)?;
+                }
+            }
+            previous = pixels;
         }
         writer.finish()?;
         sink.flush()?;
@@ -200,9 +223,55 @@ impl AnimationExport {
     }
 }
 
+// APNG requires a nonempty rectangle for every frame. An unchanged
+// pixel preserves the exact delay even when consecutive frames match.
+fn changed_rect(old: &[u8], new: &[u8], width: usize) -> (usize, usize, usize, usize) {
+    let (mut left, mut right, mut top, mut bottom) = (width, 0, usize::MAX, 0);
+    let stride = width * 4;
+    for (y, (a, b)) in old
+        .chunks_exact(stride)
+        .zip(new.chunks_exact(stride))
+        .enumerate()
+    {
+        if a == b {
+            continue;
+        }
+        top = top.min(y);
+        bottom = y + 1;
+        if let Some(i) = a[..4 * left].iter().zip(b).position(|(x, y)| x != y) {
+            left = i / 4;
+        }
+        if let Some(i) = a[right * 4..]
+            .iter()
+            .zip(&b[right * 4..])
+            .rposition(|(x, y)| x != y)
+        {
+            right += i / 4 + 1;
+        }
+    }
+    if bottom == 0 {
+        (0, 0, 1, 1)
+    } else {
+        (left, top, right - left, bottom - top)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frame_bounds_track_disjoint_pixels_and_repetitions() {
+        let old = [0; 80];
+        let mut next = old;
+        assert_eq!(changed_rect(&old, &next, 5), (0, 0, 1, 1));
+        next[4 * 8 + 3] = 1;
+        assert_eq!(changed_rect(&old, &next, 5), (3, 1, 1, 1));
+        next[4 * 11] = 1;
+        assert_eq!(changed_rect(&old, &next, 5), (1, 1, 3, 2));
+        next[0] = 1;
+        next[79] = 1;
+        assert_eq!(changed_rect(&old, &next, 5), (0, 0, 5, 4));
+    }
     #[test]
     #[ignore = "requires a GPU"]
     fn failed_exports_leave_no_file_and_alpha_is_straight() {
