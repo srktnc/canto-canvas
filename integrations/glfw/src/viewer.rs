@@ -36,20 +36,30 @@ pub struct Viewer {
 impl Viewer {
     pub fn new(device: &Device, queue: &Queue, format: TextureFormat, mut model: Model) -> Self {
         let count = model.nodes.len();
-        let mut data = Vec::with_capacity(21 * model.faces.len());
+        let indices = model
+            .rig
+            .as_mut()
+            .map(|r| std::mem::take(&mut r.morph.indices))
+            .unwrap_or_default();
+        let words = if indices.is_empty() { 7 } else { 8 };
+        let mut data = Vec::with_capacity(3 * words * model.faces.len());
         for (id, node) in model.nodes.iter().enumerate() {
             for &[a, b, c] in &model.faces[node.faces.clone()] {
                 let normal = (b - a).cross(c - a).normalize_or_zero();
                 for point in [a, b, c] {
+                    let vertex = data.len() / words;
                     let normal = model
                         .normals
-                        .get(data.len() / 7)
+                        .get(vertex)
                         .copied()
                         .filter(|v| v.length_squared() > 0.)
                         .unwrap_or(normal);
                     data.extend(point.to_array().map(f32::to_bits));
                     data.extend(normal.to_array().map(f32::to_bits));
                     data.push(id as u32);
+                    if !indices.is_empty() {
+                        data.push(indices.get(vertex).copied().unwrap_or_default());
+                    }
                 }
             }
         }
@@ -102,20 +112,19 @@ impl Viewer {
                     contents: bytemuck::cast_slice(r.morph.targets.as_flattened()),
                     usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 });
-                let indices = device.create_buffer_init(&util::BufferInitDescriptor {
-                    label: Some("morph source indices"),
-                    contents: bytemuck::cast_slice(&r.morph.indices),
-                    usage: BufferUsages::STORAGE,
-                });
-                r.morph.indices = Vec::new();
-                (deltas, targets, indices)
+                (deltas, targets)
             });
         let shaded = materials.enabled() || skin.is_some() || morph.is_some();
+        let attributes = vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32,7=>Uint32];
         let buffers = [
             Some(VertexBufferLayout {
-                array_stride: 28,
+                array_stride: words as u64 * 4,
                 step_mode: VertexStepMode::Vertex,
-                attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32],
+                attributes: if morph.is_some() {
+                    &attributes
+                } else {
+                    &attributes[..3]
+                },
             }),
             Some(VertexBufferLayout {
                 array_stride: 40,
@@ -190,11 +199,7 @@ impl Viewer {
                     resource: palette.as_entire_binding(),
                 });
             }
-            if let Some((deltas, targets, indices)) = &morph {
-                bindings.push(BindGroupEntry {
-                    binding: 5,
-                    resource: indices.as_entire_binding(),
-                });
+            if let Some((deltas, targets)) = &morph {
                 bindings.push(BindGroupEntry {
                     binding: 3,
                     resource: deltas.as_entire_binding(),
@@ -235,7 +240,7 @@ impl Viewer {
             vertices,
             node_buffer,
             palette: skin.map(|(_, p)| p),
-            morph_targets: morph.map(|(_, t, _)| t),
+            morph_targets: morph.map(|(_, t)| t),
             group,
             pipeline,
             depth: None,

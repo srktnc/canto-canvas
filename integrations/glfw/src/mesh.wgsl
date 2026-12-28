@@ -104,7 +104,6 @@ fn skin_surface(point:vec3f,normal:vec3f,node:u32,uv:vec2f,packed_uv:vec2f,norma
 
 struct Delta {point:vec3f,normal:vec3f,tangent:vec3f}
 struct Target {base:u32,weight:f32}
-@group(0) @binding(5) var<storage,read> morph_indices:array<u32>;
 @group(0) @binding(3) var<storage,read> deltas:array<Delta>;
 @group(0) @binding(4) var<storage,read> targets:array<Target>;
 fn morph(point:vec3f,normal:vec3f,tangent:vec3f,node:u32,i:u32)->Delta{
@@ -113,7 +112,7 @@ fn morph(point:vec3f,normal:vec3f,tangent:vec3f,node:u32,i:u32)->Delta{
     for(var j=0u;j<nodes[node].target_count;j++){
         let t=targets[first+j];
         if t.weight!=0. {
-            let d=deltas[t.base+morph_indices[i]];
+            let d=deltas[t.base+i];
             out.point+=d.point*t.weight;
             out.normal+=d.normal*t.weight;
             out.tangent+=d.tangent*t.weight;
@@ -124,14 +123,14 @@ fn morph(point:vec3f,normal:vec3f,tangent:vec3f,node:u32,i:u32)->Delta{
 }
 @vertex fn morph_project(@location(0) point:vec3f,@location(1) normal:vec3f,
     @location(2) node:u32,@location(3) uv:vec2f,@location(4) packed_uv:vec2f,
-    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@builtin(vertex_index) i:u32)->Surface {
-    let d=morph(point,normal,tangent.xyz,node,i);
+    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@location(7) source_index:u32,@builtin(vertex_index) i:u32)->Surface {
+    let d=morph(point,normal,tangent.xyz,node,source_index);
     return surface(d.point,d.normal,node,uv,packed_uv,normal_uv,vec4f(d.tangent,tangent.w),i);
 }
 @vertex fn morph_skin_project(@location(0) point:vec3f,@location(1) normal:vec3f,
     @location(2) node:u32,@location(3) uv:vec2f,@location(4) packed_uv:vec2f,
-    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@builtin(vertex_index) i:u32)->Surface {
-    let d=morph(point,normal,tangent.xyz,node,i);
+    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@location(7) source_index:u32,@builtin(vertex_index) i:u32)->Surface {
+    let d=morph(point,normal,tangent.xyz,node,source_index);
     return skin_surface(d.point,d.normal,node,uv,packed_uv,normal_uv,vec4f(d.tangent,tangent.w),i);
 }
 
