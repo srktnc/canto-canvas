@@ -50,3 +50,24 @@ fn independent_includes_remap_props_without_rewriting_slot_content() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn runtime_program_tracks_signals_and_rejects_bad_snapshots() {
+    use canto_canvas::{compiler::Program, prelude::*};
+    use serde_json::json;
+    let prog = Program::parse(
+        "<Component props='title:String,n:u32'><Text id='msg'>{title} {n}</Text></Component>",
+        "",
+    )
+    .unwrap();
+    let state = signal(json!({"title":"<Box/>","n":1}));
+    let input = state.clone();
+    let mut view = prog.mount(move || input.get(), Events::default()).unwrap();
+    assert_eq!(view.ui.get("msg").unwrap().text, "<Box/> 1");
+    state.set(json!({"title":"broken","n":-1}));
+    assert!(view.try_sync().is_err());
+    assert_eq!(view.ui.get("msg").unwrap().text, "<Box/> 1");
+    state.set(json!({"title":"ready","n":2}));
+    assert!(view.try_sync().unwrap());
+    assert_eq!(view.ui.get("msg").unwrap().text, "ready 2");
+}

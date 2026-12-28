@@ -1,11 +1,13 @@
 //! Build-time .ui compiler. Generated functions construct the retained tree
 //! directly and use precomputed selector matches. No XML parser runs at mount.
+mod runtime;
 use crate::{
     css::{serialize, tokens, trim},
     style::Sheet,
     ui::Ui,
 };
 use roxmltree::{Document, Node};
+pub use runtime::Program;
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
