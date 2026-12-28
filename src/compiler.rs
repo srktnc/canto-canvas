@@ -375,6 +375,11 @@ impl Template {
     }
 }
 
+fn metadata(name: &str) -> bool {
+    matches!(name, "role" | "alt" | "tabindex" | "draggable" | "dropzone")
+        || name.starts_with("aria-")
+}
+
 struct Code<'a> {
     sheet: Sheet,
     props: &'a BTreeMap<String, String>,
@@ -557,6 +562,15 @@ impl Code<'_> {
         let content = n.text().unwrap_or_default().trim();
         let split = !content.is_empty() && (before.is_some() || after.is_some());
         let text = self.text(if split { "" } else { content })?;
+        for attr in n.attributes().filter(|a| metadata(a.name())) {
+            writeln!(
+                self.body,
+                "attributes.push((nodes.len(),{:?},{:?}));",
+                attr.name(),
+                attr.value()
+            )
+            .unwrap();
+        }
         if let Some(style) = n.attribute("style") {
             writeln!(self.body, "inline.push((nodes.len(),{style:?}));").unwrap();
         }
@@ -635,6 +649,12 @@ impl Template {
             keyed: vec![],
             events: BTreeMap::new(),
         };
+        let has_meta = doc
+            .descendants()
+            .any(|n| n.attributes().any(|a| metadata(a.name())));
+        if has_meta {
+            code.body.push_str("let mut attributes=Vec::new();\n");
+        }
         let styled = doc.descendants().any(|node| node.has_attribute("style"));
         if styled {
             code.body.push_str("let mut inline = Vec::new();\n")
@@ -665,6 +685,9 @@ impl Template {
         };
         let extra = if styled { ",&inline" } else { "" };
         writeln!(rust, "let mut ui = ::canto_canvas::ui::Ui::{constructor}({:?},nodes{extra})?;\nif let Some(old) = previous {{ ui.inherit_state(old); }}", self.css).unwrap();
+        if has_meta {
+            rust.push_str("ui.retain_metadata(&attributes)?;\n");
+        }
         if let Some(dark) = self.dark {
             writeln!(rust, "ui.set_dark({dark});").unwrap()
         }

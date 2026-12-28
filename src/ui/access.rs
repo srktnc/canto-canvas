@@ -75,7 +75,23 @@ impl Ui {
                 bounds.y1 = bounds.y1.max(y);
             }
             node.set_bounds(bounds);
-            if let Some(label) = self
+            let refs = |attr: &str| {
+                self.attribute(i, attr)
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .filter_map(|name| {
+                        let index = *self.index.get(name)?;
+                        (index != i
+                            && !std::iter::successors(Some(index), |&j| self.elements[j].parent)
+                                .any(|j| self.access_hidden(j)))
+                        .then_some(id(index))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let labels = refs("aria-labelledby");
+            if !labels.is_empty() {
+                node.set_labelled_by(labels);
+            } else if let Some(label) = self
                 .attribute(i, "aria-label")
                 .or_else(|| self.attribute(i, "alt"))
             {
@@ -85,8 +101,17 @@ impl Ui {
             } else if !el.id.is_empty() {
                 node.set_label(el.id.clone())
             }
-            if let Some(description) = self.attribute(i, "aria-description") {
+            let descriptions = refs("aria-describedby");
+            if !descriptions.is_empty() {
+                node.set_described_by(descriptions)
+            } else if let Some(description) = self.attribute(i, "aria-description") {
                 node.set_description(description);
+            }
+            if let Some(expanded) = self
+                .attribute(i, "aria-expanded")
+                .and_then(|s| s.parse::<bool>().ok())
+            {
+                node.set_expanded(expanded)
             }
             match self.attribute(i, "aria-live") {
                 Some("polite") => node.set_live(Live::Polite),

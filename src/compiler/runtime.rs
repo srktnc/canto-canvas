@@ -161,11 +161,13 @@ impl Program {
 
             nodes: vec![],
             inline: vec![],
+            attributes: vec![],
             locals: vec![],
             keys: vec![],
         };
         snapshot.walk(doc.root_element(), 0)?;
         let mut ui = Ui::from_compiled_styled(&self.css, snapshot.nodes, &snapshot.inline)?;
+        ui.retain_metadata(&snapshot.attributes)?;
         if let Some(old) = old {
             ui.inherit_state(old)
         }
@@ -263,6 +265,7 @@ struct Snapshot<'a> {
 
     nodes: Vec<CompiledNode<'a>>,
     inline: Vec<(usize, &'a str)>,
+    attributes: Vec<(usize, &'a str, &'a str)>,
     locals: Vec<(&'a str, &'a str)>,
     keys: Vec<&'a str>,
 }
@@ -313,6 +316,10 @@ impl<'a> Snapshot<'a> {
     fn emit(&mut self, n: Node<'a, '_>, depth: usize) -> Result<(), String> {
         if self.nodes.len() >= 100_000 {
             return Err("runtime component exceeds 100,000 nodes".into());
+        }
+        for attr in n.attributes().filter(|a| metadata(a.name())) {
+            self.attributes
+                .push((self.nodes.len(), attr.name(), attr.value()));
         }
         if let Some(style) = n.attribute("style") {
             self.inline.push((self.nodes.len(), style))

@@ -251,6 +251,23 @@ impl Events {
             && self.in_scope(ui, i)
             && ui.interactive(i)
     }
+    fn tab_order(&self, ui: &Ui) -> Vec<usize> {
+        let mut order = Vec::new();
+        for i in 0..ui.elements.len() {
+            if !self.focusable(ui, i) {
+                continue;
+            }
+            let index = ui
+                .attribute(i, "tabindex")
+                .and_then(|s| s.parse::<i32>().ok())
+                .unwrap_or(0);
+            if index >= 0 {
+                order.push((index == 0, index, i))
+            }
+        }
+        order.sort_unstable();
+        order.into_iter().map(|(_, _, i)| i).collect()
+    }
     pub(super) fn changed_focus(&mut self, ui: &mut Ui, old: Option<usize>) {
         if old != ui.focus {
             ui.revision = super::revision();
@@ -281,12 +298,11 @@ impl Events {
             self.trap = None;
             return true;
         };
-        let Some(&root) = ui.index.get(id) else {
+        if !ui.index.contains_key(id) {
             return false;
-        };
+        }
         let old = self.trap.replace(id.into());
-        let Some(first) = (root..ui.elements[root].subtree_end).find(|&i| self.focusable(ui, i))
-        else {
+        let Some(first) = self.tab_order(ui).into_iter().next() else {
             self.trap = old;
             return false;
         };
@@ -500,19 +516,17 @@ impl Events {
         }
         ui.focus_visible = true;
         if key == Key::Named(NamedKey::Tab) {
-            let len = ui.elements.len();
-            let backwards = modifiers.shift_key();
-            let start = ui.focus.unwrap_or(if backwards { 0 } else { len - 1 });
+            let mut order = self.tab_order(ui);
+            if modifiers.shift_key() {
+                order.reverse();
+            }
             let old = ui.focus;
-            ui.focus = (1..=len)
-                .map(|n| {
-                    if backwards {
-                        (start + len - n) % len
-                    } else {
-                        (start + n) % len
-                    }
-                })
-                .find(|&i| self.focusable(ui, i));
+            ui.focus = order
+                .iter()
+                .position(|i| Some(*i) == old)
+                .and_then(|i| order.get(i + 1))
+                .or(order.first())
+                .copied();
             self.changed_focus(ui, old);
             return None;
         }

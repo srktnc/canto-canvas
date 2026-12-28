@@ -1,0 +1,12 @@
+<Component props="rows:strings">
+  <Window>
+    <Text id="heading">Output</Text>
+    <Text id="help">Drag to move</Text>
+    <Button id="late" tabindex="2" role="switch" aria-labelledby="heading" aria-describedby="help" aria-expanded="false" draggable="true">Mute</Button>
+    <Slider id="first" tabindex="1" aria-label="Gain"/>
+    <Button id="skip" tabindex="-1">Details</Button>
+    <Box id="zone" dropzone="true">
+      <Button id="item" each="name in rows" key="name" role="tab" aria-label="Destination">{name}</Button>
+    </Box>
+  </Window>
+</Component>

@@ -140,7 +140,22 @@ impl Ui {
             .map(|w| w.borrow().clone())
             .unwrap_or_default()
     }
-    /// Read an unqualified attribute on a runtime XML element.
+    /// Apply semantic attributes from the expanded compiler stream.
+    #[doc(hidden)]
+    pub fn retain_metadata(&mut self, items: &[(usize, &str, &str)]) -> Result<(), String> {
+        if items.iter().any(|(i, _, _)| *i >= self.elements.len()) {
+            return Err("invalid metadata node".into());
+        }
+        for &(i, name, value) in items {
+            self.cascade
+                .attrs
+                .entry(i)
+                .or_default()
+                .push((name.into(), value.into()));
+        }
+        Ok(())
+    }
+    /// Read a retained attribute by node index.
     pub fn attribute(&self, index: usize, name: &str) -> Option<&str> {
         self.cascade
             .attrs
