@@ -58,8 +58,18 @@ U+FE0F requests emoji presentation and U+FE0E requests text presentation.
 Canto looks for Apple Color Emoji on macOS, Segoe UI Emoji on Windows
 and Noto Color Emoji in common Linux and Android font directories.
 It supports embedded PNG strikes and solid COLR/CPAL layers. The canvas
-selects a strike for the display scale and retains up to 256 recently used
-textures between frames. No system fonts are redistributed. Coverage varies
+selects a strike for the display scale. Color glyphs share 514 × 514 RGBA
+pages with a transparent texel border. At frame start the cache retains
+the eight most recently used pages (about 8 MiB). Larger frames can allocate
+temporary overflow pages to avoid overwriting pending draws. Consecutive
+color glyphs in a plain line share one triangle command per page run.
+Text or a page change preserves the original drawing order. Ordinary text
+continues to use FemtoVG’s glyph renderer.
+
+Run `cargo run --release --locked --example atlas_bench` to measure warm
+color runs and cold sprite atlas creation, both including a GPU wait.
+Compare emoji runs only on hosts with the same supported system font.
+No system fonts are redistributed. Coverage varies
 with the installed font. Missing glyphs, unsupported sequences and complex
 COLRv1 effects fall back to ordinary text.
 

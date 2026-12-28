@@ -124,13 +124,16 @@ impl MixedLine {
         paint: &Paint,
         style: Option<&Style>,
     ) {
+        let mut run = emoji::Run::default();
+        let alpha = style.map_or(1., |s| s.color.a);
         for piece in &self.pieces {
             b.w = piece.width;
             let part = &text[piece.range.clone()];
-            let painted = piece.id.and_then(|id| {
-                emoji::draw(c, id, b, paint.font_size(), style.map_or(1., |s| s.color.a))
-            });
+            let painted = piece
+                .id
+                .and_then(|id| run.push(c, id, b, paint.font_size()));
             if painted.is_none() {
+                run.flush(c, alpha);
                 if let Some(s) = style {
                     s.decoration.text_shadows(c, b, part, paint, Align::Left);
                 }
@@ -138,6 +141,7 @@ impl MixedLine {
             }
             b.x += b.w;
         }
+        run.flush(c, alpha);
     }
 }
 
