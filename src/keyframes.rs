@@ -3,7 +3,14 @@ use crate::motion::{Curve, Mix, Patch, Timing, Visual, list, scalar, time};
 use std::rc::Rc;
 
 #[derive(Clone)]
-pub(crate) struct Keyframes(Rc<[(f32, Patch)]>, Properties);
+pub(crate) struct Keyframes(Rc<[Stop]>, Properties);
+
+#[derive(Clone, Copy)]
+struct Stop {
+    at: f32,
+    patch: Patch,
+    easing: Option<Curve>,
+}
 
 #[derive(Clone, Copy, Default)]
 struct Properties {
@@ -45,9 +52,15 @@ impl Keyframes {
                 .ok_or("expected keyframe block")?;
             let head = serialize(trim(&parts[..i]));
             let mut patch = Patch::default();
+            let mut easing = None;
             for prop in declarations(&parts[i].children)? {
                 if !prop.important {
-                    patch.set(&prop.name, &ctx.value(&prop.value, vars, &prop.name)?)?
+                    let value = ctx.value(&prop.value, vars, &prop.name)?;
+                    if prop.name == "animation-timing-function" {
+                        easing = Some(Curve::parse(&value)?)
+                    } else {
+                        patch.set(&prop.name, &value)?
+                    }
                 }
             }
             parts = trim(&parts[i + 1..]);
@@ -60,15 +73,29 @@ impl Keyframes {
                 if !(0. ..=1.).contains(&at) {
                     return Err(format!("invalid keyframe {stop}"));
                 }
-                frames.push((at, patch));
+                frames.push(Stop { at, patch, easing });
             }
         }
         if frames.is_empty() {
             return Err("empty keyframes".into());
         }
-        frames.sort_by(|a, b| a.0.total_cmp(&b.0));
+        frames.sort_by(|a, b| a.at.total_cmp(&b.at));
+        // Duplicate offsets cascade in source order. A later rule overrides
+        // only the declarations it actually provides.
+        frames.dedup_by(|next, prev| {
+            if next.at != prev.at {
+                return false;
+            }
+            prev.easing = next.easing.or(prev.easing);
+            let p = &mut prev.patch;
+            p.opacity = next.patch.opacity.or(p.opacity);
+            p.bg = next.patch.bg.or(p.bg);
+            p.transform = next.patch.transform.or(p.transform);
+            p.distance = next.patch.distance.or(p.distance);
+            true
+        });
         let mut properties = Properties::default();
-        for (_, patch) in &frames {
+        for Stop { patch, .. } in &frames {
             properties.opacity |= patch.opacity.is_some();
             properties.transform |= patch.transform.is_some();
             properties.bg |= patch.bg.is_some();
@@ -85,9 +112,17 @@ impl Keyframes {
     ) -> T {
         let mut left = (0., base);
         let mut right = (1., base);
-        for (at, props) in self.0.iter() {
+        let mut timing = timing;
+        let default_curve = timing.curve;
+        for Stop {
+            at,
+            patch: props,
+            easing,
+        } in self.0.iter()
+        {
             let Some(value) = get(props) else { continue };
             if *at <= progress {
+                timing.curve = easing.unwrap_or(default_curve);
                 left = (*at, value)
             } else if *at <= right.0 {
                 right = (*at, value)
@@ -113,7 +148,7 @@ impl Animations {
                 .frames
                 .0
                 .iter()
-                .any(|(_, stop)| stop.transform.is_some_and(|t| t.has_projection()))
+                .any(|stop| stop.patch.transform.is_some_and(|t| t.has_projection()))
         })
     }
 
@@ -418,7 +453,10 @@ impl Animations {
                 a.iterations.unwrap_or(-1.) as f32,
                 flags as f32,
             ];
-            for (at, patch) in a.frames.0.iter() {
+            for Stop { at, patch, easing } in a.frames.0.iter() {
+                if easing.is_some() && *at < 1. {
+                    return Err("per-stop easing needs UI sampling".into());
+                }
                 if *at != 0. && *at != 1. {
                     return Err("intermediate stops need UI sampling".into());
                 }
@@ -530,4 +568,16 @@ mod tests {
         assert_eq!(v.transform.x, 60.);
         assert!(!running);
     }
+}
+
+#[test]
+fn easing_is_per_property_segment_and_cascades_at_equal_offsets() {
+    let frames=HashMap::from([("pulse",Keyframes::parse("from{opacity:0; animation-timing-function:steps(2,end)} 50%{opacity:0.4} 50%{opacity:0.5;animation-timing-function:step-start}to{opacity:1}").unwrap())]);
+    let track = Animations::parse("pulse 1s linear forwards", &frames).unwrap();
+    for (t, expected) in [(0.1, 0.), (0.3, 0.25), (0.6, 1.), (1., 1.)] {
+        let mut visual = Visual::default();
+        track.apply(t, &mut visual, &mut false);
+        assert_eq!(visual.opacity, expected);
+    }
+    assert!(Keyframes::parse("from{animation-timing-function:bad}").is_err());
 }
