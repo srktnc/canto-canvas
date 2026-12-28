@@ -203,6 +203,7 @@ struct Node {
     children: Option<Vec<u64>>,
     expanded: bool,
     pending: bool,
+    line: Option<usize>,
 }
 pub struct Tree {
     nodes: HashMap<u64, Node>,
@@ -243,6 +244,7 @@ impl Tree {
                         children: (!item.branch).then(Vec::new),
                         expanded: false,
                         pending: false,
+                        line: None,
                     },
                 );
                 item.id
@@ -250,9 +252,12 @@ impl Tree {
             .collect())
     }
     fn rebuild(&mut self) {
-        self.visible.clear();
+        for (id, _) in self.visible.drain(..) {
+            self.nodes.get_mut(&id).unwrap().line = None;
+        }
         let mut stack: Vec<_> = self.roots.iter().rev().map(|&id| (id, 0)).collect();
         while let Some((id, depth)) = stack.pop() {
+            self.nodes.get_mut(&id).unwrap().line = Some(self.visible.len());
             self.visible.push((id, depth));
             let node = &self.nodes[&id];
             if node.expanded
@@ -262,6 +267,83 @@ impl Tree {
             }
         }
         self.viewport.resize(self.visible.len());
+    }
+    fn refresh_branch(&mut self, id: u64) {
+        let Some(line) = self.nodes[&id].line else {
+            return;
+        };
+        let depth = self.visible[line].1;
+        let start = line + 1;
+        let end = start
+            + self.visible[start..]
+                .iter()
+                .take_while(|(_, d)| *d > depth)
+                .count();
+        for &(child, _) in &self.visible[start..end] {
+            self.nodes.get_mut(&child).unwrap().line = None;
+            if self.selected == Some(child) {
+                self.selected = Some(id)
+            }
+        }
+        let mut added = Vec::new();
+        let mut stack = vec![(id, depth)];
+        while let Some((current, d)) = stack.pop() {
+            if current != id {
+                added.push((current, d))
+            }
+            let node = &self.nodes[&current];
+            if node.expanded
+                && let Some(children) = &node.children
+            {
+                stack.extend(children.iter().rev().map(|child| (*child, d + 1)));
+            }
+        }
+        if start == end && added.is_empty() {
+            return;
+        }
+        self.visible.splice(start..end, added);
+        for (i, &(key, _)) in self.visible.iter().enumerate().skip(start) {
+            self.nodes.get_mut(&key).unwrap().line = Some(i);
+        }
+        self.viewport.resize(self.visible.len());
+    }
+    /// Route a navigation key to the focused tree. Returns the ID to load,
+    /// just like draw. Only visible rows participate.
+    pub fn navigate(&mut self, key: winit::keyboard::NamedKey) -> Option<u64> {
+        use winit::keyboard::NamedKey::*;
+        let last = self.visible.len().checked_sub(1)?;
+        let active = self.selected.and_then(|id| self.nodes.get(&id)?.line);
+        let line = active.unwrap_or(0);
+        let page = self.viewport.visible(0).len().saturating_sub(1).max(1);
+        let id = self.visible[line].0;
+        let node = &self.nodes[&id];
+        let target = match key {
+            Home => 0,
+            End => last,
+            ArrowUp => line.saturating_sub(1),
+            ArrowDown => active.map_or(0, |i| (i + 1).min(last)),
+            PageUp => line.saturating_sub(page),
+            PageDown => (line + page).min(last),
+            ArrowLeft if !node.expanded => node
+                .parent
+                .and_then(|id| self.nodes[&id].line)
+                .unwrap_or(line),
+            ArrowRight if node.expanded => node
+                .children
+                .as_ref()
+                .and_then(|children| children.first())
+                .and_then(|id| self.nodes[id].line)
+                .unwrap_or(line),
+            ArrowLeft | ArrowRight | Enter | Space => {
+                self.selected = Some(id);
+                self.viewport.reveal(line);
+                return self.toggle(id).then_some(id);
+            }
+            _ => return None,
+        };
+        self.selected = Some(self.visible[target].0);
+        self.viewport.reveal(target);
+        None
     }
     pub fn visible(&self) -> &[(u64, usize)] {
         &self.visible
@@ -280,7 +362,7 @@ impl Tree {
         node.expanded = !node.expanded;
         let request = node.expanded && node.children.is_none() && !node.pending;
         node.pending |= request;
-        self.rebuild();
+        self.refresh_branch(id);
         request
     }
     /// Supply a complete child list or None to allow a retry after failure.
@@ -295,7 +377,7 @@ impl Tree {
         node.pending = false;
         node.expanded &= children.is_some();
         node.children = children;
-        self.rebuild();
+        self.refresh_branch(id);
         Ok(())
     }
     fn siblings(&mut self, parent: Option<u64>) -> &mut Vec<u64> {
@@ -424,6 +506,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn keyboard_tracks_loaded_descendants_and_collapsed_selection() {
+        use winit::keyboard::NamedKey::*;
+        let mut t = Tree::new(vec![item(1, true), item(2, false)], 24.).unwrap();
+        t.viewport.set_viewport(48.);
+        t.navigate(ArrowDown);
+        assert_eq!(t.navigate(ArrowRight), Some(1));
+        t.resolve(1, Some(vec![item(3, true), item(4, false)]))
+            .unwrap();
+        t.navigate(ArrowRight);
+        assert_eq!(t.navigate(ArrowRight), Some(3));
+        t.resolve(3, Some(vec![item(5, false)])).unwrap();
+        t.navigate(ArrowRight);
+        assert_eq!(t.selected, Some(5));
+        t.toggle(1);
+        assert_eq!(t.selected, Some(1));
+        t.navigate(End);
+        assert_eq!(t.selected, Some(2));
+        t.toggle(1);
+        t.navigate(ArrowUp);
+        assert_eq!(t.selected, Some(4));
+        let order = t.visible.clone();
+        t.rebuild();
+        assert_eq!(order, t.visible);
+        for (line, (id, _)) in order.iter().enumerate() {
+            assert_eq!(t.nodes[id].line, Some(line))
+        }
+    }
     #[test]
     fn lazy_children_resolve_when_collapsed_and_move_as_subtrees() {
         let mut tree = Tree::new(vec![item(10, true), item(20, false)], 24.).unwrap();
