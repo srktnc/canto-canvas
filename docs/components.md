@@ -60,7 +60,7 @@ ui.try_layout(800., 600.)?;
 
 Each generated module defines a typed `Props` struct, `Event` enum, `render` constructor and `event` adapter for `Action`. Match `counter::Event::Add` in Rust. A slider with `on-slide="Gain"` produces `Event::Gain(f32)`. The XML compiler rejects invalid event names, mismatched event types, missing data bindings, duplicate IDs and cyclic includes.
 
-The generated Rust constructs the element tree directly. It stores static CSS selector matches per node. CSS values still resolve at mount and on responsive updates. Text substitutions are plain Rust values and cannot introduce markup. Build-time validation uses a 1160 × 740 sample viewport. Use `try_layout` to exercise other sizes.
+The generated Rust constructs the element tree directly. It stores static CSS selector matches per node. CSS values still resolve at mount and on responsive updates. Text substitutions are plain Rust values and cannot introduce markup. Build-time validation checks 360 × 800, 768 × 1024, 1160 × 740 and 1920 × 1080. See the [component language](ui-language.md) for real-data checks, compact props and interpreted rendering. Use `try_layout` to exercise other sizes.
 
 ### Reusable fragments
 

@@ -118,6 +118,31 @@ impl Program {
         }
         Ok(())
     }
+    /// Create a native app with automatic two-way bindings. Named actions
+    /// remain available through App::on and App::on_click.
+    pub fn app(self, model: crate::reactive::Signal<Value>) -> crate::app::App {
+        use crate::ui::events::{EventKind, EventPhase};
+        let program = std::rc::Rc::new(self);
+        let read = model.clone();
+        let view = program.clone();
+        crate::app::App::reactive(move || read.get(), move |data, old| view.render(data, old)).on(
+            "",
+            EventPhase::Bubble,
+            move |event, ui| {
+                let action = match event.kind {
+                    EventKind::Click => Action::Click(event.target.clone()),
+                    EventKind::Slide(v) => Action::Slide(event.target.clone(), v),
+                    _ => return,
+                };
+                let mut data = model.get();
+                match program.dispatch(ui, &mut data, &action) {
+                    Ok(result) if result.changed => model.set(data),
+                    Err(e) => eprintln!("Canto binding: {e}"),
+                    _ => {}
+                }
+            },
+        )
+    }
     /// Track signals read by the supplied function. Apply queued writes with try_sync.
     pub fn mount(
         self,

@@ -18,3 +18,15 @@ Compile with `canto check app.ui style.css` or `compiler::compile_file`. Plain `
 ## Included components
 
 `<Include src="panel.ui" prefix="left" prop-title="heading"/>` maps the included title prop to a declared heading prop of the same type in the caller. An ID such as save becomes left-save. Prefixes compose across nested includes. Use classes for shared component styles, since literal ID selectors still refer to final IDs. Unmapped props retain the shared-name behavior. Default children and named Fill content belong to the caller.
+
+## Interpreted programs
+
+Use [compact.rs](../examples/compact.rs) for a complete native example. Run `cargo run --example compact`. The same source can go through the Rust compiler or `compiler::Program`. Use `Program::load` for includes, or `Program::parse` for a single embedded document. The top-level Component accepts `theme="dark"`, light, glass or minimal. Presets inject the foundation CSS layer and set the color preference before layout.
+
+- `program.app(signal(json!({"flag":false})))` creates an App and connects bind-checked and bind-value to the signal through root bubble listeners. Register ID handlers with App::on. For named event routing, use the manual dispatch API below.
+- `program.mount(read, events)` tracks signals read by a closure and applies the newest snapshot during `try_sync`. Handlers are provided by the host.
+- `program.render(&data, previous)` checks a JSON object against the exact declared keys and types. Strings are data, including XML punctuation. Call `try_layout` before inspection or input. `program.dispatch(&ui, &mut data, &action)` reports an optional event name and whether a binding changed. Render again after a model change.
+- On file changes call `program.reload(view_path, css_path, &data, &mut ui)`. It checks nested includes, data and the previous viewport before replacing the program and tree. An unchanged file returns false. Call render separately for data-only changes. Stable named elements preserve focus, selection where text matches, scroll and control state. Bound values override previous control values.
+- Interpretations check the 100,000-node expansion guard on entry to each template element. Generated Rust has no corresponding runtime quota. Structural CSS selectors remain restricted with if/each. Compiled and interpreted snapshots use static rule matches. Use plain runtime XML for live selector rematching.
+
+Run `canto check tests/inline/view.ui tests/inline/view.css --sizes 320x600,1440x900 --props tests/inline/data.json` to validate real data across custom sizes. See [paired measurements](../comparisons/components/README.md) for costs and tokenizer details.

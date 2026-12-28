@@ -196,3 +196,21 @@ fn typed_reload_retries_after_a_data_mismatch_without_touching_live_state() -> R
     fs::remove_dir_all(dir).unwrap();
     Ok(())
 }
+
+#[test]
+fn native_app_dispatches_two_way_click_to_model_and_label() -> Result<(), String> {
+    use canto_canvas::{compiler::Program, prelude::*};
+    let program = Program::parse(
+        "<Component props='mute:bool'><Window><Button id='mute' bind-checked='mute'>Muted {mute}</Button></Window></Component>",
+        "Button{height:40px}",
+    )?;
+    let model = signal(serde_json::json!({"mute":false}));
+    let mut app = program.app(model.clone()).size(200, 120).build()?;
+    app.events.pointer(&mut app.ui, 12., 12., Pointer::Down);
+    app.events.pointer(&mut app.ui, 12., 12., Pointer::Up);
+    assert_eq!(model.get()["mute"], true);
+    assert!(app.try_sync()?);
+    assert_eq!(app.ui.get("mute").unwrap().text, "Muted true");
+    assert!(app.ui.get("mute").unwrap().checked);
+    Ok(())
+}

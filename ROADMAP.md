@@ -129,3 +129,18 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 93 | [Bounded fling and release spring](docs/text-motion.md), cancellation and touch example | Single touch in the motion editor. Physical device input requires testing. |
 | 94 | [Ordered WGSL material chains](docs/rendering.md) with one submission and preflight checks | Each stage owns separate uniforms. |
 | 95 | [Viewport3D](docs/graphics.md) with depth attachment, resizing, external pass and orbit demo | Host owns scene, picking and cameras. |
+
+## Component language and tools
+
+| Phase | Delivered | Current boundary |
+| --- | --- | --- |
+| 96 | [Typed props shorthand](docs/ui-language.md), identical generated Rust for expanded syntax | XML attributes use hyphenated event and binding names. |
+| 97 | Repeated includes with prop remapping and instance prefixes | Local ID selectors must use final IDs. Caller slots keep their scope. |
+| 98 | Interpreted reactive snapshots with typed JSON values | Data updates rebuild a snapshot. |
+| 99 | Two-way slider and checked values through native app events | Button and Slider only. |
+| 100 | Conditional rendering and nested keyed identity | Lists of strings. Structural selectors remain restricted. |
+| 101 | Inline CSS in generated and interpreted node streams | Compile-time validation uses sample sizes. |
+| 102 | Root theme presets and design token overrides | Theme belongs to the whole component. |
+| 103 | Responsive validation across four sizes and custom CLI sizes with data | These checks cannot prove every layout. |
+| 104 | Typed reload, state preservation and retry after invalid changes | Host supplies file notifications. CLI process restarts still reset state. |
+| 105 | [Compact app API](examples/compact.rs), cached matches and [paired benchmarks](comparisons/components/README.md) | Two token fixtures. Broader model comparisons remain open. |
