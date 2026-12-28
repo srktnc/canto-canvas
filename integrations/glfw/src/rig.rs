@@ -427,7 +427,9 @@ impl Rig {
             for (pose, from) in self.local.iter_mut().zip(&self.source) {
                 pose.position = from.position.lerp(pose.position, u);
                 pose.scale = from.scale.lerp(pose.scale, u);
-                pose.rotation = from.rotation.slerp(pose.rotation, u).normalize();
+                if from.rotation != pose.rotation {
+                    pose.rotation = from.rotation.slerp(pose.rotation, u).normalize();
+                }
             }
         }
     }

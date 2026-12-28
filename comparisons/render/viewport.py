@@ -10,12 +10,12 @@ import sys
 
 root=Path(__file__).resolve().parents[2]
 experiment=sys.argv[1] if len(sys.argv)>1 else "viewport"
-versions={"transition":("cut","fade"),"continuous":("cut","fade"),"rig":("rigid","skinned"),"playback":("paused","playing"),"skip-missing":("pbr","pbrfast"),"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
+versions={"steady-joints":("fade","steady"),"transition":("cut","fade"),"continuous":("cut","fade"),"rig":("rigid","skinned"),"playback":("paused","playing"),"skip-missing":("pbr","pbrfast"),"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
 def run(version,capture=None):
     env=os.environ.copy()
     env.pop("VIEW_SWATCHES",None)
-    if experiment in ("transition","continuous"):
-        env["VIEW_SWATCHES"]="transition" if experiment=="transition" else "playing"
+    if experiment in ("transition","continuous","steady-joints"):
+        env["VIEW_SWATCHES"]="transition" if experiment!="continuous" else "playing"
     if experiment=="rig":
         env["VIEW_SWATCHES"]="reed"
     if experiment=="playback":
