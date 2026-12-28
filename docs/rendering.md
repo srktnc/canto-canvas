@@ -40,7 +40,11 @@ Sample `graph.texture(output)` on the same device after rendering. A pass can on
 
 ## Buffer and asset lifetime
 
-The batched rectangle path keeps one active run and up to seven idle runs per canvas. Idle GPU instance buffers default to a 16 MiB budget. Use `set_batch_cache_budget` and `instance_buffer_bytes` to tune or measure them. Transient runs can reuse storage while their contents are compared. The active draw buffer remains available at zero cache budget.
+The batched rectangle path keeps one active run and up to 31 idle runs per canvas. Idle GPU instance buffers default to a 16 MiB budget. Use `set_batch_cache_budget` and `instance_buffer_bytes` to tune or measure them. Transient runs can reuse storage while their contents are compared. The active draw buffer remains available at zero cache budget.
+
+Adjacent cache hits in a box-only UI traversal can share one ordered render pass. A cache miss, transient run, vector drawing or custom callback ends the pending pass. The runtime also submits before returning from `Ui::draw_at`, so a second call can safely change the same translation buffer. `Canvas::box_submissions()` counts queue submissions containing box work during the last frame. `Canvas::batch_stats().draws` still counts individual draws. See [the panel sweep](../comparisons/render/README.md#multiple-retained-panels).
+
+With standalone `canto_render::Boxes`, use `replay` only after a keyed hit. Collect bundles with distinct buffers for a single target, call `encode_replays` with that target and the shared scissor, then submit. Submit pending work before updating a previously used run or recycling storage after a cache miss. The existing `draw` method remains available for single draws.
 
 - `Canvas::load_image` accepts SVG, PNG, JPEG, GIF and WebP bytes. Files and network access remain host responsibilities.
 - `paint::assets::ImageLoader` provides a native decoding worker with two queued jobs. `try_decode` returns a receiver. Poll it from the host and use `DecodedImage::install` between frames. Dropping the loader joins its worker.

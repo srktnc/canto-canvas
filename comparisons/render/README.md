@@ -193,3 +193,28 @@ python3 comparisons/render/clocks.py rebuild patched --phases
 python3 comparisons/render/clocks.py rebuild inline --phases
 cargo test --lib ui::tests::sparse -- --ignored --test-threads=1
 ```
+
+## Multiple retained panels
+
+Apple M4 Max, Metal, 1280 × 800, 100 rounded boxes per row. One UI traversal, no presentation. Each cell reports the median across eight runs, in microseconds. The initial and final binaries alternated order. Each case uses 20 warmups and 120 forced frames. CPU time includes submission, total includes the device completion wait. The [direct comparison](expanded-final-panels.csv) checks the submission and upload counters at the end of every case. A separate capture run checks 18 entire RGBA images for equality between builds and samples colors within each row.
+
+| Panels | Submits before / after | CPU p50 before / after | Total p50 before / after | Total p95 before / after |
+| --- | --- | --- | --- | --- |
+| 1 static | 1 / 1 | 12.98 / 12.83 | 157.77 / 152.54 | 185.02 / 190.33 |
+| 4 static | 4 / 1 | 48.48 / 14.35 | 198.48 / 138.63 | 211.58 / 144.60 |
+| 8 static | 8 / 1 | 97.13 / 16.75 | 290.67 / 141.48 | 325.52 / 150.46 |
+| 8 translating in alternating directions | 8 / 1 | 170.50 / 39.21 | 422.79 / 196.83 | 464.98 / 208.79 |
+| 8 with one moving box each | 8 / 1 | 169.17 / 40.42 | 423.02 / 199.00 | 496.33 / 209.04 |
+| 12 static | 12 / 1 | 304.15 / 19.06 | 553.60 / 145.73 | 699.35 / 152.96 |
+
+[Combining passes](combined-panels.csv) kept the number of draws unchanged. It worked on adjacent cache hits, leaving the 12-panel case CPU-bound by repeated misses. [Raising the run limit](expanded-panels.csv) allowed this scene to keep 12 small buffers and avoid uploading 86,400 instance bytes per steady frame. The idle instance budget remains 16 MiB. Resident memory can increase within that budget. More than 32 runs or a smaller byte budget can still cause repeated eviction. Cold frames, interleaved vector work and single panels may see little benefit. The single-panel p95 rose by 5.31 µs in the direct comparison.
+
+Build `cargo build --release --locked --example panel_sweep` in separate checkouts at 7de6767, 34224fc and 58c1f84. Copy the binaries into target/sprint in the reporting checkout as separate-panels, combined-panels and expanded-panels. Use the same expanded binary for expanded-final-panels. Run serially from the reporting root.
+
+```sh
+cp target/sprint/expanded-panels target/sprint/expanded-final-panels
+python3 comparisons/render/panels.py separate combined
+python3 comparisons/render/panels.py combined expanded
+python3 comparisons/render/panels.py separate expanded-final
+cargo test --lib paint::boxes -- --include-ignored --test-threads=1
+```
