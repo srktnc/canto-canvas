@@ -792,9 +792,24 @@ struct TextLine {
     end: usize,
     truncated: Option<String>,
     mixed: Option<MixedLine>,
+    selection: std::cell::OnceCell<LineMap>,
     bounds: Rect,
 }
 impl TextLine {
+    // Most labels are never selected. Build grapheme stops on first use
+    // and share the map between pointer hit testing and selection painting.
+    fn selection_map(&self, fonts: &Fonts, text: &str, p: &Paint) -> Option<&LineMap> {
+        if let Some(map) = self.selection.get() {
+            return Some(map);
+        }
+        let visible = self.visible(text);
+        let map = if let Some(mixed) = &self.mixed {
+            mixed.map(visible)
+        } else {
+            LineMap::new(visible, &fonts.ctx.measure_text(0., 0., visible, p).ok()?)
+        };
+        Some(self.selection.get_or_init(|| map))
+    }
     fn visible<'a>(&'a self, text: &'a str) -> &'a str {
         self.truncated
             .as_deref()
@@ -893,6 +908,7 @@ impl TextStyle {
                     end,
                     truncated,
                     mixed,
+                    selection: Default::default(),
                     bounds: Rect::new(x, top + i as f32 * leading, width, leading),
                 }
             })
@@ -920,12 +936,7 @@ impl TextStyle {
         else {
             return 0;
         };
-        let visible = line.visible(text);
-        let map = if let Some(mixed) = &line.mixed {
-            mixed.map(visible)
-        } else if let Ok(metrics) = fonts.ctx.measure_text(0., 0., visible, &p) {
-            LineMap::new(visible, &metrics)
-        } else {
+        let Some(map) = line.selection_map(fonts, text, &p) else {
             return display.source(line.start);
         };
         display.source((line.start + map.hit(x - line.bounds.x)).min(line.end))
@@ -957,22 +968,17 @@ impl TextStyle {
             {
                 let lo = range.start.max(line.start);
                 let hi = range.end.min(line.end);
-                if lo < hi && text.is_char_boundary(lo) && text.is_char_boundary(hi) {
-                    let map = mixed.as_ref().map(|m| m.map(visible)).or_else(|| {
-                        fonts
-                            .ctx
-                            .measure_text(0., 0., visible, &metrics)
-                            .ok()
-                            .map(|m| LineMap::new(visible, &m))
-                    });
-                    if let Some(map) = map {
-                        for (x, w) in map.highlight(lo - line.start..hi - line.start) {
-                            c.rect(
-                                Rect::new(b.x + x, b.y, w, b.h),
-                                1.,
-                                &Paint::color(Color::rgba(107, 135, 255, 115)),
-                            );
-                        }
+                if lo < hi
+                    && text.is_char_boundary(lo)
+                    && text.is_char_boundary(hi)
+                    && let Some(map) = line.selection_map(fonts, text, &metrics)
+                {
+                    for (x, w) in map.highlight(lo - line.start..hi - line.start) {
+                        c.rect(
+                            Rect::new(b.x + x, b.y, w, b.h),
+                            1.,
+                            &Paint::color(Color::rgba(107, 135, 255, 115)),
+                        );
                     }
                 }
             }
