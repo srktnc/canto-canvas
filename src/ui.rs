@@ -12,6 +12,7 @@ mod access;
 mod compiled;
 mod picking;
 mod projection;
+mod rows;
 use crate::{
     motion::{Motion, Visual},
     paint::{Canvas, Color, Paint, Rect},
@@ -121,6 +122,7 @@ pub struct Ui {
     groups: Vec<bool>,
     sparse_groups: HashMap<usize, Vec<usize>>,
     picking: picking::Picking,
+    row_lists: std::collections::HashSet<usize>,
     revision: u64,
     stats: SceneStats,
     fonts: crate::typography::Fonts,
@@ -167,6 +169,7 @@ impl Ui {
             groups: vec![],
             sparse_groups: HashMap::new(),
             picking: Default::default(),
+            row_lists: Default::default(),
             revision: revision(),
             stats: SceneStats::default(),
             tree: TaffyTree::with_capacity(capacity),
@@ -202,7 +205,11 @@ impl Ui {
         );
         self.groups.clear();
         self.sparse_groups.clear();
+        self.row_lists.clear();
         for (i, e) in self.elements.iter().enumerate() {
+            if e.children.len() >= 64 && self.ordered_rows(i) {
+                self.row_lists.insert(i);
+            }
             let mut slots = Vec::new();
             let eligible = e.children.len() >= 16
                 && e.style.layout.overflow.x == taffy::Overflow::Visible
@@ -748,6 +755,9 @@ impl Ui {
         }
         self.revision = revision();
         self.picking.invalidate(self.elements[i].parent);
+        if let Some(p) = self.elements[i].parent {
+            self.row_lists.remove(&p);
+        }
         self.elements[i].dirty = true;
         Some(&mut self.elements[i])
     }
@@ -1042,7 +1052,14 @@ impl Ui {
             && !s.decoration.isolates()
             && clip.x == taffy::Overflow::Visible
             && clip.y == taffy::Overflow::Visible;
-        let mut children = el.children.as_slice();
+        let mut children = if clip.y == taffy::Overflow::Scroll
+            && self.size.is_some()
+            && self.row_lists.contains(&index)
+        {
+            self.visible_rows(index, c)
+        } else {
+            el.children.as_slice()
+        };
         if batch && self.draw_cached(index, c) {
             return;
         }
