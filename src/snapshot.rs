@@ -186,11 +186,10 @@ impl AnimationExport {
                 }
                 let alpha = u32::from(*a);
                 for value in [r, g, b] {
-                    *value = if alpha == 0 {
-                        0
-                    } else {
-                        ((u32::from(*value) * 255 + alpha / 2) / alpha).min(255) as u8
-                    };
+                    *value = (u32::from(*value) * 255 + alpha / 2)
+                        .checked_div(alpha)
+                        .unwrap_or(0)
+                        .min(255) as u8;
                 }
             }
             let width = self.width as usize;
