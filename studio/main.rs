@@ -1192,12 +1192,15 @@ fn main() {
         }
     }
     if graph {
-        if export.is_some() || !open.is_empty() || source || profile || inspect || trace.is_some() {
-            eprintln!("Graph mode accepts only --snapshot");
+        if export.is_some() || open.len() > 1 || source || profile || inspect || trace.is_some() {
+            eprintln!("Graph mode accepts --open FILE.json and --snapshot FILE.png");
             std::process::exit(2)
         }
         if let Some(path) = capture {
-            snapshot(path, 1100, 824, 1., |g| material::Material::new(g, true)).unwrap()
+            snapshot(path, 1100, 824, 1., |g| {
+                material::Material::new(g, true, open.first().map(Path::new))
+            })
+            .unwrap()
         } else {
             window::run_windows(
                 vec![
@@ -1205,7 +1208,7 @@ fn main() {
                         .with_inner_size(winit::dpi::LogicalSize::new(1100, 824))
                         .with_min_inner_size(winit::dpi::LogicalSize::new(800, 740)),
                 ],
-                |g, _| material::Material::new(g, false),
+                |g, _| material::Material::new(g, false, open.first().map(Path::new)),
             )
             .unwrap()
         }

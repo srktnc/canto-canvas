@@ -37,6 +37,85 @@ fn preset() -> Graph {
     g.connect(2, 4);
     g
 }
+const OPS: [&str; 6] = ["Ripple", "Embers", "Iris", "Invert", "Mono", "Posterize"];
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Operation {
+    id: u64,
+    kind: String,
+    at: [f32; 2],
+    source: Option<u64>,
+}
+fn encode(g: &Graph) -> Result<String, String> {
+    let ops = g
+        .nodes
+        .iter()
+        .map(|(&id, n)| Operation {
+            id,
+            kind: n.title.clone(),
+            at: n.at,
+            source: g.source(id),
+        })
+        .collect::<Vec<_>>();
+    serde_json::to_string_pretty(&ops).map_err(|e| e.to_string())
+}
+fn decode(source: &str) -> Result<Graph, String> {
+    let ops: Vec<Operation> = serde_json::from_str(source).map_err(|e| e.to_string())?;
+    if ops.len() > 128 {
+        return Err("128 node limit".into());
+    }
+    let mut g = Graph::default();
+    for op in &ops {
+        if !(if op.id == 4 {
+            op.kind == "Output"
+        } else {
+            OPS.contains(&op.kind.as_str())
+        }) || op.at.iter().any(|n| !n.is_finite() || n.abs() > 1e6)
+            || g.nodes.contains_key(&op.id)
+        {
+            return Err(format!("Invalid material node {}", op.id));
+        }
+        g.nodes.insert(
+            op.id,
+            Node {
+                title: op.kind.clone(),
+                at: op.at,
+            },
+        );
+    }
+    if !g.nodes.contains_key(&4) {
+        return Err("Missing output".into());
+    }
+    for op in ops {
+        if let Some(id) = op.source
+            && !g.connect(id, op.id)
+        {
+            return Err("Missing or cyclic material link".into());
+        }
+    }
+    Ok(g)
+}
+fn read(path: &Path) -> Result<Graph, String> {
+    if fs::metadata(path).map_err(|e| e.to_string())?.len() > 1024 * 1024 {
+        return Err("Graph exceeds 1 MiB".into());
+    }
+    decode(&fs::read_to_string(path).map_err(|e| e.to_string())?)
+}
+fn add(g: &mut Graph, kind: &str, point: [f32; 2]) -> bool {
+    if !OPS.contains(&kind) || g.nodes.len() >= 128 {
+        return false;
+    }
+    let id = (0..).find(|i| !g.nodes.contains_key(i)).unwrap();
+    let at = g.local(point);
+    g.nodes.insert(
+        id,
+        Node {
+            title: kind.into(),
+            at,
+        },
+    );
+    true
+}
 fn compile(g: &Graph) -> Result<String, &'static str> {
     let mut chain = vec![];
     let mut at = 4;
@@ -44,17 +123,31 @@ fn compile(g: &Graph) -> Result<String, &'static str> {
         chain.push(previous);
         at = previous;
     }
-    if !matches!(chain.last(), Some(0 | 1)) {
+    if !matches!(
+        chain
+            .last()
+            .and_then(|id| g.nodes.get(id))
+            .map(|n| n.title.as_str()),
+        Some("Ripple" | "Embers")
+    ) {
         return Err("Connect Ripple or Embers to Output");
     }
     let mut code = SOURCE.to_owned();
     for node in chain.into_iter().rev() {
-        code.push_str(match node {
-            0 | 1 if g.source(node).is_some() => return Err("Source nodes cannot take inputs"),
-            0 => "rgb+=vec3f(.22,.52,.97)*(.5+.5*sin(52.*r+3.*sin(4.*a+t*2.)-t*9.))*exp(-1.5*r);",
-            1 => "rgb+=vec3f(1.,.29,.1)*pow(.5+.5*cos(18.*p.y+4.*sin(8.*p.x+t*4.)),2.)*exp(-r);",
-            2 => "rgb=rgb.zxy*vec3f(1.18,.92,1.37)+vec3f(.32,.05,.07)*(.5+.5*cos(6.*a+t));",
-            3 => "rgb=1.-rgb;",
+        code.push_str(match g.nodes[&node].title.as_str() {
+            "Ripple" | "Embers" if g.source(node).is_some() => {
+                return Err("Source nodes cannot take inputs");
+            }
+            "Ripple" => {
+                "rgb+=vec3f(.22,.52,.97)*(.5+.5*sin(52.*r+3.*sin(4.*a+t*2.)-t*9.))*exp(-1.5*r);"
+            }
+            "Embers" => {
+                "rgb+=vec3f(1.,.29,.1)*pow(.5+.5*cos(18.*p.y+4.*sin(8.*p.x+t*4.)),2.)*exp(-r);"
+            }
+            "Iris" => "rgb=rgb.zxy*vec3f(1.18,.92,1.37)+vec3f(.32,.05,.07)*(.5+.5*cos(6.*a+t));",
+            "Invert" => "rgb=1.-rgb;",
+            "Mono" => "rgb=vec3f(dot(rgb,vec3f(.2126,.7152,.0722)));",
+            "Posterize" => "rgb=floor(clamp(rgb,vec3f(0.),vec3f(1.))*6.)/6.;",
             _ => return Err("Unknown material operation"),
         })
     }
@@ -77,9 +170,15 @@ pub struct Material {
     still: bool,
 }
 impl Material {
-    pub fn new(gpu: &Gpu, still: bool) -> Self {
-        let graph = preset();
-        let last = compile(&graph).unwrap();
+    pub fn new(gpu: &Gpu, still: bool, path: Option<&Path>) -> Self {
+        let graph = path.map_or_else(|| Ok(preset()), read).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(2)
+        });
+        let last = compile(&graph).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(2)
+        });
         let shader = Shader::new(gpu, &last, wgpu::TextureFormat::Rgba8Unorm).unwrap();
         let mut canvas = Canvas::new(gpu);
         let image = shader
@@ -144,7 +243,7 @@ impl Scene for Material {
             self.area=Rect::new(32.,y,r.w-64.,r.h-y-52.);
             c.rect(self.area,16.,&Paint::color(Color::hex("1c1a2f")));
             self.graph.draw(c,self.area);
-            c.text(Rect::new(32.,r.h-48.,r.w-64.,40.),"Drag orange to blue to connect    ·    Click a blue port to disconnect    ·    Scroll to zoom    ·    R to reset    ·    E to export WGSL",c.font(Color::hex("b7b4d0"),13.,450.,false),Align::Left);
+            c.text(Rect::new(32.,r.h-48.,r.w-64.,40.),"1 Ripple   2 Embers   3 Iris   4 Invert   5 Mono   6 Posterize    ·    Del remove    ·    S save   O open   R reset   E WGSL",c.font(Color::hex("b7b4d0"),13.,450.,false),Align::Left);
         })
     }
     fn event(&mut self, w: &Window, event: WindowEvent) {
@@ -176,6 +275,77 @@ impl Scene for Material {
                 };
                 self.graph
                     .zoom_at(self.cursor, 1.1f32.powf(dy.clamp(-8., 8.)))
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state.is_pressed()
+                    && !event.repeat
+                    && matches!(
+                        event.logical_key,
+                        Key::Named(NamedKey::Delete | NamedKey::Backspace)
+                    ) =>
+            {
+                for id in self
+                    .graph
+                    .selected()
+                    .filter(|i| *i != 4)
+                    .collect::<Vec<_>>()
+                {
+                    self.graph.remove(id)
+                }
+                self.refresh = true;
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state.is_pressed()
+                    && !event.repeat
+                    && matches!(
+                        event.logical_key.as_ref(),
+                        Key::Character("1" | "2" | "3" | "4" | "5" | "6" | "s" | "S" | "o" | "O")
+                    ) =>
+            {
+                let Key::Character(k) = event.logical_key.as_ref() else {
+                    unreachable!()
+                };
+                match k {
+                    "s" | "S" => {
+                        use std::io::Write;
+                        if let Some(path) =
+                            FileDialog::new().set_file_name("material.json").save_file()
+                        {
+                            self.status = encode(&self.graph)
+                                .and_then(|data| {
+                                    fs::File::create_new(path)
+                                        .and_then(|mut f| f.write_all(data.as_bytes()))
+                                        .map_err(|e| e.to_string())
+                                })
+                                .map_or_else(|e| e, |_| "Graph saved".into());
+                        }
+                    }
+                    "o" | "O" => {
+                        if let Some(path) = FileDialog::new()
+                            .add_filter("Material", &["json"])
+                            .pick_file()
+                        {
+                            match read(&path) {
+                                Ok(g) => {
+                                    self.graph = g;
+                                    self.refresh = true;
+                                    self.active = false
+                                }
+                                Err(e) => self.status = e,
+                            }
+                        }
+                    }
+                    _ => {
+                        let point = if over(self.cursor, self.area) {
+                            self.cursor
+                        } else {
+                            [32., 32.]
+                        };
+                        if !add(&mut self.graph, OPS[k.parse::<usize>().unwrap() - 1], point) {
+                            self.status = "128 node limit".into()
+                        }
+                    }
+                }
             }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state.is_pressed()
@@ -217,4 +387,18 @@ fn rewiring_changes_code_and_rejects_invalid_source() {
     assert_ne!(compile(&g).unwrap(), initial);
     g.connect(0, 1);
     assert!(compile(&g).is_err());
+}
+
+#[test]
+fn graph_files_preserve_operations_and_reject_bad_links() {
+    let mut g = preset();
+    assert!(add(&mut g, "Mono", [200., 150.]));
+    assert!(add(&mut g, "Posterize", [420., 200.]));
+    assert!(g.connect(2, 5) && g.connect(5, 6) && g.connect(6, 4));
+    let code = compile(&g).unwrap();
+    assert!(code.contains("floor") && code.contains("dot("));
+    let data = encode(&g).unwrap();
+    assert_eq!(compile(&decode(&data).unwrap()).unwrap(), code);
+    assert!(decode(&data.replace("Mono", "Bogus")).is_err());
+    assert!(decode(&data.replace(r#""source": 6"#, r#""source": 4"#)).is_err());
 }

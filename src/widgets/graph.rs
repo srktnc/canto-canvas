@@ -87,7 +87,8 @@ impl Graph {
         self.links.retain(|&k, v| k != id && *v != id);
         self.drag = None
     }
-    fn local(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+    /// Map a viewport-relative position to graph coordinates.
+    pub fn local(&self, [x, y]: [f32; 2]) -> [f32; 2] {
         [(x - self.pan[0]) / self.zoom, (y - self.pan[1]) / self.zoom]
     }
     pub fn zoom_at(&mut self, at: [f32; 2], factor: f32) {

@@ -1,0 +1,7 @@
+[
+    {"id":0,"kind":"Ripple","at":[30,116],"source":null},
+    {"id":1,"kind":"Iris","at":[238,116],"source":0},
+    {"id":2,"kind":"Posterize","at":[446,116],"source":1},
+    {"id":3,"kind":"Invert","at":[654,116],"source":2},
+    {"id":4,"kind":"Output","at":[862,116],"source":3}
+]
