@@ -1,0 +1,11 @@
+Window { background:#10171b; align-items:center; justify-content:center }
+Panel { width:75%; gap:16px; color:#e9f5f2 }
+.kicker { font-size:12px; color:#87e2ba; letter-spacing:2px; font-weight:650 }
+.name { font-family:serif; font-size:44px; height:62px }
+Rail { height:24px; margin-top:12px; border-radius:12px; background:#25363b }
+Marker { width:24px; height:24px; background:#82e9b9; border-radius:12px; animation: travel 1s ease-in-out infinite alternate }
+Ticks { flex-direction:row; justify-content:space-between; font-size:13px; color:#9eb8b3 }
+@keyframes travel {
+  from { transform:translateX(0px); background:#82e9b9 }
+  to { transform:translateX(calc(75vw - 24px)); background:#ffa562 }
+}

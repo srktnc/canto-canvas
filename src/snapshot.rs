@@ -39,6 +39,18 @@ fn encode_snapshot<S: Scene, W: std::io::Write>(
         return Err("invalid snapshot dimensions or scale".into());
     }
     let (gpu, _) = Gpu::try_new(&Instance::default(), None)?;
+    let target = offscreen(&gpu, width, height)?;
+    create(&gpu).render(&gpu, &target, scale);
+    let pixels = read_rgba(&gpu, &target)?;
+    let mut png = png::Encoder::new(sink()?, width, height);
+    png.set_color(png::ColorType::Rgba);
+    let mut writer = png.write_header()?;
+    writer.write_image_data(&pixels)?;
+    writer.finish()?;
+    Ok(())
+}
+
+fn offscreen(gpu: &Gpu, width: u32, height: u32) -> Result<Texture, Box<dyn Error>> {
     if width.max(height) > gpu.device.limits().max_texture_dimension_2d {
         return Err("snapshot exceeds device dimensions".into());
     }
@@ -47,7 +59,7 @@ fn encode_snapshot<S: Scene, W: std::io::Write>(
         height,
         depth_or_array_layers: 1,
     };
-    let target = gpu.device.create_texture(&TextureDescriptor {
+    Ok(gpu.device.create_texture(&TextureDescriptor {
         label: Some("snapshot"),
         size,
         mip_level_count: 1,
@@ -57,15 +69,7 @@ fn encode_snapshot<S: Scene, W: std::io::Write>(
         usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    });
-    create(&gpu).render(&gpu, &target, scale);
-    let pixels = read_rgba(&gpu, &target)?;
-    let mut png = png::Encoder::new(sink()?, width, height);
-    png.set_color(png::ColorType::Rgba);
-    let mut writer = png.write_header()?;
-    writer.write_image_data(&pixels)?;
-    writer.finish()?;
-    Ok(())
+    }))
 }
 
 pub(crate) fn read_rgba(gpu: &Gpu, target: &Texture) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -106,4 +110,162 @@ pub(crate) fn read_rgba(gpu: &Gpu, target: &Texture) -> Result<Vec<u8>, Box<dyn 
         .flat_map(|r| r[..row as usize].iter().copied())
         .collect();
     Ok(pixels)
+}
+
+/// A looping, fixed-rate animated PNG. The caller renders a complete
+/// premultiplied RGBA frame at the supplied time on the same GPU each time.
+#[derive(Clone, Copy, Debug)]
+pub struct AnimationExport {
+    pub width: u32,
+    pub height: u32,
+    pub frames: u32,
+    pub fps: u16,
+}
+
+impl AnimationExport {
+    fn validate(self, gpu: &Gpu) -> Result<(), Box<dyn Error>> {
+        let limit = gpu.device.limits();
+        if self.width == 0 || self.height == 0 || self.fps == 0 || self.frames == 0 {
+            return Err("animation dimensions, frame count and frame rate must be positive".into());
+        }
+        let stride =
+            (u64::from(self.width) * 4).next_multiple_of(u64::from(COPY_BYTES_PER_ROW_ALIGNMENT));
+        if self.width.max(self.height) > limit.max_texture_dimension_2d
+            || stride * u64::from(self.height) > limit.max_buffer_size
+        {
+            return Err("animation exceeds GPU limits".into());
+        }
+        Ok(())
+    }
+
+    /// Write a new file without overwriting an existing export. Remove an
+    /// incomplete file if rendering or encoding fails.
+    pub fn write_new(
+        self,
+        gpu: &Gpu,
+        path: impl AsRef<Path>,
+        render: impl FnMut(&Texture, std::time::Duration) -> Result<(), Box<dyn Error>>,
+    ) -> Result<(), Box<dyn Error>> {
+        self.validate(gpu)?;
+        let path = path.as_ref();
+        let file = File::create_new(path)?;
+        let result = self.write_to(gpu, BufWriter::new(file), render);
+        if result.is_err() {
+            let _ = std::fs::remove_file(path);
+        }
+        result
+    }
+
+    /// Stream a complete APNG to a caller-owned sink. The frame clock
+    /// samples [0, frames/fps) independently of actual rendering time.
+    pub fn write_to(
+        self,
+        gpu: &Gpu,
+        mut sink: impl std::io::Write,
+        mut render: impl FnMut(&Texture, std::time::Duration) -> Result<(), Box<dyn Error>>,
+    ) -> Result<(), Box<dyn Error>> {
+        self.validate(gpu)?;
+        let target = offscreen(gpu, self.width, self.height)?;
+        let mut encoder = png::Encoder::new(&mut sink, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_compression(png::Compression::Fast);
+        encoder.set_animated(self.frames, 0)?;
+        encoder.set_frame_delay(1, self.fps)?;
+        encoder.set_blend_op(png::BlendOp::Source)?;
+        encoder.set_dispose_op(png::DisposeOp::None)?;
+        encoder.validate_sequence(true);
+        let mut writer = encoder.write_header()?;
+        for frame in 0..self.frames {
+            let time = std::time::Duration::from_secs_f64(f64::from(frame) / f64::from(self.fps));
+            render(&target, time)?;
+            let mut pixels = read_rgba(gpu, &target)?;
+            for [r, g, b, a] in pixels.as_chunks_mut::<4>().0 {
+                if *a == 255 {
+                    continue;
+                }
+                let alpha = u32::from(*a);
+                for value in [r, g, b] {
+                    *value = if alpha == 0 {
+                        0
+                    } else {
+                        ((u32::from(*value) * 255 + alpha / 2) / alpha).min(255) as u8
+                    };
+                }
+            }
+            writer.write_image_data(&pixels)?;
+        }
+        writer.finish()?;
+        sink.flush()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn failed_exports_leave_no_file_and_alpha_is_straight() {
+        let (gpu, _) = Gpu::new(&Instance::default(), None);
+        let dest = std::env::temp_dir().join(format!("canto-failed-{}.apng", std::process::id()));
+        let export = AnimationExport {
+            width: 17,
+            height: 3,
+            frames: 3,
+            fps: 2,
+        };
+        for invalid in [
+            AnimationExport { fps: 0, ..export },
+            AnimationExport { width: 0, ..export },
+            AnimationExport {
+                frames: 0,
+                ..export
+            },
+        ] {
+            assert!(invalid.write_new(&gpu, &dest, |_, _| panic!()).is_err());
+            assert!(!dest.exists());
+        }
+        let mut canvas = crate::paint::Canvas::new(&gpu);
+        assert!(
+            export
+                .write_new(&gpu, &dest, |target, t| {
+                    if !t.is_zero() {
+                        return Err("intentional interruption".into());
+                    }
+                    canvas.frame(&gpu, target, 1., |_, _| {});
+                    Ok(())
+                })
+                .is_err()
+        );
+        assert!(!dest.exists());
+        let mut bytes = vec![];
+        let mut samples = vec![];
+        export
+            .write_to(&gpu, &mut bytes, |target, t| {
+                samples.push(t.as_millis());
+                canvas.transparent_frame(&gpu, target, 1., |c, r| {
+                    if t.is_zero() {
+                        c.rect(
+                            r,
+                            0.,
+                            &crate::paint::Paint::color(crate::paint::Color::rgba(255, 0, 0, 128)),
+                        );
+                    }
+                });
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(samples, [0, 500, 1000]);
+        use image::AnimationDecoder;
+        let frames = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))
+            .unwrap()
+            .apng()
+            .unwrap()
+            .into_frames()
+            .collect_frames()
+            .unwrap();
+        assert_eq!(frames[0].buffer().get_pixel(8, 1).0, [255, 0, 0, 128]);
+        assert_eq!(frames[1].buffer().get_pixel(8, 1).0, [0, 0, 0, 0]);
+        assert_eq!(frames[2].buffer(), frames[1].buffer());
+    }
 }

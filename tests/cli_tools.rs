@@ -185,3 +185,57 @@ fn local_components_are_pinned_and_never_overwritten() {
     assert_eq!(result["props"]["gain"], 0.75);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn fixed_rate_animation_uses_props_timing_and_fresh_output() {
+    use image::AnimationDecoder;
+    let dir = std::env::temp_dir().join(format!("canto-animation-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let dest = dir.join("motion.png");
+    let args = [
+        "animate",
+        "examples/export/view.ui",
+        "examples/export/view.css",
+        dest.to_str().unwrap(),
+        "--size",
+        "640x360",
+        "--fps",
+        "4",
+        "--frames",
+        "8",
+        "--props",
+        "examples/export/view.props.json",
+    ];
+    let report = canto(&args, true);
+    assert_eq!(report["frames"], 8);
+    let original = fs::read(&dest).unwrap();
+    let frames = image::codecs::png::PngDecoder::new(std::io::Cursor::new(&original))
+        .unwrap()
+        .apng()
+        .unwrap()
+        .into_frames()
+        .collect_frames()
+        .unwrap();
+    assert_eq!(frames.len(), 8);
+    for f in &frames {
+        let (num, den) = f.delay().numer_denom_ms();
+        assert_eq!(num, 250 * den);
+        assert_eq!(f.buffer().dimensions(), (640, 360));
+    }
+    let rail = |i: usize, x| frames[i].buffer().get_pixel(x, 215).0;
+    assert!(rail(0, 92)[1] > 180);
+    assert!(rail(4, 548)[0] > 180);
+    assert_eq!(rail(0, 548), rail(4, 92));
+    assert_eq!(frames[2].buffer(), frames[6].buffer());
+    assert!(
+        !Command::new(env!("CARGO_BIN_EXE_canto"))
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(fs::read(&dest).unwrap(), original);
+    fs::remove_dir_all(dir).unwrap();
+}

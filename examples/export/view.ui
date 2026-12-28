@@ -1,0 +1,10 @@
+<Component props="title:String">
+  <Window>
+    <Panel>
+      <Text class="kicker">CANTO   /   MOTION STUDY</Text>
+      <Text class="name">{title}</Text>
+      <Rail><Marker/></Rail>
+      <Ticks><Text>00.00</Text><Text>02.00 s</Text></Ticks>
+    </Panel>
+  </Window>
+</Component>

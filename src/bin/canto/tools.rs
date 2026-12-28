@@ -138,3 +138,56 @@ pub fn fix(view: &str, css: &str, out: &str) -> Result<()> {
     println!("{}", json!({"output":out,"corrections":edits}));
     Ok(())
 }
+
+pub fn animate(view: &str, css: &str, path: &str, args: &[&str]) -> Result<()> {
+    use canto_canvas::{AnimationExport, paint::Canvas, window::Gpu};
+    if !matches!(
+        Path::new(path).extension().and_then(|v| v.to_str()),
+        Some("png" | "apng")
+    ) {
+        return Err("expected a new .png or .apng file".into());
+    }
+    let (pairs, tail) = args.as_chunks::<2>();
+    if !tail.is_empty() {
+        return Err("missing option value".into());
+    }
+    let (mut fps, mut frames) = (None, None);
+    let mut options = vec![];
+    for pair in pairs {
+        match pair {
+            ["--frames", value] if frames.is_none() => frames = Some(value.parse::<u32>()?),
+            ["--fps", value] if fps.is_none() => fps = Some(value.parse::<u16>()?),
+            ["--props" | "--size", _] => options.extend_from_slice(pair),
+            _ => return Err(format!("unexpected or repeated option {}", pair[0]).into()),
+        }
+    }
+    let frames = frames
+        .filter(|v| (1..=36000).contains(v))
+        .ok_or("expected --frames 1..36000")?;
+    let fps = fps
+        .filter(|v| (1..=240).contains(v))
+        .ok_or("expected --fps 1..240")?;
+    let View {
+        mut ui,
+        width,
+        height,
+        ..
+    } = View::load(view, css, &options)?;
+    let (gpu, _) = Gpu::try_new(&wgpu::Instance::default(), None)?;
+    let mut canvas = Canvas::new(&gpu);
+    AnimationExport {
+        width,
+        height,
+        frames,
+        fps,
+    }
+    .write_new(&gpu, path, |target, time| {
+        canvas.frame(&gpu, target, 1., |c, _| ui.draw_at(c, time, |_, _| {}));
+        Ok(())
+    })?;
+    println!(
+        "{}",
+        json!({"output":path,"width":width,"height":height,"frames":frames,"fps":fps})
+    );
+    Ok(())
+}

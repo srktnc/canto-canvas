@@ -34,6 +34,7 @@ const HELP: &str = "Canto Canvas
   canto recipe [mixer|queue|settings|library]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
+  canto animate VIEW.ui STYLE.css NEW.png --frames 120 --fps 30 [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
@@ -304,6 +305,7 @@ fn cli() -> Result<()> {
             println!("Validated {} input files", generated.dependencies.len());
         }
         ["open", view, css, options @ ..] => tools::View::load(view, css, options)?.open()?,
+        ["animate", view, css, out, options @ ..] => tools::animate(view, css, out, options)?,
         ["snapshot", view, css, out, options @ ..] => {
             tools::View::load(view, css, options)?.snapshot(out)?
         }
