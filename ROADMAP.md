@@ -138,7 +138,7 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 97 | Repeated includes with prop remapping and instance prefixes | Local ID selectors must use final IDs. Caller slots keep their scope. |
 | 98 | Interpreted reactive snapshots with typed JSON values | Data updates rebuild a snapshot. |
 | 99 | Two-way slider and checked values through native app events | Button and Slider only. |
-| 100 | Conditional rendering and nested keyed identity | Lists of strings. Structural selectors remain restricted. |
+| 100 | Conditional rendering and nested keyed identity | String lists and [typed object rows](docs/ui-language.md#typed-row-lists). Structural selectors remain restricted. |
 | 101 | Inline CSS in generated and interpreted node streams | Compile-time validation uses sample sizes. |
 | 102 | Root theme presets and design token overrides | Theme belongs to the whole component. |
 | 103 | Responsive validation across four sizes and custom CLI sizes with data | These checks cannot prove every layout. |

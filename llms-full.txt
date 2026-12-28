@@ -15,6 +15,8 @@
 
 Use a single visual root. Declare props on Component. Pass bare names to if, each, bind-value and bind-checked. Use braces in text. Escape XML punctuation. Buttons and sliders require unique IDs. Use key on every repeated ancestor of an ID. Use uppercase Rust variant names for on-click and on-slide. The host implements those named events. Put CSS in a separate file or a scoped Style inside Component. Static XML, component programs and custom Canvas widgets are distinct APIs.
 
+For object arrays, declare `<Prop name="books" type="rows" fields="id:String,title:String"/>` and use `<Text each="book in books" key="book.id">{book.title}</Text>` below the root. See `canto recipe library` for a complete replay.
+
 ## Validation
 
 Run canto schema before choosing properties. Use canto check app.ui style.css --json and canto schema app.ui style.css to verify the template and model. Use canto tree app.ui style.css --props app.props.json --size 960x640 to inspect real geometry. Use canto snapshot app.ui style.css preview.png --props app.props.json for a new PNG. Change output names between captures. Direct previews omit host-provided Rust callbacks and external GPU content.
@@ -38,7 +40,7 @@ Canto Canvas
   canto registry add DIRECTORY name@1.0.0 VIEW.ui STYLE.css
   canto registry list DIRECTORY
   canto registry install DIRECTORY name@1.0.0 NEW_FOLDER
-  canto recipe [mixer|queue|settings]
+  canto recipe [mixer|queue|settings|library]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
@@ -69,6 +71,30 @@ Use String, bool, i32, u32, usize, f32 or strings. The last type maps to a vecto
 
 Compile with `canto check app.ui style.css` or `compiler::compile_file`. Plain `Ui::parse` loads static XML and does not evaluate component directives. See [components](components.md) for template and event APIs.
 
+## Typed row lists
+
+Declare an object array with a standalone Prop. Give each record an independent string key so names and positions can change without changing the control ID.
+
+```xml
+<Component>
+  <Prop name="tasks" type="rows" fields="id:String, title:String, done:bool, count:u32"/>
+  <Window>
+    <Row each="task in tasks" key="task.id">
+      <Button id="open" on-click="Open">{task.title} ({task.count})</Button>
+      <Text if="task.done">Complete</Text>
+    </Row>
+  </Window>
+</Component>
+```
+
+```json
+{"tasks":[{"id":"t1","title":"Proofread","done":false,"count":3}]}
+```
+
+The generated Rust property is `tasks: Vec<TasksRow>`. Row fields accept String, bool, i32, u32, usize and f32. Supply every field exactly once in the declaration and provide an exact object shape in JSON. The interpreter checks numeric ranges. A field in an if condition must be bool. A key must reference a unique nonblank String field of the current row. Key checks include rows hidden by a row condition. IDs need a key on every enclosing loop.
+
+Use `row_keys(&event.target, "open")` to identify the record in a callback. Update its data and reconcile. Two-way bindings inside a repeated row remain unsupported. Field access is limited to one level. Nested loops can refer to enclosing rows and iterate other top-level lists. Try `canto recipe library` to obtain a complete example.
+
 ## Included components
 
 `<Include src="panel.ui" prefix="left" prop-title="heading"/>` maps the included title prop to a declared heading prop of the same type in the caller. An ID such as save becomes left-save. Prefixes compose across nested includes. Use classes for shared component styles, since literal ID selectors still refer to final IDs. Unmapped props retain the shared-name behavior. Default children and named Fill content belong to the caller.
@@ -93,6 +119,7 @@ Run `canto check tests/inline/view.ui tests/inline/view.css --sizes 320x600,1440
     "name",
     "type",
     "props",
+    "fields",
     "theme",
     "prefix",
     "bind-checked",

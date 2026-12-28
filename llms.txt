@@ -15,6 +15,8 @@
 
 Use a single visual root. Declare props on Component. Pass bare names to if, each, bind-value and bind-checked. Use braces in text. Escape XML punctuation. Buttons and sliders require unique IDs. Use key on every repeated ancestor of an ID. Use uppercase Rust variant names for on-click and on-slide. The host implements those named events. Put CSS in a separate file or a scoped Style inside Component. Static XML, component programs and custom Canvas widgets are distinct APIs.
 
+For object arrays, declare `<Prop name="books" type="rows" fields="id:String,title:String"/>` and use `<Text each="book in books" key="book.id">{book.title}</Text>` below the root. See `canto recipe library` for a complete replay.
+
 ## Validation
 
 Run canto schema before choosing properties. Use canto check app.ui style.css --json and canto schema app.ui style.css to verify the template and model. Use canto tree app.ui style.css --props app.props.json --size 960x640 to inspect real geometry. Use canto snapshot app.ui style.css preview.png --props app.props.json for a new PNG. Change output names between captures. Direct previews omit host-provided Rust callbacks and external GPU content.

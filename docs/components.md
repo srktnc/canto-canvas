@@ -88,11 +88,11 @@ The imported `panel.ui` can provide a default slot and named slots. Slot content
 </Component>
 ```
 
-Supported props are `String`, `i32`, `u32`, `usize`, `f32`, `bool` and `Vec<String>`. Escape angle brackets in XML attributes. Included fragments share the component's prop namespace. Use simple prop names in text, `bind-value` on a Slider and `bind-checked` on a Button. Other dynamic attributes and arbitrary Rust expressions are unsupported. Avoid sibling or position-dependent selectors with conditional or repeated nodes. Scoped styles take ordinary rules. Put at-rules in the global stylesheet.
+Supported props are `String`, `i32`, `u32`, `usize`, `f32`, `bool` and `Vec<String>`. For lists of typed objects use [row fields](ui-language.md#typed-row-lists) on a standalone Prop. Escape angle brackets in XML attributes. Included fragments share the component's prop namespace. Use simple prop names in text, `bind-value` on a Slider and `bind-checked` on a Button. Other dynamic attributes and arbitrary Rust expressions are unsupported. Avoid sibling or position-dependent selectors with conditional or repeated nodes. Scoped styles take ordinary rules. Put at-rules in the global stylesheet.
 
 ## Reactive conditions and keyed lists
 
-The compiler emits both `render(&props)` for snapshots and `reconcile(&props, previous)` for mounted views. Give each loop a key when its body contains IDs or interactive controls. The key is the current string item and must be unique and nonblank within its list. Unkeyed loops still accept duplicate values and require ID-free bodies.
+The compiler emits both `render(&props)` for snapshots and `reconcile(&props, previous)` for mounted views. Give each loop a key when its body contains IDs or interactive controls. The key is the current string item or a String field from a typed row. It must be unique and nonblank within its list. Unkeyed loops still accept duplicate values and require ID-free bodies.
 
 ```xml
 <Component>
@@ -187,7 +187,7 @@ canto interact recipes/mixer/view.ui recipes/mixer/view.css recipes/mixer/steps.
 canto compare reference.png actual.png --tolerance 4 --max-changed 10 --diff changes.png
 ```
 
-Interact accepts an array of 1–256 steps. Each step has an op. Click and focus take a control id. Slide takes id and value in [0,1]. Key accepts a key name and optional shift. Expect takes id and one or more of text, checked, value, focused and exists. Spell op values in lowercase. See [mixer](../recipes/mixer/steps.json), [queue](../recipes/queue/steps.json) and [settings](../recipes/settings/steps.json). Named callbacks are reported but application Rust is never invoked. Binding updates render a new snapshot with preserved state. Failed assertions stop execution without rolling back earlier interactions.
+Interact accepts an array of 1–256 steps. Each step has an op. Click and focus take a control id. Slide takes id and value in [0,1]. Key accepts a key name and optional shift. Expect takes id and one or more of text, checked, value, focused and exists. Spell op values in lowercase. See [mixer](../recipes/mixer/steps.json), [queue](../recipes/queue/steps.json) [settings](../recipes/settings/steps.json) and [library](../recipes/library/steps.json). Named callbacks are reported but application Rust is never invoked. Binding updates render a new snapshot with preserved state. Failed assertions stop execution without rolling back earlier interactions.
 
 Compare requires matching PNG dimensions. A pixel counts when the largest absolute RGBA channel difference exceeds tolerance. The JSON bounds are x, y, width and height in pixels. Diff writes a new transparent PNG with changed pixels highlighted. An exceeded budget returns a failing exit status. Use identical font availability, scale, dimensions and animation time for reproducible baselines.
 

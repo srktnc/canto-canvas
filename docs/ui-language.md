@@ -15,6 +15,30 @@ Use String, bool, i32, u32, usize, f32 or strings. The last type maps to a vecto
 
 Compile with `canto check app.ui style.css` or `compiler::compile_file`. Plain `Ui::parse` loads static XML and does not evaluate component directives. See [components](components.md) for template and event APIs.
 
+## Typed row lists
+
+Declare an object array with a standalone Prop. Give each record an independent string key so names and positions can change without changing the control ID.
+
+```xml
+<Component>
+  <Prop name="tasks" type="rows" fields="id:String, title:String, done:bool, count:u32"/>
+  <Window>
+    <Row each="task in tasks" key="task.id">
+      <Button id="open" on-click="Open">{task.title} ({task.count})</Button>
+      <Text if="task.done">Complete</Text>
+    </Row>
+  </Window>
+</Component>
+```
+
+```json
+{"tasks":[{"id":"t1","title":"Proofread","done":false,"count":3}]}
+```
+
+The generated Rust property is `tasks: Vec<TasksRow>`. Row fields accept String, bool, i32, u32, usize and f32. Supply every field exactly once in the declaration and provide an exact object shape in JSON. The interpreter checks numeric ranges. A field in an if condition must be bool. A key must reference a unique nonblank String field of the current row. Key checks include rows hidden by a row condition. IDs need a key on every enclosing loop.
+
+Use `row_keys(&event.target, "open")` to identify the record in a callback. Update its data and reconcile. Two-way bindings inside a repeated row remain unsupported. Field access is limited to one level. Nested loops can refer to enclosing rows and iterate other top-level lists. Try `canto recipe library` to obtain a complete example.
+
 ## Included components
 
 `<Include src="panel.ui" prefix="left" prop-title="heading"/>` maps the included title prop to a declared heading prop of the same type in the caller. An ID such as save becomes left-save. Prefixes compose across nested includes. Use classes for shared component styles, since literal ID selectors still refer to final IDs. Unmapped props retain the shared-name behavior. Default children and named Fill content belong to the caller.
