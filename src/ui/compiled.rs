@@ -60,14 +60,13 @@ impl Ui {
         if nodes.is_empty() {
             return Err("empty compiled view".into());
         }
-        let mut ui = Self::empty(Sheet::parse(css)?);
+        let mut ui = Self::empty(Sheet::parse(css)?, nodes.len());
         for &(i, style) in inline {
             if i >= nodes.len() {
                 return Err(format!("invalid inline node {i}"));
             }
             ui.retain_inline(i, style)?;
         }
-        ui.elements.reserve(nodes.len());
         let mut ancestors = Vec::<usize>::new();
         for element in nodes {
             let i = ui.elements.len();

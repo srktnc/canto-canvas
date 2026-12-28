@@ -148,13 +148,15 @@ impl Ui {
         let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
         let mut sheet = Sheet::parse(css)?;
         sheet.filters = crate::visual::Filters::parse(svg)?;
-        let mut ui = Self::empty(sheet);
+        let mut ui = Self::empty(sheet, doc.descendants().filter(|n| n.is_element()).count());
         ui.build(doc.root_element(), None)?;
         ui.cascade.xml = true;
         ui.refresh_dynamic();
         Ok(ui)
     }
-    fn empty(sheet: Sheet) -> Self {
+    // Generated pseudo-elements can still grow both stores beyond the
+    // initial element count. Keep text and comment nodes out of the estimate.
+    fn empty(sheet: Sheet, capacity: usize) -> Self {
         Self {
             scrolling: None,
             index: HashMap::new(),
@@ -162,7 +164,7 @@ impl Ui {
             groups: vec![],
             revision: revision(),
             stats: SceneStats::default(),
-            tree: TaffyTree::new(),
+            tree: TaffyTree::with_capacity(capacity),
             fonts: Default::default(),
             paragraphs: HashMap::new(),
             selection: None,
@@ -172,7 +174,7 @@ impl Ui {
             focus_visible: false,
             dark: true,
             focus: None,
-            elements: vec![],
+            elements: Vec::with_capacity(capacity),
             size: None,
             text_viewport: None,
             hover: None,

@@ -127,7 +127,7 @@ impl Ui {
         let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
         let mut sheet = Sheet::parse(css)?;
         sheet.warnings = Some(Default::default());
-        let mut ui = Self::empty(sheet);
+        let mut ui = Self::empty(sheet, doc.descendants().filter(|n| n.is_element()).count());
         ui.build(doc.root_element(), None)?;
         ui.cascade.xml = true;
         ui.refresh_dynamic();
