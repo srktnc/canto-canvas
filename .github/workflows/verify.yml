@@ -31,6 +31,9 @@ jobs:
       - name: GPU checks with Mesa software Vulkan
         if: runner.os == 'Linux'
         run: cargo test --locked --all-features --lib --bin canto-mcp --bin canto-studio --example portable --example viewport3d --example dock_windows --example curve_studio --test cli_tools -- --ignored --test-threads=1
+      - name: Check repeated and animated frames on software Vulkan
+        if: runner.os == 'Linux'
+        run: cargo run --locked --example rhi_probe -- vulkan
       - name: Check native X11 and Wayland presentation
         if: runner.os == 'Linux'
         run: sh tools/linux-surfaces.sh

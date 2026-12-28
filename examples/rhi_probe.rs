@@ -4,7 +4,16 @@ use canto_render::Boxes;
 use std::{fs, time::Instant};
 
 fn main() {
-    let (g, adapter) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    let requested = std::env::args().nth(1);
+    desc.backends = match requested.as_deref() {
+        Some("vulkan") => wgpu::Backends::VULKAN,
+        Some("dx12") => wgpu::Backends::DX12,
+        Some("metal") => wgpu::Backends::METAL,
+        None => desc.backends,
+        _ => panic!("expected metal, vulkan or dx12"),
+    };
+    let (g, adapter) = Gpu::new(&wgpu::Instance::new(desc), None);
     eprintln!("{:?}", adapter.get_info());
     let mut canvas = Canvas::new(&g);
     let surface = Viewport3D::new(&g, &mut canvas, "probe", [1280, 800]).unwrap();
@@ -13,6 +22,7 @@ fn main() {
     let sx = 2. / 1280.;
     let sy = -2. / 800.;
     for case in ["static", "group", "tiles"] {
+        let mut first = Vec::new();
         let mut boxes = Boxes::default();
         let mut samples = Vec::with_capacity(120);
         for frame in 0..140 {
@@ -75,11 +85,17 @@ fn main() {
                 samples.push(elapsed);
             }
             if matches!(frame, 0 | 13 | 19) {
-                fs::write(
-                    format!("target/sprint/wgpu-{case}-{frame}.rgba"),
-                    surface.read_rgba(&g).unwrap(),
-                )
-                .unwrap();
+                let pixels = surface.read_rgba(&g).unwrap();
+                assert_eq!(pixels.len(), 1280 * 800 * 4);
+                assert_eq!(&pixels[..4], &[0, 0, 0, 255]);
+                let center = (70 * 1280 + 53) * 4;
+                assert_eq!(&pixels[center..center + 4], &[51, 153, 255, 255]);
+                if frame == 0 {
+                    first.clone_from(&pixels);
+                } else {
+                    assert_eq!(first == pixels, frame == 13 || case == "static");
+                }
+                fs::write(format!("target/sprint/wgpu-{case}-{frame}.rgba"), pixels).unwrap();
             }
         }
         samples.sort_by(f64::total_cmp);
