@@ -124,3 +124,64 @@ fn pixel_diff_reports_exact_bounds_threshold_and_alpha() {
     assert_eq!(canto(&["compare", a, a], true)["bounds"], Value::Null);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn local_components_are_pinned_and_never_overwritten() {
+    let dir = std::env::temp_dir().join(format!("canto-registry-{}", std::process::id()));
+    let out = dir.join("vendor");
+    let registry = dir.to_str().unwrap();
+    let package = "mixer@1.2.0";
+    let add = [
+        "registry",
+        "add",
+        registry,
+        package,
+        "recipes/mixer/view.ui",
+        "recipes/mixer/view.css",
+    ];
+    canto(&add, true);
+    assert_eq!(canto(&["registry", "list", registry], true)[0], package);
+    let install = [
+        "registry",
+        "install",
+        registry,
+        package,
+        out.to_str().unwrap(),
+    ];
+    canto(&install, true);
+    assert_eq!(
+        fs::read_to_string(out.join("canto.lock")).unwrap().trim(),
+        package
+    );
+    assert_eq!(
+        fs::read(out.join("view.ui")).unwrap(),
+        include_bytes!("../recipes/mixer/view.ui")
+    );
+    for a in [
+        &add[..],
+        &install[..],
+        &["registry", "install", registry, "../x@1.0.0", registry],
+    ] {
+        assert!(
+            !Command::new(env!("CARGO_BIN_EXE_canto"))
+                .args(a)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let result = canto(
+        &[
+            "interact",
+            out.join("view.ui").to_str().unwrap(),
+            out.join("view.css").to_str().unwrap(),
+            "recipes/mixer/steps.json",
+            "--props",
+            "recipes/mixer/view.props.json",
+        ],
+        true,
+    );
+    assert_eq!(result["props"]["gain"], 0.75);
+    fs::remove_dir_all(dir).unwrap();
+}

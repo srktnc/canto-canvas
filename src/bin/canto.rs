@@ -5,6 +5,8 @@ mod compare;
 mod lsp;
 #[path = "canto/reference.rs"]
 mod reference;
+#[path = "canto/registry.rs"]
+mod registry;
 #[path = "canto/tools.rs"]
 mod tools;
 use canto_canvas::compiler;
@@ -26,6 +28,9 @@ const HELP: &str = "Canto Canvas
   canto interact VIEW.ui STYLE.css STEPS.json [--props data.json] [--size 960x640]
   canto compare REFERENCE.png ACTUAL.png [--tolerance N] [--max-changed N] [--diff NEW.png]
   canto docs [quick|ui|css|runtime|all|Button|Slider]
+  canto registry add DIRECTORY name@1.0.0 VIEW.ui STYLE.css
+  canto registry list DIRECTORY
+  canto registry install DIRECTORY name@1.0.0 NEW_FOLDER
   canto recipe [mixer|queue|settings]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
@@ -308,6 +313,7 @@ fn cli() -> Result<()> {
             println!("{}", tools::View::load(view, css, args)?.interact(steps)?)
         }
         ["compare", reference, actual, args @ ..] => compare::run(reference, actual, args)?,
+        ["registry", args @ ..] => registry::run(args)?,
         ["recipe"] => println!("{}", serde_json::json!(compiler::recipes::NAMES)),
         ["recipe", name] => println!(
             "{}",
