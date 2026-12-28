@@ -155,6 +155,7 @@ struct Wrap {
     width: Option<f32>,
     text: String,
     lines: Rc<[Range<usize>]>,
+    placement: RefCell<Option<Placement>>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -753,6 +754,7 @@ impl TextStyle {
                 revision: fonts.revision,
                 text: text.into(),
                 lines: lines.clone(),
+                placement: Default::default(),
             })));
         }
         lines
@@ -785,26 +787,51 @@ impl TextStyle {
 }
 
 // Byte offsets refer to the source string, including for an ellipsized line.
-struct TextLine<'a> {
+struct TextLine {
     start: usize,
     end: usize,
-    visible: Cow<'a, str>,
+    truncated: Option<String>,
+    mixed: Option<MixedLine>,
     bounds: Rect,
+}
+impl TextLine {
+    fn visible<'a>(&'a self, text: &'a str) -> &'a str {
+        self.truncated
+            .as_deref()
+            .unwrap_or_else(|| &text[self.start..self.end])
+    }
+}
+struct Placement {
+    rect: [f32; 4],
+    align: Align,
+    lines: Rc<[TextLine]>,
 }
 
 impl TextStyle {
-    fn positioned<'a>(
+    fn positioned(
         &self,
         fonts: &Fonts,
         r: Rect,
-        text: &'a str,
+        text: &str,
         p: &Paint,
         align: Align,
-    ) -> Vec<TextLine<'a>> {
+    ) -> Rc<[TextLine]> {
         let lines = self.lines(fonts, text, p, Some(r.w));
+        // The wrap already keys text, font revision, size, weight and width.
+        // Oversized input bypasses it and must never reuse a prior placement.
+        let wrap = self.wrap_cache.borrow();
+        let cached = wrap.as_ref().filter(|w| Rc::ptr_eq(&w.lines, &lines));
+        let rect = [r.x, r.y, r.w, r.h];
+        if let Some(w) = cached
+            && let Some(layout) = w.placement.borrow().as_ref()
+            && layout.rect == rect
+            && layout.align == align
+        {
+            return Rc::clone(&layout.lines);
+        }
         let leading = self.leading(p.font_size());
         let top = r.y + (r.h - lines.len() as f32 * leading).max(0.) * 0.5;
-        lines
+        let positioned: Rc<[TextLine]> = lines
             .iter()
             .enumerate()
             .map(|(i, range)| {
@@ -822,8 +849,11 @@ impl TextStyle {
                 };
                 let mut end = range.end;
                 let original = &text[range.clone()];
-                let mut width = fonts.width(original, p);
-                let visible = if (self.ellipsis && width > r.w)
+                let mut mixed = fonts.mixed(original, p);
+                let mut width = mixed
+                    .as_ref()
+                    .map_or_else(|| fonts.text_width(original, p), |m| m.width);
+                let truncated = if (self.ellipsis && width > r.w)
                     || (self.block_ellipsis && last && range.end < text.len())
                 {
                     let available = r.w - fonts.width("…", p);
@@ -845,10 +875,13 @@ impl TextStyle {
                     } else {
                         format!("{short}…")
                     };
-                    width = fonts.width(&line, p);
-                    Cow::Owned(line)
+                    mixed = fonts.mixed(&line, p);
+                    width = mixed
+                        .as_ref()
+                        .map_or_else(|| fonts.text_width(&line, p), |m| m.width);
+                    Some(line)
                 } else {
-                    Cow::Borrowed(original)
+                    None
                 };
                 let x = match align {
                     Align::Left => r.x,
@@ -858,11 +891,20 @@ impl TextStyle {
                 TextLine {
                     start: range.start,
                     end,
-                    visible,
+                    truncated,
+                    mixed,
                     bounds: Rect::new(x, top + i as f32 * leading, width, leading),
                 }
             })
-            .collect()
+            .collect();
+        if let Some(w) = cached {
+            w.placement.replace(Some(Placement {
+                rect,
+                align,
+                lines: Rc::clone(&positioned),
+            }));
+        }
+        positioned
     }
 
     /// Return the nearest grapheme boundary for selection in logical coordinates.
@@ -878,8 +920,8 @@ impl TextStyle {
         else {
             return 0;
         };
-        let visible = &line.visible;
-        let map = if let Some(mixed) = fonts.mixed(visible, &p) {
+        let visible = line.visible(text);
+        let map = if let Some(mixed) = &line.mixed {
             mixed.map(visible)
         } else if let Ok(metrics) = fonts.ctx.measure_text(0., 0., visible, &p) {
             LineMap::new(visible, &metrics)
@@ -903,19 +945,19 @@ impl TextStyle {
         let selection = selection.map(|r| display.visible(r.start)..display.visible(r.end));
         let metrics = self.paint(fonts, None, s.size, s.weight, s.color);
         let paint = self.paint(fonts, Some(c), s.size, s.weight, s.color);
-        for line in self.positioned(fonts, r, text, &metrics, s.align) {
-            if line.visible.is_empty() {
+        for line in self.positioned(fonts, r, text, &metrics, s.align).iter() {
+            let visible = line.visible(text);
+            if visible.is_empty() {
                 continue;
             }
             let b = line.bounds;
-            let mixed = fonts.mixed(&line.visible, &metrics);
+            let mixed = &line.mixed;
             if self.selectable
                 && let Some(range) = &selection
             {
                 let lo = range.start.max(line.start);
                 let hi = range.end.min(line.end);
                 if lo < hi && text.is_char_boundary(lo) && text.is_char_boundary(hi) {
-                    let visible = &line.visible;
                     let map = mixed.as_ref().map(|m| m.map(visible)).or_else(|| {
                         fonts
                             .ctx
@@ -935,11 +977,11 @@ impl TextStyle {
                 }
             }
             if let Some(mixed) = mixed {
-                mixed.draw(c, b, &line.visible, &paint, Some(s));
+                mixed.draw(c, b, visible, &paint, Some(s));
             } else {
                 s.decoration
-                    .text_shadows(c, b, &line.visible, &paint, Align::Left);
-                c.text(b, &line.visible, paint.clone(), Align::Left);
+                    .text_shadows(c, b, visible, &paint, Align::Left);
+                c.text(b, visible, paint.clone(), Align::Left);
             }
             if self.decoration.custom() {
                 let mid = b.y + b.h * 0.5;
@@ -1104,9 +1146,51 @@ mod tests {
         let width = fonts.width("e\u{301}…", &p) + 0.2;
         let r = Rect::new(0., 0., width, 30.);
         let lines = t.positioned(&fonts, r, text, &p, Align::Left);
-        assert_eq!(&*lines[0].visible, "e\u{301}…");
+        assert_eq!(lines[0].visible(text), "e\u{301}…");
         assert_eq!(t.index_at(&fonts, r, text, &s, -20., 0.), 0);
         assert_eq!(t.index_at(&fonts, r, text, &s, 999., 0.), 3);
+    }
+
+    #[test]
+    fn placement_tracks_text_metrics_font_revision_and_bounds() {
+        let mut fonts = Fonts::default();
+        let mut style = TextStyle::default();
+        style.set("white-space", "nowrap").unwrap();
+        style.set("text-overflow", "ellipsis").unwrap();
+        let p = style.paint(&fonts, None, 14., 400., Color::white());
+        let r = Rect::new(10., 20., 52., 32.);
+        let label = "İstanbul • 🌍";
+        let first = style.positioned(&fonts, r, label, &p, Align::Left);
+        assert!(Rc::ptr_eq(
+            &first,
+            &style.positioned(&fonts, r, label, &p, Align::Left)
+        ));
+        assert!(first[0].visible(label).ends_with('…'));
+        let short = style.positioned(&fonts, r, "X", &p, Align::Left);
+        assert_eq!(short[0].visible("X"), "X");
+        let right = style.positioned(&fonts, r, "X", &p, Align::Right);
+        assert!(right[0].bounds.x > short[0].bounds.x);
+        let moved = style.positioned(&fonts, Rect { y: 50., ..r }, "X", &p, Align::Right);
+        assert_eq!(moved[0].bounds.y, right[0].bounds.y + 30.);
+        let wide = Rect { w: 300., ..r };
+        let full = style.positioned(&fonts, wide, label, &p, Align::Left);
+        assert_eq!(full[0].visible(label), label);
+        fonts
+            .register("Other", include_bytes!("../fonts/dmserifdisplay.ttf"))
+            .unwrap();
+        let next = style.positioned(&fonts, wide, label, &p, Align::Left);
+        assert!(!Rc::ptr_eq(&next, &full));
+        style.set("letter-spacing", "2px").unwrap();
+        let paint = style.paint(&fonts, None, 14., 400., Color::white());
+        let spaced = style.positioned(&fonts, wide, label, &paint, Align::Left);
+        assert!(spaced[0].bounds.w > next[0].bounds.w);
+        let big = "w".repeat(8193);
+        let long = style.positioned(&fonts, wide, &big, &paint, Align::Left);
+        assert!(!Rc::ptr_eq(&long, &spaced));
+        assert!(Rc::ptr_eq(
+            &spaced,
+            &style.positioned(&fonts, wide, label, &paint, Align::Left)
+        ));
     }
 
     #[test]
