@@ -10,12 +10,64 @@ pub(super) struct Effects {
     isolated: bool,
     masks: Vec<String>,
     intersect: bool,
-    mask_pos: Option<[Length; 2]>,
-    mask_size: Option<[Length; 2]>,
+    mask_pos: Vec<[Length; 2]>,
+    mask_size: Vec<MaskSize>,
     mask_padding: bool,
     mask_clip_padding: Option<bool>,
-    luminance: bool,
+    luminance: Vec<bool>,
     filters: Vec<Pass>,
+}
+
+#[derive(Clone, Copy)]
+enum MaskSize {
+    Fit(bool),
+    Axes([Option<Length>; 2]),
+}
+impl MaskSize {
+    fn parse(v: &str) -> Result<Self, String> {
+        if matches!(v, "contain" | "cover") {
+            return Ok(Self::Fit(v == "cover"));
+        }
+        let fields = parts(v)?;
+        let (x, y) = match fields.as_slice() {
+            [x] => (*x, "auto"),
+            [x, y] => (*x, *y),
+            _ => return Err("expected one or two mask lengths".into()),
+        };
+        let axis = |a: &str| -> Result<Option<Length>, String> {
+            if a == "auto" {
+                return Ok(None);
+            }
+            let value = Length::parse(a)?;
+            non_negative(value.resolve(1.))?;
+            Ok(Some(value))
+        };
+        Ok(Self::Axes([axis(x)?, axis(y)?]))
+    }
+    fn resolve(self, r: Rect, (w, h): (usize, usize)) -> (f32, f32) {
+        let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+        match self {
+            Self::Fit(cover) => {
+                let x = r.w / w;
+                let y = r.h / h;
+                let factor = if cover { x.max(y) } else { x.min(y) };
+                (w * factor, h * factor)
+            }
+            Self::Axes([x, y]) => match (x.map(|v| v.resolve(r.w)), y.map(|v| v.resolve(r.h))) {
+                (None, None) => (w, h),
+                (Some(x), Some(y)) => (x, y),
+                (Some(x), None) => (x, x * h / w),
+                (None, Some(y)) => (y * w / h, y),
+            },
+        }
+    }
+}
+fn layer_value<T: Copy>(values: &[T], i: usize) -> Option<T> {
+    if values.is_empty() {
+        None
+    } else {
+        Some(values[i % values.len()])
+    }
 }
 
 // Split filter chains only around drop shadows so adjacent color transforms can
@@ -112,6 +164,7 @@ enum Clip {
     Ellipse([Length; 2], [Length; 2]),
     Inset([Length; 4], Length),
     Polygon(Vec<[Length; 2]>),
+    Xywh([Length; 4], Length),
 }
 fn point(v: &str) -> Result<[Length; 2], String> {
     let fields = parts(v)?;
@@ -163,6 +216,21 @@ impl Clip {
                 } else {
                     Ok(Self::Ellipse(point(size)?, center))
                 }
+            }
+            "xywh" => {
+                let (args, round) = args.split_once(" round ").unwrap_or((args, "0"));
+                let parts = parts(args)?;
+                let [x, y, w, h] = parts.as_slice() else {
+                    return Err("xywh requires four lengths".into());
+                };
+                let (w, h, radius) = (Length::parse(w)?, Length::parse(h)?, Length::parse(round)?);
+                for v in [w, h, radius] {
+                    non_negative(v.resolve(1.))?;
+                }
+                Ok(Self::Xywh(
+                    [Length::parse(x)?, Length::parse(y)?, w, h],
+                    radius,
+                ))
             }
             "inset" => {
                 let (edges, radius) = args.split_once(" round ").unwrap_or((args, "0"));
@@ -217,6 +285,16 @@ impl Clip {
                     y,
                     size[0].resolve(r.w).max(0.),
                     size[1].resolve(r.h).max(0.),
+                );
+            }
+            Self::Xywh([x, y, width, height], radius) => {
+                let (w, h) = (width.resolve(r.w), height.resolve(r.h));
+                path.rounded_rect(
+                    r.x + x.resolve(r.w),
+                    r.y + y.resolve(r.h),
+                    w,
+                    h,
+                    radius.resolve(w.min(h)),
                 );
             }
             Self::Inset([top, right, bottom, left], radius) => {
@@ -274,20 +352,27 @@ impl Effects {
             }
             "mask-origin" => self.mask_padding = padding_box(v)?,
             "mask-clip" => self.mask_clip_padding = Some(padding_box(v)?),
-            "mask-position" => self.mask_pos = Some(position(v)?),
+            "mask-position" => {
+                self.mask_pos = list(v)?
+                    .into_iter()
+                    .map(position)
+                    .collect::<Result<_, _>>()?
+            }
             "mask-size" => {
-                let size = point(v)?;
-                for l in size {
-                    non_negative(l.resolve(1.))?;
-                }
-                self.mask_size = Some(size);
+                self.mask_size = list(v)?
+                    .into_iter()
+                    .map(MaskSize::parse)
+                    .collect::<Result<_, _>>()?
             }
             "mask-mode" => {
-                self.luminance = match v {
-                    "alpha" => false,
-                    "luminance" => true,
-                    _ => return Err(format!("unsupported mask mode {v}")),
-                }
+                self.luminance = list(v)?
+                    .into_iter()
+                    .map(|mode| match mode {
+                        "alpha" | "match-source" => Ok(false),
+                        "luminance" => Ok(true),
+                        _ => Err(format!("unsupported mask mode {mode}")),
+                    })
+                    .collect::<Result<_, _>>()?
             }
             "isolation" => {
                 self.isolated = match v {
@@ -370,9 +455,11 @@ impl Decoration {
                 }
                 if let Some(id) = c.image(name) {
                     let origin = self.painting_box(r, fx.mask_padding);
-                    let [w, h] = fx.mask_size.unwrap_or([Length::Fraction(1.); 2]);
-                    let (w, h) = (w.resolve(origin.w), h.resolve(origin.h));
-                    let [x, y] = fx.mask_pos.unwrap_or([Length::Fraction(0.); 2]);
+                    let (w, h) = match layer_value(&fx.mask_size, i) {
+                        Some(size) => size.resolve(origin, c.vg.image_size(id).unwrap_or((1, 1))),
+                        None => (origin.w, origin.h),
+                    };
+                    let [x, y] = layer_value(&fx.mask_pos, i).unwrap_or([Length::Fraction(0.); 2]);
                     let r = Rect::new(
                         origin.x + x.resolve(origin.w - w),
                         origin.y + y.resolve(origin.h - h),
@@ -382,19 +469,23 @@ impl Decoration {
                     let m = c.vg.transform();
                     let (x, y) = m.transform_point(r.x, r.y);
                     let (right, bottom) = m.transform_point(r.x + r.w, r.y + r.h);
-                    let kind = if fx.luminance {
+                    let kind = if layer_value(&fx.luminance, i).unwrap_or(false) {
                         MaskKind::Luminance
                     } else {
                         MaskKind::Alpha
                     };
-                    effects = effects.with_mask(
-                        id,
-                        kind,
-                        x.min(right),
-                        y.min(bottom),
-                        (right - x).abs(),
-                        (bottom - y).abs(),
-                    );
+                    effects = if w <= 0. || h <= 0. {
+                        effects.with_opacity(0.)
+                    } else {
+                        effects.with_mask(
+                            id,
+                            kind,
+                            x.min(right),
+                            y.min(bottom),
+                            (right - x).abs(),
+                            (bottom - y).abs(),
+                        )
+                    };
                 } else {
                     effects = effects.with_opacity(0.)
                 }
@@ -494,5 +585,47 @@ mod tests {
             clip.path(Rect::new(0., 0., 100., 50.));
         }
         assert!(Clip::parse("polygon(0 0, 1px 2px)").is_err());
+    }
+}
+
+#[test]
+fn mask_sizes_keep_intrinsic_aspect() {
+    for (s, dims) in [
+        ("cover", (200., 100.)),
+        ("contain", (100., 50.)),
+        ("auto", (20., 10.)),
+        ("40%", (40., 20.)),
+        ("auto 25px", (50., 25.)),
+    ] {
+        assert_eq!(
+            MaskSize::parse(s)
+                .unwrap()
+                .resolve(Rect::new(0., 0., 100., 100.), (20, 10)),
+            dims
+        );
+    }
+    assert!(MaskSize::parse("auto -4%").is_err());
+    assert!(Clip::parse("xywh(0 0 -10px 20px)").is_err());
+}
+#[test]
+#[ignore = "requires a GPU"]
+fn mask_and_clip_geometry_intersect_on_device() {
+    use crate::{
+        shader::{upload_rgba, viewport},
+        snapshot::read_rgba,
+        ui::Ui,
+        window::Gpu,
+    };
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = viewport(&gpu, &mut c, "result", 80, 40).unwrap();
+    let mask = viewport(&gpu, &mut c, "white", 16, 16).unwrap();
+    upload_rgba(&gpu, &mask, &[255; 1024]).unwrap();
+    let mut ui=Ui::parse("<Window><Box/></Window>","Box{width:80px;height:40px;background:red;mask-image:url(white),url(white);mask-composite:intersect;mask-position:center,left top;mask-size:contain,50% 100%;mask-mode:alpha,luminance;clip-path:xywh(0 10px 100% 50% round 2px)}").unwrap();
+    ui.try_layout(80., 40.).unwrap();
+    c.frame(&gpu, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+    let data = read_rgba(&gpu, &target).unwrap();
+    for (x, y, red) in [(10, 20, 0), (30, 20, 255), (30, 5, 0), (50, 20, 0)] {
+        assert_eq!(data[(y * 80 + x) * 4], red, "{x} {y}")
     }
 }

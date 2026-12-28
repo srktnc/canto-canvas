@@ -123,3 +123,4 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 87 | Sparse subtree invalidation and transactional local style updates | [CPU measurements](comparisons/style/README.md). Dynamic group discovery can still scan all nodes. |
 | 88 | Inverse root plane projection and GPU UV readback | Nested planes remain affine. Arbitrary 4×4 transforms and intersecting depth surfaces remain open. |
 | 89 | Radial size keywords, explicit axes and four relief borders | Circular border corners. Zero gradient radii simplify to the last stop. |
+| 90 | Per-layer mask placement, intrinsic sizing, mode lists and rounded xywh clips verified by GPU readback | Axis-aligned masks with intersect composition. Existing blend modes remain unchanged. |
