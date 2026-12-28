@@ -821,3 +821,6 @@ fn large_menu_navigation_is_bounded_and_cancelable() {
     assert_eq!(selected, 9999);
     assert!(!w.is_open());
 }
+
+mod properties;
+pub use properties::{Field, Property};

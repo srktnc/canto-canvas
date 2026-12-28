@@ -1,4 +1,5 @@
 //! Native window slots share workspace state but use independent GPU resources.
+use canto_canvas::widgets::{Field, Property};
 use canto_canvas::{
     paint::{Canvas, Rect},
     widgets::{Dock, DockWindows, Placement, Widgets},
@@ -13,6 +14,7 @@ struct Workspace {
     dirty: [bool; 2],
     owner: usize,
     gain: f32,
+    muted: bool,
 }
 struct Host {
     shared: Rc<RefCell<Workspace>>,
@@ -48,6 +50,7 @@ impl Scene for Host {
             self.widgets.draw(c, r, |p| {
                 p.fill(r, 0., p.theme.dark);
                 let mut gain = state.gain;
+                let mut muted = state.muted;
                 let can_move = state.open[other];
                 let mut transfer = false;
                 p.dock_window(
@@ -60,18 +63,34 @@ impl Scene for Host {
                         let area = b.inset(18.);
                         let row = |y| Rect::new(area.x, area.y + y, area.w, 32.);
                         if tab == 2 {
-                            p.label(row(0.), "Output gain");
-                            p.slider(2, row(42.), &mut gain);
+                            p.inspector(
+                                area,
+                                0.,
+                                &mut [
+                                    Property {
+                                        id: 2,
+                                        label: "Output gain",
+                                        field: Field::Scalar(&mut gain, 0.0..=1.0),
+                                    },
+                                    Property {
+                                        id: 4,
+                                        label: "Mute",
+                                        field: Field::Toggle(&mut muted),
+                                    },
+                                ],
+                                |_| {},
+                            );
                             if can_move {
                                 transfer = p.primary(3, row(96.), "Move output to other window");
                             }
                         } else {
                             p.label(row(0.), &format!("Output level   {:.0}%", gain * 100.));
-                            p.progress(row(44.), gain);
+                            p.progress(row(44.), if muted { 0. } else { gain });
                         }
                     },
                 );
-                if state.gain != gain {
+                if state.gain != gain || state.muted != muted {
+                    state.muted = muted;
                     state.gain = gain;
                     state.dirty = [true; 2]
                 }
@@ -98,6 +117,7 @@ fn main() {
         dirty: [false; 2],
         owner: 0,
         gain: 0.55,
+        muted: false,
     }));
     let attrs = ["Studio", "Monitor"].map(|title| {
         Window::default_attributes()
