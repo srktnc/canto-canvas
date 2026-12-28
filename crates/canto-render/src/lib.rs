@@ -10,12 +10,42 @@ const WORDS: usize = 18;
 pub type Instance = [[u8; 4]; WORDS];
 const STRIDE: u64 = std::mem::size_of::<Instance>() as u64;
 
+// One allocation on the GPU, two independently writable vertex streams.
+// Preserve Instance as the public input layout.
+type Center = [[u8; 4]; 2];
+type Appearance = [[u8; 4]; WORDS - 2];
+const CENTER_BYTES: u64 = std::mem::size_of::<Center>() as u64;
+const APPEARANCE_BYTES: u64 = STRIDE - CENTER_BYTES;
+#[derive(Default)]
+struct Streams {
+    centers: Vec<Center>,
+    appearance: Vec<Appearance>,
+}
+impl Streams {
+    fn push(&mut self, instance: Instance) {
+        let (xy, rest) = instance.split_first_chunk::<2>().unwrap();
+        self.centers.push(*xy);
+        self.appearance.push(rest.try_into().unwrap());
+    }
+    fn len(&self) -> usize {
+        self.centers.len()
+    }
+    fn clear(&mut self) {
+        self.centers.clear();
+        self.appearance.clear();
+    }
+    fn bytes(&self) -> u64 {
+        self.centers.capacity() as u64 * CENTER_BYTES
+            + self.appearance.capacity() as u64 * APPEARANCE_BYTES
+    }
+}
+
 struct Pipeline {
     format: TextureFormat,
     pipeline: wgpu::RenderPipeline,
     buffer: wgpu::Buffer,
     count: usize,
-    uploaded: Vec<Instance>,
+    uploaded: Streams,
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
     offset: [f32; 2],
@@ -36,7 +66,7 @@ impl Pipeline {
             source: wgpu::ShaderSource::Wgsl(include_str!("boxes.wgsl").into()),
         });
         let attributes = wgpu::vertex_attr_array![
-            0 => Float32x4, 1 => Float32x4, 2 => Float32x2, 3 => Float32x4, 4 => Float32x4
+            1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32x4, 5 => Float32x4
         ];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Canto rounded boxes"),
@@ -45,11 +75,18 @@ impl Pipeline {
                 module: &module,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: STRIDE,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: CENTER_BYTES,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: APPEARANCE_BYTES,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attributes,
+                    }),
+                ],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
@@ -100,13 +137,13 @@ impl Pipeline {
             pipeline,
             buffer: Self::buffer(device, count),
             count: 0,
-            uploaded: Vec::new(),
+            uploaded: Streams::default(),
         }
     }
 }
 
 // Only changed instances are uploaded to an existing buffer.
-fn changed_range(previous: &[Instance], next: &[Instance]) -> std::ops::Range<usize> {
+fn changed_range<T: PartialEq>(previous: &[T], next: &[T]) -> std::ops::Range<usize> {
     let first = previous
         .iter()
         .zip(next)
@@ -121,7 +158,7 @@ fn changed_range(previous: &[Instance], next: &[Instance]) -> std::ops::Range<us
 
 // Avoid a full upload when only opposite ends change. At most two writes,
 // and a single contiguous comparison for the common dense update.
-fn upload_ranges(previous: &[Instance], next: &[Instance]) -> [std::ops::Range<usize>; 2] {
+fn upload_ranges<T: PartialEq>(previous: &[T], next: &[T]) -> [std::ops::Range<usize>; 2] {
     let span = changed_range(previous, next);
     if span.len() >= 128 && span.end <= previous.len() {
         let mid = span.start + span.len() / 2;
@@ -150,7 +187,7 @@ pub struct Boxes {
     budget: Option<u64>,
     program: Option<(TextureFormat, wgpu::RenderPipeline)>,
     pipeline: Option<Pipeline>,
-    data: Vec<Instance>,
+    data: Streams,
     upload_bytes: u64,
     #[cfg(feature = "profiling")]
     pub timestamps: Option<(wgpu::QuerySet, wgpu::Buffer)>,
@@ -166,9 +203,9 @@ impl Boxes {
             .pipeline
             .iter()
             .chain(self.idle.iter().map(|(_, pipeline)| pipeline))
-            .map(|pipeline| pipeline.uploaded.capacity() as u64)
+            .map(|pipeline| pipeline.uploaded.bytes())
             .sum::<u64>();
-        (self.data.capacity() as u64 + retained) * STRIDE
+        self.data.bytes() + retained
     }
     /// Instance buffer bytes written by the last draw, excluding uniforms.
     pub fn last_upload_bytes(&self) -> u64 {
@@ -222,7 +259,7 @@ impl Boxes {
         self.data.clear();
     }
     pub fn is_empty(&self) -> bool {
-        self.data.is_empty()
+        self.data.centers.is_empty()
     }
     pub fn len(&self) -> usize {
         self.data.len()
@@ -267,18 +304,44 @@ impl Boxes {
             queue.write_buffer(&p.uniform, 0, offset.map(f32::to_ne_bytes).as_flattened());
             p.offset = offset;
         }
+        let split = p.buffer.size() / STRIDE * CENTER_BYTES;
         let mut uploaded = 0;
+        self.upload_bytes = 0;
         if !reuse {
-            for dirty in upload_ranges(&p.uploaded, &self.data) {
+            let centers = upload_ranges(&p.uploaded.centers, &self.data.centers);
+            let attrs = upload_ranges(&p.uploaded.appearance, &self.data.appearance);
+            for dirty in &centers {
                 if dirty.is_empty() {
                     continue;
                 }
                 uploaded += dirty.len();
+                let bytes = self.data.centers[dirty.clone()]
+                    .as_flattened()
+                    .as_flattened();
+                queue.write_buffer(&p.buffer, dirty.start as u64 * CENTER_BYTES, bytes);
+                self.upload_bytes += bytes.len() as u64;
+            }
+            for dirty in attrs {
+                if dirty.is_empty() {
+                    continue;
+                }
+                // The public counter counts each instance touched only once.
+                uploaded += dirty.len();
+                for xy in &centers {
+                    uploaded -= dirty
+                        .end
+                        .min(xy.end)
+                        .saturating_sub(dirty.start.max(xy.start));
+                }
+                let bytes = self.data.appearance[dirty.clone()]
+                    .as_flattened()
+                    .as_flattened();
                 queue.write_buffer(
                     &p.buffer,
-                    dirty.start as u64 * STRIDE,
-                    self.data[dirty].as_flattened().as_flattened(),
+                    split + dirty.start as u64 * APPEARANCE_BYTES,
+                    bytes,
                 );
+                self.upload_bytes += bytes.len() as u64;
             }
         }
         // A retained run uses the same buffer and pipeline even when its
@@ -293,7 +356,8 @@ impl Boxes {
             });
             b.set_pipeline(&p.pipeline);
             b.set_bind_group(0, &p.group, &[]);
-            b.set_vertex_buffer(0, p.buffer.slice(..));
+            b.set_vertex_buffer(0, p.buffer.slice(..split));
+            b.set_vertex_buffer(1, p.buffer.slice(split..));
             b.draw(0..4, 0..n as u32);
             p.bundle = Some((n, b.finish(&Default::default())));
         }
@@ -331,7 +395,8 @@ impl Boxes {
             } else {
                 pass.set_pipeline(&p.pipeline);
                 pass.set_bind_group(0, &p.group, &[]);
-                pass.set_vertex_buffer(0, p.buffer.slice(..));
+                pass.set_vertex_buffer(0, p.buffer.slice(..split));
+                pass.set_vertex_buffer(1, p.buffer.slice(split..));
                 pass.draw(0..4, 0..n as u32);
             }
         }
@@ -345,13 +410,12 @@ impl Boxes {
             // A keyed hit replays the immutable GPU buffer. Only transient
             // runs need a CPU mirror for the next changed-range comparison.
             if self.active.is_some() {
-                p.uploaded = Vec::new();
+                p.uploaded = Streams::default();
             } else {
                 std::mem::swap(&mut p.uploaded, &mut self.data);
             }
         }
         self.data.clear();
-        self.upload_bytes = uploaded as u64 * STRIDE;
         (uploaded, encoder.finish())
     }
 }

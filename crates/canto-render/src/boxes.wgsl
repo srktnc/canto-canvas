@@ -12,16 +12,17 @@ struct Vertex {
 
 @vertex fn vs(
     @builtin(vertex_index) i: u32,
-    @location(0) rect: vec4f,
-    @location(1) axes: vec4f,
-    @location(2) params: vec2f,
-    @location(3) fill: vec4f,
-    @location(4) stroke: vec4f,
+    @location(0) center: vec2f,
+    @location(1) size: vec2f,
+    @location(2) axes: vec4f,
+    @location(3) params: vec2f,
+    @location(4) fill: vec4f,
+    @location(5) stroke: vec4f,
 ) -> Vertex {
     let signs = vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.;
-    let p = signs * (rect.zw + 1.);
-    let xy = rect.xy + axes.xy * p.x + axes.zw * p.y;
-    return Vertex(vec4f(xy + translation, 0., 1.), p, vec4f(rect.zw, params), fill, stroke);
+    let p = signs * (size + 1.);
+    let xy = center + axes.xy * p.x + axes.zw * p.y;
+    return Vertex(vec4f(xy + translation, 0., 1.), p, vec4f(size, params), fill, stroke);
 }
 
 fn distance_to_box(p: vec2f, half_size: vec2f, radius: f32) -> f32 {
