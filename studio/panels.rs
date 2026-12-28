@@ -196,6 +196,10 @@ impl Studio {
                 ))
             }
         }
+        if let Some(rect) = self.marquee() {
+            fill(c, rect, 1., "ac99ff30");
+            outline(c, rect, ACCENT);
+        }
         if self.dragged && self.drag.is_some_and(|d| matches!(d.tool, Tool::Move)) {
             if let Some(g) = self.guides[0] {
                 fill(

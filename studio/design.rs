@@ -449,3 +449,65 @@ mod tests {
         assert_eq!(s.pan, (0., 0.));
     }
 }
+
+impl Studio {
+    pub fn marquee(&self) -> Option<Rect> {
+        let drag = self.drag?;
+        if !matches!(drag.tool, Tool::Marquee) {
+            return None;
+        }
+        let (a, b) = drag.origin;
+        let (x, y) = self.pointer;
+        Some(Rect::new(a.min(x), b.min(y), (x - a).abs(), (y - b).abs()))
+    }
+    /// Use containment so a small marquee never selects a background.
+    pub fn select_rect(&mut self, r: Rect, extend: bool) {
+        if self.zoom <= 0. || r.w < 3. || r.h < 3. {
+            return;
+        }
+        let x = (r.x - self.board.x) / self.zoom;
+        let y = (r.y - self.board.y) / self.zoom;
+        let mut found = BTreeSet::new();
+        for (i, layer) in self.project.layers.iter().enumerate() {
+            let b = layer.bounds(self.time);
+            if !layer.hidden
+                && b.x >= x
+                && b.y >= y
+                && b.x + b.w <= x + r.w / self.zoom
+                && b.y + b.h <= y + r.h / self.zoom
+            {
+                found.insert(i);
+            }
+        }
+        if let Some(&primary) = found.last() {
+            if !extend {
+                self.selection.clear()
+            }
+            self.selection.extend(found);
+            self.make_primary(primary);
+        }
+    }
+}
+#[test]
+fn marquee_uses_board_scale_and_ignores_hidden_layers() {
+    let mut s = Studio::new();
+    s.project.layers = vec![
+        Layer::new("Base", [0., 0., 200., 200.], COLORS[0]),
+        Layer::new("Dot", [10., 10., 20., 20.], COLORS[1]),
+        Layer::new("Hidden", [10., 10., 20., 20.], COLORS[2]),
+    ];
+    s.project.layers[2].hidden = true;
+    s.board = Rect::new(100., 80., 400., 400.);
+    s.zoom = 2.;
+    s.drag = Some(Drag {
+        tool: Tool::Marquee,
+        origin: (165., 145.),
+        initial: Rect::default(),
+        value: 0.,
+    });
+    s.pointer = (115., 95.);
+    s.drag_to();
+    s.select_rect(s.marquee().unwrap(), false);
+    assert_eq!(s.selection, BTreeSet::from([1]));
+    assert!(s.undo.is_empty());
+}

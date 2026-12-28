@@ -60,6 +60,7 @@ enum Tool {
     Curve(usize),
     Easing(Option<[f32; 4]>),
     Eye(usize),
+    Marquee,
     Move,
     Pan,
     Zoom(i8),
@@ -684,6 +685,9 @@ impl Studio {
         let dy = self.pointer.1 - d.origin.1;
         let (x, y) = (dx / self.zoom, dy / self.zoom);
         let r = d.initial;
+        if matches!(d.tool, Tool::Marquee) {
+            return;
+        }
         if let Tool::KeyAt(original) = d.tool {
             let t = (original as f32 + dx / self.timeline.w * END as f32)
                 .round()
@@ -900,7 +904,22 @@ impl Scene for App {
                 ..
             } => {
                 if state == ElementState::Released {
+                    if let Some(rect) = s.marquee() {
+                        s.select_rect(rect, s.mods.shift_key())
+                    }
                     s.drag = None
+                } else if !s.preview
+                    && s.board_index == 0
+                    && (s.mods.super_key() || s.mods.control_key())
+                    && inside(s.viewport, s.pointer)
+                {
+                    s.playing = None;
+                    s.drag = Some(Drag {
+                        tool: Tool::Marquee,
+                        origin: s.pointer,
+                        initial: Rect::default(),
+                        value: 0.,
+                    });
                 } else if s.mods.alt_key() && inside(s.viewport, s.pointer) {
                     s.click(&mut self.canvas, Tool::Pan)
                 } else if let Some(&(_, tool)) = s.targets.iter().rev().find(|(r, t)| {
@@ -978,6 +997,11 @@ impl Scene for App {
                     Key::Named(NamedKey::ArrowUp) if !s.preview => s.nudge(0., -step),
                     Key::Named(NamedKey::ArrowDown) if !s.preview => s.nudge(0., step),
                     Key::Named(NamedKey::Space) => s.start(),
+                    Key::Named(NamedKey::Escape)
+                        if s.drag.is_some_and(|d| matches!(d.tool, Tool::Marquee)) =>
+                    {
+                        s.drag = None
+                    }
                     Key::Named(NamedKey::Escape) => {
                         s.preview = false;
                         s.fit();
