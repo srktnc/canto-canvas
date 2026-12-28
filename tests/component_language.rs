@@ -17,3 +17,36 @@ fn compact_props_are_the_same_typed_contract() {
         );
     }
 }
+
+#[test]
+fn independent_includes_remap_props_without_rewriting_slot_content() {
+    use canto_canvas::compiler::compile_file;
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("canto-instance-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let main = dir.join("main.ui");
+    let style = dir.join("style.css");
+    fs::write(&style, "").unwrap();
+    fs::write(dir.join("part.ui"),"<Component props='name:String, flag:bool'><Box><Button id='toggle' bind-checked='flag'>{name}</Button><Slot/></Box></Component>").unwrap();
+    let source = "<Component props='a:String,b:String,left:bool,right:bool'><Window><Include src='part.ui' prefix='one' prop-name='a' prop-flag='left'><Text>{b}</Text></Include><Include src='part.ui' prefix='two' prop-name='b' prop-flag='right'/></Window></Component>";
+    fs::write(&main, source).unwrap();
+    let view = compile_file(&main, &style).unwrap();
+    assert!(
+        view.template
+            .contains("id=\"one-toggle\" bind-checked=\"left\">{a}</Button><Text>{b}</Text>")
+    );
+    assert!(
+        view.template
+            .contains("id=\"two-toggle\" bind-checked=\"right\">{b}")
+    );
+    assert!(!view.rust.contains("pub name:"));
+    for bad in [
+        "prop-flag='a'",
+        "prop-unknown='left'",
+        "prop-flag='missing'",
+    ] {
+        fs::write(&main, source.replace("prop-flag='left'", bad)).unwrap();
+        assert!(compile_file(&main, &style).is_err());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

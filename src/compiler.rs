@@ -129,8 +129,33 @@ fn scoped(css: &str, scope: usize) -> Result<String, String> {
 
 #[derive(Default)]
 struct Slots {
+    prefix: String,
+    aliases: BTreeMap<String, String>,
+    declared: std::collections::BTreeSet<String>,
     default: String,
     named: BTreeMap<String, String>,
+}
+
+impl Slots {
+    fn binding<'a>(&'a self, key: &'a str) -> &'a str {
+        self.aliases.get(key).map_or(key, String::as_str)
+    }
+    fn text(&self, source: &str) -> String {
+        let mut rest = source;
+        let mut out = String::new();
+        while let Some((before, tail)) = rest.split_once('{') {
+            let Some((name, after)) = tail.split_once('}') else {
+                break;
+            };
+            out.push_str(before);
+            out.push('{');
+            out.push_str(self.binding(name.trim()));
+            out.push('}');
+            rest = after;
+        }
+        out.push_str(rest);
+        escape(&out)
+    }
 }
 
 #[derive(Default)]
@@ -142,13 +167,22 @@ struct Template {
     next_scope: usize,
 }
 impl Template {
-    fn declare(&mut self, name: &str, ty: &str) -> Result<(), String> {
+    fn declare(&mut self, slots: &mut Slots, name: &str, ty: &str) -> Result<(), String> {
         identifier(name)?;
         let ty = match ty {
             "strings" => "Vec<String>",
             "String" | "i32" | "u32" | "usize" | "f32" | "bool" | "Vec<String>" => ty,
             _ => return Err(format!("unsupported type {ty:?} for {name}")),
         };
+        if !slots.declared.insert(name.into()) {
+            return Err(format!("duplicate prop {name}"));
+        }
+        if let Some(parent) = slots.aliases.get(name) {
+            if self.props.get(parent).map(String::as_str) != Some(ty) {
+                return Err(format!("prop {name} requires parent {parent} of type {ty}"));
+            }
+            return Ok(());
+        }
         if let Some(old) = self.props.insert(name.into(), ty.into())
             && (ty != old || self.imports.len() <= 1)
         {
@@ -185,14 +219,14 @@ impl Template {
                     let (name, ty) = field
                         .split_once(':')
                         .ok_or_else(|| format!("expected name:type in props, found {field:?}"))?;
-                    self.declare(name.trim(), ty.trim())?;
+                    self.declare(slots, name.trim(), ty.trim())?;
                 }
             }
             let mut body = None;
             for node in root.children().filter(Node::is_element) {
                 match node.tag_name().name() {
                     "Prop" => {
-                        self.declare(attr(node, "name")?, attr(node, "type")?)?;
+                        self.declare(slots, attr(node, "name")?, attr(node, "type")?)?;
                     }
                     "Style" => {
                         let id = *scope.get_or_insert_with(|| {
@@ -207,6 +241,13 @@ impl Template {
             }
             root = body.ok_or("empty component")?;
         }
+        if let Some(name) = slots
+            .aliases
+            .keys()
+            .find(|name| !slots.declared.contains(*name))
+        {
+            return Err(format!("unknown included prop {name}"));
+        }
         self.expand(root, scope, slots)
     }
     fn expand(
@@ -216,7 +257,7 @@ impl Template {
         slots: &mut Slots,
     ) -> Result<String, String> {
         if n.is_text() {
-            return Ok(escape(n.text().unwrap_or("")));
+            return Ok(slots.text(n.text().unwrap_or("")));
         }
         if !n.is_element() {
             return Ok(String::new());
@@ -244,7 +285,23 @@ impl Template {
                 .and_then(|p| p.parent())
                 .ok_or("Include requires compile_file")?
                 .join(attr(n, "src")?);
-            let mut supplied = Slots::default();
+            let mut supplied = Slots {
+                prefix: slots.prefix.clone(),
+                ..Default::default()
+            };
+            if let Some(prefix) = n.attribute("prefix") {
+                identifier(prefix)?;
+                write!(supplied.prefix, "{prefix}-").unwrap();
+            }
+            for a in n.attributes() {
+                if let Some(name) = a.name().strip_prefix("prop-") {
+                    identifier(name)?;
+                    identifier(a.value())?;
+                    supplied
+                        .aliases
+                        .insert(name.into(), slots.binding(a.value()).into());
+                }
+            }
             for child in n.children() {
                 if child.has_tag_name("Fill") {
                     let name = attr(child, "name")?;
@@ -282,7 +339,23 @@ impl Template {
             if a.namespace().is_some() || a.name() == "data-canto" {
                 return Err(format!("reserved attribute {}", a.name()));
             }
-            write!(start, " {}=\"{}\"", a.name(), escape(a.value())).unwrap();
+            let value = match a.name() {
+                "id" if !a.value().is_empty() => format!("{}{}", slots.prefix, a.value()),
+                "bind-value" | "bind-checked" => slots.binding(a.value()).to_owned(),
+                "if" => slots.binding(a.value()).to_owned(),
+                "each" => {
+                    let (local, list) = a
+                        .value()
+                        .split_once(" in ")
+                        .ok_or("expected each='item in list'")?;
+                    if slots.aliases.iter().any(|(k, v)| local == k || local == v) {
+                        return Err(format!("loop variable {local} shadows an included binding"));
+                    }
+                    format!("{local} in {}", slots.binding(list))
+                }
+                _ => a.value().to_owned(),
+            };
+            write!(start, " {}=\"{}\"", a.name(), escape(&value)).unwrap();
         }
         Ok(format!("{start}>{content}</{tag}>"))
     }
