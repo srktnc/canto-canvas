@@ -4,7 +4,7 @@ use canto_canvas::{
     paint::*,
     snapshot,
     ui::Ui,
-    widgets::{Date, Dock, FileExplorer, Panel, Widgets},
+    widgets::{Commands, Date, Dock, FileExplorer, Panel, Widgets},
     window::{self, Gpu, Scene},
 };
 use std::{
@@ -45,6 +45,7 @@ struct Model {
     name: Editor,
     code: Editor,
     query: Editor,
+    commands: Commands,
     show_palette: bool,
     context: Option<(f32, f32)>,
     preset: usize,
@@ -83,6 +84,7 @@ impl Default for Model {
             page: 0,
             name: input("Orbital bloom", "Untitled study"),
             code: editor(CODE),
+            commands: Commands::new(&COMMANDS),
             query: input("", "Filter commands"),
             show_palette: false,
             context: None,
@@ -581,16 +583,16 @@ impl Model {
         }
         if self.show_palette {
             let (x, y) = r.center();
-            if let Some(i) = p.command_palette(
+            if let Some(i) = self.commands.palette(
+                p,
                 90,
                 Rect::new(x - 210., y - 140., 420., 280.),
                 &mut self.query,
-                &COMMANDS,
             ) {
                 self.command(i)
             }
         } else if let Some(at) = self.context
-            && let Some(i) = p.context_menu(91, at, &COMMANDS)
+            && let Some(i) = self.commands.context(p, 91, at)
         {
             self.command(i)
         }
@@ -604,6 +606,7 @@ struct Gallery {
     model: Model,
     last: Instant,
     redraw: bool,
+    command: bool,
 }
 impl Gallery {
     fn new(gpu: &Gpu, page: usize) -> Self {
@@ -622,6 +625,7 @@ impl Gallery {
             },
             last: Instant::now(),
             redraw: false,
+            command: false,
         }
     }
 }
@@ -658,6 +662,16 @@ impl Scene for Gallery {
     }
     fn event(&mut self, w: &Window, e: WindowEvent) {
         let m = &mut self.model;
+        if let WindowEvent::ModifiersChanged(mods) = &e {
+            self.command = if cfg!(target_os = "macos") {
+                mods.state().super_key()
+            } else {
+                mods.state().control_key()
+            };
+        }
+        if matches!(e, WindowEvent::Focused(false)) {
+            self.command = false;
+        }
         if matches!(e,WindowEvent::MouseInput{button:MouseButton::Right,state,..} if state.is_pressed())
         {
             self.widgets.clear_focus();
@@ -672,18 +686,24 @@ impl Scene for Gallery {
         if let WindowEvent::KeyboardInput { event, .. } = &e
             && event.state.is_pressed()
         {
-            if m.show_palette
-                && event.logical_key == Key::Named(NamedKey::Enter)
-                && m.query.focused()
+            if (m.show_palette || m.context.is_some())
+                && let Key::Named(key) = event.logical_key
             {
-                let filter = m.query.document.text().to_lowercase();
-                if let Some(i) = COMMANDS
-                    .iter()
-                    .position(|s| s.to_lowercase().contains(&filter))
-                {
-                    m.query.focus(w, false);
-                    m.command(i);
-                    self.widgets.clear_focus();
+                m.commands.filter(if m.show_palette {
+                    m.query.document.text()
+                } else {
+                    ""
+                });
+                if key == NamedKey::Enter {
+                    if let Some(i) = m.commands.current() {
+                        m.query.focus(w, false);
+                        m.command(i);
+                        self.widgets.clear_focus();
+                    }
+                    w.request_redraw();
+                    return;
+                }
+                if m.commands.navigate(key) {
                     w.request_redraw();
                     return;
                 }
@@ -693,9 +713,10 @@ impl Scene for Gallery {
                 m.context = None;
                 self.widgets.clear_focus();
                 m.query.focus(w, false);
-            } else if event.logical_key == Key::Character("/".into())
+            } else if (event.logical_key == Key::Character("/".into())
                 && !m.code.focused()
                 && !m.name.focused()
+                || self.command && matches!(event.logical_key.as_ref(), Key::Character("k" | "K")))
                 && !m.show_palette
             {
                 self.widgets.clear_focus();

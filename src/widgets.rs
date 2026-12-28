@@ -829,3 +829,5 @@ mod curve;
 pub use curve::CurveEditor;
 mod gradient;
 pub use gradient::GradientEditor;
+mod commands;
+pub use commands::Commands;
