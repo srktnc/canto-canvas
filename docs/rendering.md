@@ -78,3 +78,19 @@ Composite passes skip transparent, empty and off-target layers (including their 
 ### Cached compositor damage
 
 After the first full paint, `set_layer` accumulates the old and new visible bounds into one physical damage rectangle per composite texture. Repaint clears only this area to transparent black and replays intersecting layers in painter order. A changed source invalidates its entire destination quad, even when that source itself updated a smaller area. Widely separated edits may therefore approach a full repaint. Replacing a pass, changing scale or loading an image still requests full paint. Treat graph textures as read-only between renders.
+
+## GPU batches for SVG and bitmap icons
+
+Use `paint::Atlas::load(&mut canvas, &[svg_a, svg_b, svg_a])?` outside the
+frame loop. Byte-identical inputs share one decoded cell. The public indices
+remain 0, 1 and 2. SVG paths are rasterized at intrinsic resolution on the CPU
+by resvg. Choose source dimensions for the highest expected display scale.
+
+For a row of rectangular icons, use
+`atlas.draw_batch(canvas, &[(0, left), (1, right)], 1.)?` inside the frame.
+The batch encodes ordered textured quads in a single triangle command.
+Opacity is shared. Split at opacity, clip or transform changes, and use
+`atlas.paint` for arbitrary shape fills. Quads have hard geometric edges,
+so prefer transparent padding for rotated icons. Call `atlas.release(canvas)`
+when done. Run `cargo run --release --locked --example atlas_bench`
+to compare 512 sprites on the same device, atlas and grid.

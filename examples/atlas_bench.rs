@@ -1,6 +1,6 @@
 //! Warm color-glyph rendering versus cold SVG sprite sheet creation.
 use canto_canvas::{
-    paint::{Atlas, Canvas},
+    paint::{Atlas, Canvas, Rect},
     shader::viewport,
     ui::Ui,
     window::Gpu,
@@ -53,4 +53,28 @@ fn main() {
             atlas.release(&mut c);
         });
     }
+
+    let items: Vec<_> = icons.iter().map(String::as_bytes).collect();
+    let atlas = Atlas::load(&mut c, &items).unwrap();
+    let draws: Vec<_> = (0..512)
+        .map(|i| {
+            (
+                i % 32,
+                Rect::new((i % 32 * 32) as f32, (i / 32 * 32) as f32, 32., 32.),
+            )
+        })
+        .collect();
+    measure(&gpu, "512 SVG sprites (paint)", || {
+        c.frame(&gpu, &target, 1., |c, _| {
+            for &(i, b) in &draws {
+                c.rect(b, 0., &atlas.paint(i, b, 1.).unwrap());
+            }
+        });
+    });
+    measure(&gpu, "512 SVG sprites (batch)", || {
+        c.frame(&gpu, &target, 1., |c, _| {
+            atlas.draw_batch(c, &draws, 1.).unwrap()
+        });
+    });
+    atlas.release(&mut c);
 }

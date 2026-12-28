@@ -1,0 +1,18 @@
+Apple M4 Max (GPU wait included, 10 warmups, 100 samples)
+mixed text (512 emoji, requires a system color font): p50 0.362 ms p95 0.423 ms
+SVG atlas (32 entries, 32 unique): p50 0.390 ms p95 0.492 ms
+SVG atlas (256 entries, 32 unique): p50 0.357 ms p95 0.430 ms
+512 SVG sprites (paint): p50 0.905 ms p95 0.959 ms
+512 SVG sprites (batch): p50 0.188 ms p95 0.195 ms
+Apple M4 Max (GPU wait included, 10 warmups, 100 samples)
+mixed text (512 emoji, requires a system color font): p50 0.279 ms p95 0.375 ms
+SVG atlas (32 entries, 32 unique): p50 0.341 ms p95 0.368 ms
+SVG atlas (256 entries, 32 unique): p50 0.353 ms p95 0.413 ms
+512 SVG sprites (paint): p50 0.896 ms p95 0.925 ms
+512 SVG sprites (batch): p50 0.189 ms p95 0.197 ms
+Apple M4 Max (GPU wait included, 10 warmups, 100 samples)
+mixed text (512 emoji, requires a system color font): p50 0.276 ms p95 0.307 ms
+SVG atlas (32 entries, 32 unique): p50 0.344 ms p95 0.365 ms
+SVG atlas (256 entries, 32 unique): p50 0.350 ms p95 0.375 ms
+512 SVG sprites (paint): p50 0.877 ms p95 0.910 ms
+512 SVG sprites (batch): p50 0.186 ms p95 0.196 ms
