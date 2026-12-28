@@ -218,3 +218,48 @@ python3 comparisons/render/panels.py combined expanded
 python3 comparisons/render/panels.py separate expanded-final
 cargo test --lib paint::boxes -- --include-ignored --test-threads=1
 ```
+
+## Text layout and selection
+
+The [paired text sweep](converted-text.csv) compares a3e4c1d and 36876c6 on Apple M4 Max with Metal. Each case draws 160 labels at 1280 × 800. The timing includes submission and GPU completion without presentation. The editing case also changes one label and requests layout every frame. Each value is the median of six alternating run percentiles, with 20 warmups and 120 measured frames per run. Units are microseconds.
+
+| Case | Before p50 | After p50 | Before p95 | After p95 |
+| --- | ---: | ---: | ---: | ---: |
+| ASCII labels | 548.65 | 515.85 | 623.98 | 640.25 |
+| Ellipsis | 1092.33 | 598.27 | 1221.37 | 640.69 |
+| Mixed emoji, Turkish and Hebrew | 1445.19 | 906.15 | 1587.56 | 969.79 |
+| Wrapped, two lines | 1087.12 | 898.15 | 1192.56 | 989.08 |
+| Editing | 497.83 | 468.65 | 551.92 | 515.50 |
+
+The runner checks all pixels of frames 0 and 19 in a separate capture process and requires the edited frame to change. Equality with the baseline holds on this machine. Glyph coverage still depends on installed fonts. The ASCII p95 rose by 16.27 µs. These synthetic retained text panels do not cover immediate Canvas text or rich paragraphs.
+
+The [selection comparison](final-selection.csv) checks the exact selected strings for 5,500 pointer sequences across five workloads. Timing covers a down, a move and a release on one line, excluding rendering and OS delivery. Each value is the median of eight p50 values after 100 warmups and 1,000 measured sequences per case.
+
+| Case | Before µs | After µs |
+| --- | ---: | ---: |
+| Latin with combining mark | 6.167 | 0.250 |
+| Bidirectional text | 4.583 | 0.208 |
+| Emoji | 3.604 | 0.209 |
+| Ellipsis | 3.396 | 0.209 |
+| Uppercase and tab expansion | 6.146 | 0.250 |
+
+Reproduce from separate release builds with `cargo build --release --locked --example text_sweep` and, starting at b41def6, `cargo build --release --locked --example selection_sweep`. Copy the binaries into target/sprint in the reporting checkout with the following names.
+
+| Commit | Text executable | Selection executable |
+| --- | --- | --- |
+| a3e4c1d | measure-text | — |
+| 52e3585 | placed-text | — |
+| b41def6 | — | fresh-selection |
+| 8b6cf1a | stops-text | stops-selection |
+| 36876c6 | converted-text | converted-selection, also copied as final-selection |
+
+Run the experiments serially. The intermediate runs record [positioned lines](placed-text.csv), [lazy character maps](stops-selection.csv), [their rendering cost](stops-text.csv) and [source transformation reuse](converted-selection.csv).
+
+```sh
+python3 comparisons/render/text.py measure placed
+python3 comparisons/render/selection.py fresh stops
+python3 comparisons/render/text.py measure stops
+python3 comparisons/render/selection.py stops converted
+python3 comparisons/render/selection.py fresh final
+python3 comparisons/render/text.py measure converted
+```

@@ -128,3 +128,19 @@ hit region. No API changes are needed. See the [paired measurements](../comparis
 Run `cargo run --example motion` to drag the flower with a pointer or a single touch. Call `DragSpring::drag` with a logical position and monotonic seconds, then `release` when the contact ends. On cancellation call `stop` to discard momentum. For each subsequent frame, `advance_bounded(dt, min, max)?` returns whether to schedule another frame. Equal endpoints anchor a spring. Wider limits permit free motion with damping until edge contact. The method resolves the first contact in the timestep. Use regular frame intervals for oscillations that may cross multiple edges.
 
 A keyframe block may contain `animation-timing-function`. It controls interpolation from that offset to the next stop for each property defined there. For example, `@keyframes pulse { from { opacity:0; animation-timing-function:steps(2,end) } 50% { opacity:0.5 } to { opacity:1 } }` uses stepped opacity in the first half, then the animation's default easing. Use standard UI sampling for this feature.
+
+## Repeated plain labels
+
+Plain text retains the most recent eligible wrap and line placement. The wrap
+limit is 8,192 displayed UTF-8 bytes and 128 lines. Placement includes
+ellipsis and mixed emoji runs. Geometry or alignment changes refresh the
+placement. Changes to font registration, metrics, style or displayed text
+can invalidate the wrap. Character positions are built on first selection
+or hit testing and shared with highlighting.
+
+Case conversion and tab expansion retain a separate mapping for the latest
+eligible source string, up to 512 graphemes and 8,192 bytes each for input
+and output. Different source strings can map to the same visible text.
+Selections still use the original byte offsets. Longer inputs continue to
+work without retaining the oversized result. This trades some memory per
+label for less repeated shaping. See the [text measurements](../comparisons/render/README.md#text-layout-and-selection).
