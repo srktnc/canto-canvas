@@ -81,6 +81,7 @@ pub struct Canvas {
     boxes: boxes::Boxes,
     stats: BatchStats,
     upload_bytes: u64,
+    box_submissions: usize,
     batch_enabled: bool,
     pub sans: FontId,
     pub serif: FontId,
@@ -116,6 +117,7 @@ impl Canvas {
             boxes: Default::default(),
             stats: Default::default(),
             upload_bytes: 0,
+            box_submissions: 0,
             batch_enabled: true,
             sans,
             serif,
@@ -263,6 +265,7 @@ impl Canvas {
         if damage.w <= 0. || damage.h <= 0. || right <= x || bottom <= y {
             self.stats = BatchStats::default();
             self.upload_bytes = 0;
+            self.box_submissions = 0;
             return;
         }
         self.render_region(
@@ -301,6 +304,7 @@ impl Canvas {
         self.vg.scale(scale, scale);
         self.stats = BatchStats::default();
         self.upload_bytes = 0;
+        self.box_submissions = 0;
         // Give the first real render pass ownership of the clear. This skips
         // an empty vector pass in scenes drawn entirely by instancing.
         self.vg.clear = defer_black.then_some((w, h));
@@ -342,6 +346,10 @@ impl Canvas {
     /// Instance data transferred this frame, excluding uniforms and vector passes.
     pub fn instance_upload_bytes(&self) -> u64 {
         self.upload_bytes
+    }
+    /// Queue submissions containing box draws during the last frame.
+    pub fn box_submissions(&self) -> usize {
+        self.box_submissions
     }
     pub fn batch_stats(&self) -> BatchStats {
         self.stats
@@ -437,6 +445,7 @@ impl Canvas {
         // Preserve paint order with one submission per run. Empty vector tails
         // do not need a second submit or a GPU wakeup.
         self.queue.submit(vectors.into_iter().chain([boxes]));
+        self.box_submissions += 1;
     }
     pub fn rect(&mut self, r: Rect, radius: f32, paint: &Paint) {
         let mut path = Path::new();
