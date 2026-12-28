@@ -2,6 +2,7 @@ mod gizmo;
 use gizmo::Mode;
 mod material;
 mod model;
+mod rig;
 mod viewer;
 use canto_host::{Host, Pointer, Result};
 use glfw::{Action, Key, MouseButton, WindowEvent};
@@ -52,6 +53,7 @@ fn main() -> Result<()> {
                     Key::Space => host.key(canto_host::NamedKey::Space)?,
                     Key::LeftBracket => viewer.cycle(false),
                     Key::RightBracket => viewer.cycle(true),
+                    Key::N => viewer.next_clip(),
                     Key::P => viewer.pbr = !viewer.pbr,
                     Key::W => viewer.gizmo_mut().mode(Mode::Move),
                     Key::E => viewer.gizmo_mut().mode(Mode::Rotate),

@@ -10,10 +10,15 @@ import sys
 
 root=Path(__file__).resolve().parents[2]
 experiment=sys.argv[1] if len(sys.argv)>1 else "viewport"
-versions={"skip-missing":("pbr","pbrfast"),"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
+versions={"rig":("rigid","skinned"),"playback":("paused","playing"),"skip-missing":("pbr","pbrfast"),"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
 def run(version,capture=None):
     env=os.environ.copy()
     env.pop("VIEW_SWATCHES",None)
+    if experiment=="rig":
+        env["VIEW_SWATCHES"]="reed"
+    if experiment=="playback":
+        env["VIEW_SWATCHES"]="reed" if version=="paused" else "playing"
+        version="skinned"
     if experiment in ("finishes","skip-missing"):
         env["VIEW_SWATCHES"]="finishes"
     if experiment=="alpha":
@@ -41,7 +46,7 @@ with tempfile.TemporaryDirectory() as folder:
         run(version,Path(folder)/version)
     for orbit in ("false","true"):
         a,b=[(Path(folder)/f"{version}-{orbit}.rgba").read_bytes() for version in versions]
-        if (len(a)!=960*540*4 or len(b)!=len(a) or (a==b)!=(experiment not in ("swatches","alpha","finishes"))
+        if (len(a)!=960*540*4 or len(b)!=len(a) or (a==b)!=(experiment not in ("swatches","alpha","finishes","playback"))
                 or max(a[::4])==0 or max(b[::4])==0):
             raise ValueError((orbit,sum(x!=y for x,y in zip(a,b))))
 

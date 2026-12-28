@@ -18,6 +18,7 @@ pub struct Viewer {
     vertices: Buffer,
     materials: Option<crate::material::GpuMaterials>,
     node_buffer: Buffer,
+    palette: Option<Buffer>,
     group: BindGroup,
     pipeline: RenderPipeline,
     blend: Option<(RenderPipeline, BindGroup)>,
@@ -65,7 +66,26 @@ impl Viewer {
         });
         let module = device.create_shader_module(include_wgsl!("mesh.wgsl"));
         let materials = std::mem::take(&mut model.materials);
-        let shaded = materials.enabled();
+        let skin = model
+            .rig
+            .as_mut()
+            .filter(|r| !r.palette.is_empty())
+            .map(|rig| {
+                let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
+                    label: Some("joint indices and weights"),
+                    contents: bytemuck::cast_slice(rig.influences.as_flattened()),
+                    usage: BufferUsages::STORAGE,
+                });
+                rig.influences = Vec::new();
+                let palette = device.create_buffer(&BufferDescriptor {
+                    label: Some("joint palette"),
+                    size: 64 * rig.palette.len() as u64,
+                    usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                (vertices, palette)
+            });
+        let shaded = materials.enabled() || skin.is_some();
         let buffers = [
             Some(VertexBufferLayout {
                 array_stride: 28,
@@ -78,7 +98,7 @@ impl Viewer {
                 attributes: &vertex_attr_array![3=>Float32x2,4=>Float32x2,5=>Float32x2,6=>Float32x4],
             }),
         ];
-        let alpha = materials.alpha();
+        let alpha = materials.alpha() || skin.is_some();
         let make_pipeline = |transparent: bool| {
             let targets = [
                 Some(ColorTargetState {
@@ -93,7 +113,9 @@ impl Viewer {
                 layout: None,
                 vertex: VertexState {
                     module: &module,
-                    entry_point: Some(if shaded {
+                    entry_point: Some(if skin.is_some() {
+                        "skin_project"
+                    } else if shaded {
                         "material_project"
                     } else {
                         "project"
@@ -125,13 +147,24 @@ impl Viewer {
                 multiview_mask: None,
                 cache: None,
             });
+            let mut bindings = vec![BindGroupEntry {
+                binding: 0,
+                resource: node_buffer.as_entire_binding(),
+            }];
+            if let Some((vertices, palette)) = &skin {
+                bindings.push(BindGroupEntry {
+                    binding: 1,
+                    resource: vertices.as_entire_binding(),
+                });
+                bindings.push(BindGroupEntry {
+                    binding: 2,
+                    resource: palette.as_entire_binding(),
+                });
+            }
             let group = device.create_bind_group(&BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
-                entries: &[BindGroupEntry {
-                    binding: 0,
-                    resource: node_buffer.as_entire_binding(),
-                }],
+                entries: &bindings,
             });
             (pipeline, group)
         };
@@ -158,6 +191,7 @@ impl Viewer {
             records: vec![[0; 56]; count],
             vertices,
             node_buffer,
+            palette: skin.map(|(_, p)| p),
             group,
             pipeline,
             depth: None,
@@ -181,7 +215,16 @@ impl Viewer {
             .parent
             .map_or(Mat4::IDENTITY, |p| self.transforms[p])
     }
+    pub fn next_clip(&mut self) {
+        self.gizmo_mut().cancel();
+        if let Some(rig) = &mut self.model.rig {
+            rig.next();
+        }
+    }
     fn axes(&self) -> Mat4 {
+        if let Some(rig) = &self.model.rig {
+            return self.camera * rig.axes[self.active];
+        }
         self.camera * self.parent_delta(self.active) * self.model.nodes[self.active].frame
     }
     fn select(&mut self, index: usize, face: Option<usize>) {
@@ -237,6 +280,17 @@ impl Viewer {
                 Align::Center,
             );
         }
+        if let Some((name, time, duration)) = self.model.rig.as_ref().and_then(|r| r.current()) {
+            let area = Rect::new(r.w - 232., r.h - 52., 212., 36.);
+            let name: String = name.chars().filter(|c| !c.is_control()).take(13).collect();
+            c.rect(area, 8., &Paint::color(Color::hex("101b2ee0")));
+            c.text(
+                area,
+                &format!("N   {name}   {time:.1}/{duration:.1}s"),
+                c.font(Color::white(), 12., 540., false),
+                Align::Center,
+            );
+        }
         let count = self.model.nodes.len();
         if count > 1 {
             let text = if self.show_handles {
@@ -262,29 +316,39 @@ impl Viewer {
         }
     }
     fn update_nodes(&mut self, queue: &Queue, eye: Vec3) {
+        if let Some(rig) = &mut self.model.rig
+            && rig.evaluate(&self.model.nodes, &self.edits, &mut self.transforms)
+            && let Some(buffer) = &self.palette
+        {
+            queue.write_buffer(buffer, 0, bytemuck::cast_slice(rig.palette.as_flattened()));
+        }
         let mut dirty = self.records.len()..0;
         for (i, node) in self.model.nodes.iter().enumerate() {
-            let parent = self.parent_delta(i);
-            let pose = self.edits[i].pose;
-            let transform = if pose == Pose::default() {
-                parent
+            let transform = if self.model.rig.is_some() {
+                self.transforms[i]
             } else {
-                parent * node.frame * pose.matrix() * node.inverse
+                let parent = self.parent_delta(i);
+                let pose = self.edits[i].pose;
+                let transform = if pose == Pose::default() {
+                    parent
+                } else {
+                    parent * node.frame * pose.matrix() * node.inverse
+                };
+                self.transforms[i] = transform;
+                transform
             };
-            self.transforms[i] = transform;
             if node.faces.is_empty() {
                 continue;
             }
             let mut record = [0; 56];
             record[..16]
                 .copy_from_slice(&(self.camera * transform).to_cols_array().map(f32::to_bits));
-            record[16..32].copy_from_slice(
-                &transform
-                    .inverse()
-                    .transpose()
-                    .to_cols_array()
-                    .map(f32::to_bits),
-            );
+            let normal = if transform.determinant() == 0. {
+                Mat4::IDENTITY
+            } else {
+                transform.inverse().transpose()
+            };
+            record[16..32].copy_from_slice(&normal.to_cols_array().map(f32::to_bits));
             record[32] = self
                 .selected
                 .filter(|face| node.faces.contains(face))
@@ -316,7 +380,14 @@ impl Viewer {
     ) {
         let now = Instant::now();
         if playing && !self.gizmo().active() {
-            self.yaw += now.duration_since(self.previous).as_secs_f32() * 0.5;
+            let dt = now.duration_since(self.previous).as_secs_f32();
+            if let Some(rig) = &mut self.model.rig
+                && rig.current().is_some()
+            {
+                rig.advance(dt);
+            } else {
+                self.yaw += dt * 0.5;
+            }
         }
         self.previous = now;
         let eye = Mat4::from_rotation_y(self.yaw) * Mat4::from_rotation_x(-self.pitch);
@@ -486,6 +557,11 @@ mod tests {
     fn finishes_preview() {
         preview("finishes.glb", "CANTO_FINISHES_PREVIEW")
     }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn reed_preview() {
+        preview("reed.glb", "CANTO_REED_PREVIEW")
+    }
     fn preview(name: &str, variable: &str) {
         let faces = crate::model::load(std::path::Path::new(name)).unwrap();
         let output = std::env::var_os(variable).map(std::path::PathBuf::from);
@@ -495,10 +571,15 @@ mod tests {
         canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
             select: !matches!(
                 name,
-                "filtering.gltf" | "transparency.gltf" | "finishes.glb"
+                "filtering.gltf" | "transparency.gltf" | "finishes.glb" | "reed.glb"
             ),
             viewer: {
                 let mut v = Viewer::new(&g.device, &g.queue, TextureFormat::Rgba8Unorm, faces);
+                if name == "reed.glb" {
+                    v.model.rig.as_mut().unwrap().advance(1.);
+                    v.distance = 2.65;
+                    v.pitch = 0.;
+                }
                 if name == "finishes.glb" {
                     v.yaw = 0.;
                     v.pitch = 0.;
@@ -523,7 +604,7 @@ fn viewport_frames() {
     let mut c = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
     let variant = std::env::var("VIEW_SWATCHES").ok();
-    let path = if variant.as_deref() == Some("reed") {
+    let path = if matches!(variant.as_deref(), Some("reed" | "playing")) {
         "reed.glb"
     } else if variant.as_deref() == Some("finishes") {
         "finishes.glb"
@@ -555,7 +636,13 @@ fn viewport_frames() {
             }
             let start = Instant::now();
             let mut encoder = g.device.create_command_encoder(&Default::default());
-            if matches!(variant.as_deref(), Some("alpha" | "finishes" | "reed")) {
+            if variant.as_deref() == Some("playing") {
+                viewer.model.rig.as_mut().unwrap().advance(1. / 60.);
+            }
+            if matches!(
+                variant.as_deref(),
+                Some("alpha" | "finishes" | "reed" | "playing")
+            ) {
                 encoder.begin_render_pass(&RenderPassDescriptor {
                     color_attachments: &[Some(RenderPassColorAttachment {
                         view: &target.texture().create_view(&Default::default()),
@@ -844,4 +931,54 @@ fn coverage_click_cost() {
     }
     times.sort_by(f64::total_cmp);
     println!("pick,{:.3},{:.3}", times[59], times[113]);
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn deformed_readback_and_click_follow_the_current_clip() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let target = Viewport3D::new(&g, &mut canvas, "reed", [640, 480]).unwrap();
+    let scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+    let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
+    viewer.yaw = 0.;
+    viewer.pitch = 0.;
+    let mut render = |v: &mut Viewer| {
+        canvas.frame(&g, target.texture(), 1., |_, _| {});
+        let mut encoder = g.device.create_command_encoder(&Default::default());
+        v.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+        g.queue.submit([encoder.finish()]);
+        target.read_rgba(&g).unwrap()
+    };
+    let rest = render(&mut viewer);
+    viewer.model.rig.as_mut().unwrap().advance(1.);
+    let bent = render(&mut viewer);
+    assert!(bent == render(&mut viewer));
+    let find = |a: &[u8], b: &[u8]| {
+        let i = a
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b.as_chunks::<4>().0)
+            .position(|(a, b)| a[1] > 40 && b[1] == 0)
+            .unwrap();
+        Vec2::new((i % 640) as f32 + 0.5, (i / 640) as f32 + 0.5)
+    };
+    let size = Vec2::new(640., 480.);
+    viewer.press(find(&rest, &bent), size);
+    assert!(viewer.selected.is_none());
+    viewer.press(find(&bent, &rest), size);
+    assert_eq!(viewer.active, 0);
+    assert!(viewer.selected.is_some());
+    viewer.selected = None;
+    viewer.show_handles = false;
+    viewer.next_clip();
+    viewer.model.rig.as_mut().unwrap().advance(1.);
+    let bow = render(&mut viewer);
+    assert!(bow != bent && bow != rest);
+    viewer.edits[2].pose.rotation = glam::Quat::from_rotation_z(0.3);
+    assert!(render(&mut viewer) != bow);
+    viewer.edits[2].reset();
+    assert!(render(&mut viewer) == bow);
 }

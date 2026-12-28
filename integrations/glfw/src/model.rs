@@ -5,6 +5,8 @@ use std::path::Path;
 pub type Triangle = [Vec3; 3];
 
 pub struct Node {
+    pub source: usize,
+    pub skinned: bool,
     pub name: String,
     pub parent: Option<usize>,
     pub faces: std::ops::Range<usize>,
@@ -15,6 +17,7 @@ pub struct Node {
 
 #[derive(Default)]
 pub struct Scene {
+    pub rig: Option<crate::rig::Rig>,
     pub nodes: Vec<Node>,
     pub materials: crate::material::Materials,
     pub faces: Vec<Triangle>,
@@ -23,9 +26,12 @@ pub struct Scene {
 impl Scene {
     pub fn single(faces: Vec<Triangle>) -> Self {
         Self {
+            rig: None,
             materials: Default::default(),
             normals: Vec::new(),
             nodes: vec![Node {
+                source: 0,
+                skinned: false,
                 name: "Octahedron".into(),
                 parent: None,
                 faces: 0..faces.len(),
@@ -74,6 +80,8 @@ fn visit(
     let id = out.nodes.len();
     let start = out.faces.len();
     out.nodes.push(Node {
+        source: node.index(),
+        skinned: node.skin().is_some(),
         name: node
             .name()
             .map(str::to_owned)
@@ -84,6 +92,12 @@ fn visit(
         inverse: Mat4::IDENTITY,
     });
     if let Some(mesh) = node.mesh() {
+        // A skin supplies its own joint-to-world mapping.
+        let world = if node.skin().is_some() {
+            Mat4::IDENTITY
+        } else {
+            world
+        };
         for primitive in mesh
             .primitives()
             .filter(|p| p.mode() == gltf::mesh::Mode::Triangles)
@@ -187,21 +201,37 @@ pub fn load(path: &Path) -> Result<Scene> {
     scene_data
         .materials
         .load(&asset.document, path.parent(), &buffers)?;
+    let mut rig = crate::rig::Rig::load(
+        &asset.document,
+        &buffers,
+        &scene_data.nodes,
+        scene_data.faces.len(),
+    )?;
     let faces = &mut scene_data.faces;
+    let rest = || {
+        faces
+            .iter()
+            .flatten()
+            .enumerate()
+            .map(|(i, &p)| rig.as_ref().map_or(p, |r| r.rest_position(i, p)))
+    };
     let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-    for &p in faces.iter().flatten() {
+    for p in rest() {
+        if !p.is_finite() {
+            return Err("invalid rest point".into());
+        }
         min = min.min(p);
         max = max.max(p);
     }
     let center = (min + max) * 0.5;
-    let radius = faces
-        .iter()
-        .flatten()
-        .map(|p| p.distance(center))
-        .fold(0., f32::max);
+    let radius = rest().map(|p| p.distance(center)).fold(0., f32::max);
     if !radius.is_finite() || radius == 0. {
         return Err("no drawable triangles".into());
     }
+    if let Some(r) = &mut rig {
+        r.normalize(center, radius);
+    }
+    scene_data.rig = rig;
     for p in faces.iter_mut().flatten() {
         *p = (*p - center) / radius;
     }
