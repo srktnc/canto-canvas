@@ -344,7 +344,11 @@ mod tests {
             g.queue.submit([encoder.finish()]);
             let size = Vec2::new(target.width() as f32, target.height() as f32) / scale;
             let cursor = if self.viewer.model.nodes.len() > 1 {
-                let triangle = self.viewer.model.faces[0];
+                let triangle = self.viewer.model.faces[if self.viewer.materials.is_some() {
+                    2
+                } else {
+                    0
+                }];
                 let center = triangle.into_iter().sum::<Vec3>() / 3.;
                 let ndc = self.viewer.camera.project_point3(center).truncate();
                 (ndc * Vec2::new(0.5, -0.5) + Vec2::splat(0.5)) * size
@@ -372,6 +376,11 @@ mod tests {
     fn selected_assembly_preview() {
         preview("assembly.gltf", "CANTO_ASSEMBLY_PREVIEW")
     }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn selected_material_preview() {
+        preview("swatches.gltf", "CANTO_MATERIAL_PREVIEW")
+    }
     fn preview(name: &str, variable: &str) {
         let faces = crate::model::load(std::path::Path::new(name)).unwrap();
         let output = std::env::var_os(variable).map(std::path::PathBuf::from);
@@ -396,12 +405,17 @@ fn viewport_frames() {
     let (g, _) = Gpu::new(&Instance::default(), None);
     let mut c = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
-    let mut viewer = Viewer::new(
-        &g.device,
-        &g.queue,
-        Viewport3D::FORMAT,
-        crate::model::load(std::path::Path::new("assembly.gltf")).unwrap(),
-    );
+    let variant = std::env::var("VIEW_SWATCHES").ok();
+    let path = if variant.is_some() {
+        "swatches.gltf"
+    } else {
+        "assembly.gltf"
+    };
+    let mut scene = crate::model::load(std::path::Path::new(path)).unwrap();
+    if variant.as_deref() == Some("plain") {
+        scene.materials = Default::default();
+    }
+    let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
     for orbit in [false, true] {
         let mut cpu = Vec::new();
         let mut total = Vec::new();

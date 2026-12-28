@@ -6,11 +6,17 @@ import os
 from statistics import median
 import subprocess
 import tempfile
+import sys
 
 root=Path(__file__).resolve().parents[2]
-versions=("baked","nodes")
+experiment=sys.argv[1] if len(sys.argv)>1 else "viewport"
+versions={"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
 def run(version,capture=None):
     env=os.environ.copy()
+    env.pop("VIEW_SWATCHES",None)
+    if experiment=="swatches":
+        env["VIEW_SWATCHES"]=version
+        version="materials"
     env.pop("VIEW_CAPTURE",None)
     if capture:
         env["VIEW_CAPTURE"]=str(capture)
@@ -29,14 +35,15 @@ with tempfile.TemporaryDirectory() as folder:
         run(version,Path(folder)/version)
     for orbit in ("false","true"):
         a,b=[(Path(folder)/f"{version}-{orbit}.rgba").read_bytes() for version in versions]
-        if len(a)!=960*540*4 or a!=b or max(a[::4])==0:
+        if (len(a)!=960*540*4 or len(b)!=len(a) or (a==b)!=(experiment!="swatches")
+                or max(a[::4])==0 or max(b[::4])==0):
             raise ValueError((orbit,sum(x!=y for x,y in zip(a,b))))
 
 results=[]
 for i in range(8):
     for version in versions if i%2==0 else versions[::-1]:
         results.extend([i+1,version,*r] for r in run(version))
-with Path(__file__).with_suffix(".csv").open("w") as dst:
+with Path(__file__).with_name(experiment+".csv").open("w") as dst:
     out=csv.writer(dst,lineterminator="\n")
     out.writerow(["round","version","orbit","cpu_p50_us","total_p50_us","total_p95_us"])
     out.writerows(results)
