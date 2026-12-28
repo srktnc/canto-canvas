@@ -278,6 +278,23 @@ struct Animation {
     range: [f32; 2],
     frames: Keyframes,
 }
+// Use hardware integer division for ordinary timelines. Keep the full
+// nanosecond range for large CSS durations, seeks and reduced-motion infinity.
+fn cycle_position(ns: f64, period: f64) -> (u64, bool, f32) {
+    if ns < u64::MAX as f64 && period < u64::MAX as f64 {
+        let (n, p) = (ns as u64, period as u64);
+        let cycles = n / p;
+        (cycles, cycles & 1 != 0, (n % p) as f32 / p as f32)
+    } else {
+        let (n, p) = (ns as u128, period as u128);
+        let cycles = n / p;
+        (
+            cycles.min(u64::MAX.into()) as u64,
+            cycles & 1 != 0,
+            (n % p) as f32 / p as f32,
+        )
+    }
+}
 impl Animation {
     fn fields(name: &str, fields: &[&str], frames: Keyframes) -> Result<Self, String> {
         let mut a = Self {
@@ -360,9 +377,8 @@ impl Animation {
     pub fn apply(&self, now: f64, v: &mut Visual, running: &mut bool) -> Phase {
         let elapsed = if self.paused { 0. } else { now };
         let elapsed = elapsed - self.timing.delay;
-        let ns = (elapsed * 1e9).round() as u128;
-        let period = (self.timing.seconds * 1e9).round() as u128;
-        let cycles = ns / period;
+        let ns = (elapsed * 1e9).round();
+        let period = (self.timing.seconds * 1e9).round();
         let (iteration, mut progress, phase) = match self.iterations {
             _ if elapsed < 0. => {
                 *running |= !self.paused;
@@ -371,7 +387,7 @@ impl Animation {
                 }
                 (0, 0., Phase::Waiting)
             }
-            Some(count) if ns >= (count * period as f64).round() as u128 => {
+            Some(count) if ns as u128 >= (count * (period as u128) as f64).round() as u128 => {
                 let last = (count.ceil() as u32) - 1;
                 let phase = Phase::Finished(last.into());
                 if !self.forwards && !self.scroll {
@@ -381,11 +397,8 @@ impl Animation {
             }
             _ => {
                 *running |= !self.paused;
-                (
-                    (cycles % 2) as u32,
-                    (ns % period) as f32 / period as f32,
-                    Phase::Active(cycles.min(u64::MAX.into()) as u64),
-                )
+                let (cycles, odd, fraction) = cycle_position(ns, period);
+                (u32::from(odd), fraction, Phase::Active(cycles))
             }
         };
         if self.reverse ^ (self.alternate && iteration % 2 == 1) {
@@ -491,6 +504,35 @@ impl Animations {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cycle_position_matches_wide_division_at_clock_boundaries() {
+        for ns in [
+            0.,
+            1.,
+            999999999.,
+            1e9,
+            1e9 + 1.,
+            u64::MAX as f64 - 2048.,
+            u64::MAX as f64,
+            1e24,
+            f64::INFINITY,
+        ] {
+            for period in [1., 3., 1e9, 1e10, u64::MAX as f64, 1e27] {
+                let n = ns as u128;
+                let p = period as u128;
+                let cycles = n / p;
+                assert_eq!(
+                    cycle_position(ns, period),
+                    (
+                        cycles.min(u64::MAX as u128) as u64,
+                        cycles % 2 == 1,
+                        (n % p) as f32 / p as f32
+                    )
+                );
+            }
+        }
+    }
+
     #[test]
     fn reject_orphan_longhands_and_malformed_easing() {
         assert!(
