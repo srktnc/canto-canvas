@@ -263,3 +263,28 @@ python3 comparisons/render/selection.py stops converted
 python3 comparisons/render/selection.py fresh final
 python3 comparisons/render/text.py measure converted
 ```
+
+## Pointer hit testing
+
+Apple M4 Max, release builds, CPU only. A regular grid of leaf buttons occupies part of a 1280 × 800 view. Inspection returns a preorder index. Click times include Ui::pointer down and up and check the returned button ID. A miss is a point in the empty part of the root. The benchmark verifies every result. It excludes layout, event listeners, frame updates, rendering, OS input delivery and presentation. Values below are medians of six alternating runs, in microseconds. Each case uses 16 warmups followed by 128 samples. Each run creates a new UI per size. The first query targets the first button and includes lazy index construction. The same first query time is repeated on all rows for that size.
+
+| [Static grid](geometry-picking.csv) | Elements | Before p50 | After p50 | Before p95 | After p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Inspect | 1,000 | 3.50 | 0.166 | 7.10 | 0.209 |
+| Inspect | 10,000 | 35.98 | 0.250 | 69.10 | 0.375 |
+| Inspect | 100,000 | 973.33 | 0.355 | 2174.33 | 0.563 |
+| Click | 100,000 | 1834.44 | 0.625 | 4491.08 | 1.480 |
+| Miss | 100,000 | 2643.50 | 0.041 | 2950.71 | 0.042 |
+
+The first static query at 100,000 buttons took 1911 µs before and 1825 µs after. With [hover paint transitions](geometry-paint-picking.csv), the first query rose from 1935 µs to 4247 µs while repeated click p50 fell from 1511 µs to 0.563 µs. This variant advances the animation clock once before measuring input. It does not measure animating 100,000 buttons per event. The smallest grid of 32 buttons uses linear search. Sub-microsecond figures are sensitive to clock resolution and represent hot synthetic queries.
+
+The index stores an ordered binary tree over blocks of eight consecutive siblings. At 100,000 leaves its bounds array occupies 512 KiB, excluding collection overhead. Overlap and exceptional transforms can cause many branches to be visited. Dense motion, nested descendants and depth sorting can require a full scan. The [first implementation](tree-picking.csv) excluded groups with many active leaves, including color-only changes. The final version checks whether these styles can move the hit bounds.
+
+Build `cargo build --release --locked --example picking_sweep` in separate checkouts for 306f4f1, 786b8d7, 794e86d and 7993ca1. Copy the binaries into target/sprint in the reporting checkout as linear-pick, tree-pick, allactive-pick and geometry-pick respectively. Run serially after building.
+
+```sh
+python3 comparisons/render/picking.py linear tree
+python3 comparisons/render/picking.py allactive geometry --paint
+python3 comparisons/render/picking.py linear geometry
+cargo test --lib ui::picking
+```

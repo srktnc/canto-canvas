@@ -17,6 +17,15 @@ events.on("save", EventPhase::Bubble, |e, ui| {
 
 Call `pointer` with logical coordinates, `wheel` with logical deltas and `key` with the winit logical key, modifiers and press state. A primary press captures its target through release or `cancel`. Drag reports per-move deltas. Call `cancel` on focus loss or touch cancellation. A button still requires release inside its bounds. Use `emit` for named application events with a string payload.
 
+For a parent with at least 64 leaf children, the first hit test can build a
+bounds index in paint order. Subsequent queries skip ranges outside the
+pointer. Clipping, disabled controls, passthrough and exact transforms still
+use the ordinary hit checks. Scrolling uses the current transform. Layout and
+style resolution discard old indexes, and direct mutable element access
+invalidates the parent index. Overlapping or moving content may need a full
+scan. See [cold and repeated pointer timings](../comparisons/render/README.md#pointer-hit-testing).
+
+
 `stop_propagation` finishes listeners at the current node. `prevent_default` vetoes raw input before control behavior. Click, slide, focus and blur are notifications. The returned `Action` also supports the typed compiler adapter, so avoid processing it twice.
 
 Tab and Shift+Tab cycle through enabled, visible buttons and sliders. Positive tabindex values come first in ascending order. Ties, zero and omitted values follow document order. Negative values allow explicit focus but skip sequential navigation. Space and Enter activate buttons. Arrows change sliders by 0.05, Home and End select endpoints. To open a modal, save `ui.focused_id()` as an owned string and call `events.trap_focus(&mut ui, Some("dialog"))`. Release with `None` and restore focus with `events.focus`. A subtree without enabled controls cannot become a trap.
