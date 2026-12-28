@@ -12,7 +12,7 @@ code --extensionDevelopmentPath="$PWD/editors/vscode" /path/to/counter
 
 A trusted VS Code workspace is required. If VS Code cannot find the CLI on PATH, set the user setting `canto.executable` to the absolute executable path. To keep using another editor for Qt Designer files, associate those paths with XML or Qt in VS Code's file associations.
 
-The server validates XML and bindings in standalone buffers. It does not read files referenced by Includes. Run `canto check` in the project directory to follow imports and validate selectors against the actual tree. Property completion is a curated list, while CSS parsing follows the linked engine. There is no semantic rename, code formatting or go-to-definition support.
+The server validates XML and bindings in standalone buffers. It does not read files referenced by Includes. Run `canto check` in the project directory to follow imports and validate selectors against the actual tree. Property completion is a curated list, while CSS parsing follows the linked engine. Local prop bindings support hover and go-to-definition in complete XML. Completion includes inline Style properties. Cross-file navigation, semantic rename and code formatting are not implemented.
 
 ## Build a local VSIX
 
@@ -23,3 +23,7 @@ From a source checkout, run `sh editors/package.sh` with Node.js 22 or later and
 The [JetBrains TextMate importer](https://www.jetbrains.com/help/idea/textmate.html) accepts a VS Code grammar directory. Enable the bundled **TextMate Bundles** plugin, open **Settings → Editor → TextMate Bundles**, choose **Add** and select `target/editor-build/canto-textmate`. You can also select the source directory `editors/vscode` directly. The importer uses the grammar only.
 
 Open a `.ui` file containing `<Text>{gain}</Text>` and a `<Style>` block to check XML, binding and embedded CSS highlighting. Check for conflicting file associations if your IDE already assigns `.ui` to a different language. Run `canto check` for project diagnostics.
+
+## Preview and inspect in VS Code or Cursor
+
+Install the local VSIX in a compatible extension host, put the matching Canto CLI on PATH and open a trusted workspace. With a saved local `.ui` active, run **Canto: Preview Current Component** or **Canto: Inspect Layout JSON** from the command palette. For `panel.ui`, the extension uses `panel.css` if present, otherwise `style.css`, and passes `panel.props.json` if present. Save all inputs before invoking the command. The preview uses an image-only webview without scripts. It requires GPU access for the CLI. No application binary is built.

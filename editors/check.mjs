@@ -16,3 +16,6 @@ assert.match('</Style>', new RegExp(style.end));
 assert.equal(style.patterns[0].include, 'source.css');
 assert.match('{gain}', new RegExp(binding.match));
 assert.equal(xml.include, 'text.xml');
+const commands = manifest.contributes.commands.map(c => c.command);
+assert.deepEqual(commands, ['canto.preview', 'canto.inspectTree']);
+assert.equal(manifest.contributes.menus['editor/title'][0].command, commands[0]);

@@ -12,6 +12,11 @@
   "capabilities": {"untrustedWorkspaces":{"supported":false}},
   "main": "./extension.js",
   "contributes": {
+    "commands": [
+      {"command":"canto.preview","title":"Canto: Preview Current Component"},
+      {"command":"canto.inspectTree","title":"Canto: Inspect Layout JSON"}
+    ],
+    "menus":{"editor/title":[{"command":"canto.preview","when":"resourceExtname == .ui && isWorkspaceTrusted","group":"navigation"}]},
     "languages": [{"id":"canto-ui","aliases":["Canto UI"],"extensions":[".ui"]}],
     "grammars": [{"language":"canto-ui","scopeName":"text.canto","path":"./canto.tmLanguage.json"}],
     "configuration": {
