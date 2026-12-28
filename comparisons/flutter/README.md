@@ -1,0 +1,5 @@
+# Native Flutter picture readback
+
+Use a local Flutter 3.27.4 SDK (Dart 3.6.2) with cached macOS arm64 artifacts and Xcode. No user project or credentials are needed. Run `sh comparisons/flutter/build.sh` and then `python3 comparisons/flutter/run.py` from the root after building the Canto/egui benchmark. The build script generates a disposable macOS runner under target/sprint. It pins arm64 and macOS 12 for compatibility with the local Xcode toolchain.
+
+Dart records a Canvas Picture, converts it to an image and requests raw RGBA bytes. Canto renders a retained CSS view into a persistent target and copies to newly allocated CPU-visible storage. Both include waiting and readback. Image allocation, runtime scheduling and API differences contribute to the result. Flutter's release app may briefly show a window, but the timed pictures are offscreen. No claim about Flutter presentation rate or the internal engine backend follows from this test. Never merge these numbers into the fence-only table.

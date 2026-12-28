@@ -1,0 +1,13 @@
+tiles,scene,path,p50_ms,p95_ms
+100,Group,canto-readback,0.462,0.510
+100,Group,flutter-readback,1.322,1.403
+100,Static,canto-readback,0.437,0.501
+100,Static,flutter-readback,1.324,1.581
+100,Tiles,canto-readback,0.467,0.493
+100,Tiles,flutter-readback,1.323,1.395
+1000,Group,canto-readback,0.472,0.549
+1000,Group,flutter-readback,2.152,2.387
+1000,Static,canto-readback,0.440,0.539
+1000,Static,flutter-readback,2.175,2.386
+1000,Tiles,canto-readback,0.580,0.627
+1000,Tiles,flutter-readback,2.175,2.387

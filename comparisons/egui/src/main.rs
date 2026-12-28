@@ -288,6 +288,35 @@ fn main() {
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
+    if std::env::var_os("CANTO_READBACK").is_some() {
+        for count in [100, 1000] {
+            for scene in [Scene::Static, Scene::Group, Scene::Tiles] {
+                let mut ui = scene.ui(count);
+                let mut times = Vec::with_capacity(N);
+                for frame in [0, 60].into_iter().chain(N - WARMUP..2 * N) {
+                    let start = Instant::now();
+                    canvas.frame(&gpu, &target, 1., |c, _| {
+                        ui.draw_at(c, Duration::from_secs_f64(frame as f64 / 60.), |_, _| {})
+                    });
+                    let image = pixels!(wgpu, gpu.device, gpu.queue, target);
+                    let elapsed = start.elapsed();
+                    if frame <= 60 {
+                        check(&image, scene, count, frame)
+                    }
+                    if frame >= N {
+                        times.push(elapsed)
+                    }
+                }
+                times.sort_unstable();
+                println!(
+                    "{count},{scene:?},canto-readback,{:.3},{:.3}",
+                    times[59].as_secs_f64() * 1000.,
+                    times[113].as_secs_f64() * 1000.
+                );
+            }
+        }
+        return;
+    }
     let paint = Paint::color(Color::rgb(174, 153, 255));
     println!(
         "{} / {:?} · {W}x{H} RGBA8 1x · {WARMUP} warmups + {N} samples",

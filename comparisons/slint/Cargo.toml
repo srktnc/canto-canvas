@@ -1,0 +1,14 @@
+[workspace]
+[package]
+name="canto-slint-bench"
+version="0.1.0"
+edition="2024"
+publish=false
+[dependencies]
+i-slint-core="=1.19.1"
+i-slint-renderer-skia={version="=1.19.1", default-features=false}
+slint={version="=1.19.1",default-features=false,features=["std","compat-1-2"]}
+skia-safe={version="=0.157.0",features=["metal","ganesh","gl"]}
+objc2="0.6"
+objc2-metal="0.3.2"
+raw-window-handle="0.6"
