@@ -611,6 +611,7 @@ dependencies = [
  "accesskit_winit",
  "arboard",
  "canto-core",
+ "canto-render",
  "color",
  "cssparser",
  "femtovg",
@@ -656,6 +657,13 @@ dependencies = [
 [[package]]
 name = "canto-core"
 version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-render"
+version = "1.0.0-rc.2"
+dependencies = [
+ "wgpu",
+]
 
 [[package]]
 name = "cc"

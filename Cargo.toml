@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/canto-core"]
+members = ["crates/canto-core","crates/canto-render"]
 exclude = ["comparisons/egui", "integrations", "bindings"]
 resolver = "3"
 
@@ -22,7 +22,7 @@ gamepad = ["dep:gilrs"]
 terminal = ["dep:portable-pty","dep:vt100"]
 audio = ["dep:rodio","dep:rfd"]
 code = ["dep:tree-sitter", "dep:tree-sitter-rust", "dep:pulldown-cmark"]
-profiling = ["wgpu/counters"]
+profiling = ["wgpu/counters","canto-render/profiling"]
 desktop = ["dep:mouse_position", "dep:window-vibrancy", "dep:global-hotkey", "dep:rfd", "dep:notify-rust", "dep:tray-icon", "dep:accesskit", "dep:accesskit_winit"]
 
 [target.'cfg(any(target_os="macos",target_os="windows"))'.dependencies]
@@ -45,6 +45,7 @@ web-time = "1"
 winit = {version="0.30.12",features=["android-native-activity"]}
 
 [dependencies]
+canto-render = { path = "crates/canto-render", version = "=1.0.0-rc.2" }
 canto-core = { path = "crates/canto-core", version = "=1.0.0-rc.2" }
 rodio = { version = "0.23", default-features = false, features = ["playback","mp3","wav","flac","vorbis","mp4"], optional = true }
 window-vibrancy = { version="0.8.1", optional=true }

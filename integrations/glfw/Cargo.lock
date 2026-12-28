@@ -249,6 +249,7 @@ version = "1.0.0-rc.2"
 dependencies = [
  "arboard",
  "canto-core",
+ "canto-render",
  "color",
  "cssparser",
  "femtovg",
@@ -300,6 +301,13 @@ version = "0.1.0"
 dependencies = [
  "canto-canvas",
  "pollster",
+ "wgpu",
+]
+
+[[package]]
+name = "canto-render"
+version = "1.0.0-rc.2"
+dependencies = [
  "wgpu",
 ]
 

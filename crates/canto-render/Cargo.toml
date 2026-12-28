@@ -1,0 +1,13 @@
+[package]
+name = "canto-render"
+version = "1.0.0-rc.2"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Ordered instanced SDF rendering for wgpu targets"
+repository = "https://github.com/srktnc/canto-canvas"
+
+[dependencies]
+wgpu = "31.0.1"
+
+[features]
+profiling = ["wgpu/counters"]
