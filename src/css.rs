@@ -212,6 +212,7 @@ enum Atom {
         b: i32,
         reverse: bool,
         typed: bool,
+        filter: Vec<Selector>,
     },
 }
 impl Atom {
@@ -227,9 +228,17 @@ impl Atom {
                 b,
                 typed,
                 reverse,
+                filter,
             } => {
-                let i = siblings(n, *reverse)
-                    .filter(|c| !*typed || c.tag() == n.tag())
+                let included = |candidate| {
+                    filter.is_empty() || filter.iter().any(|sel| sel.matches(candidate))
+                };
+                if !included(n) {
+                    return false;
+                }
+                let i = 1 + siblings(n, *reverse)
+                    .skip(1)
+                    .filter(|c| (!*typed || c.tag() == n.tag()) && included(*c))
                     .count();
                 let delta = i as i64 - i64::from(*b);
                 let a = i64::from(*a);
@@ -327,8 +336,29 @@ impl Selector {
                                 | "first-of-type"
                                 | "last-of-type"
                         ) {
+                            let mut filter = Vec::new();
                             let (a, b) = if name.ends_with('(') {
-                                let arg = serialize(&ps.children);
+                                let mut formula = ps.children.as_slice();
+                                if !name.contains("of-type")
+                                    && let Some(i) = formula
+                                        .iter()
+                                        .position(|p| p.raw.eq_ignore_ascii_case("of"))
+                                {
+                                    let mut highest = [0; 3];
+                                    for parts in formula[i + 1..].split(|p| p.raw == ",") {
+                                        let sel = Self::parse(parts)?;
+                                        highest = highest.max(sel.specificity);
+                                        s.live |= sel.live;
+                                        filter.push(sel);
+                                    }
+                                    // A changed sibling can shift every filtered position.
+                                    s.nonlocal = true;
+                                    for (dest, add) in s.specificity.iter_mut().zip(highest) {
+                                        *dest = dest.saturating_add(add);
+                                    }
+                                    formula = trim(&formula[..i]);
+                                }
+                                let arg = serialize(formula);
                                 let mut input = Parser::new(&arg);
                                 let pair = cssparser::parse_nth(&mut input)
                                     .map_err(|_| format!("invalid nth expression {arg}"))?;
@@ -343,6 +373,7 @@ impl Selector {
                                 a,
                                 b,
                                 typed: name.contains("of-type"),
+                                filter,
                                 reverse: name.contains("last"),
                             });
                             continue;
@@ -434,7 +465,7 @@ impl Selector {
                 ),
                 Atom::Logical { list, .. } => list.iter().any(|s| s.live),
                 Atom::Has(list) => list.iter().any(|(_, s)| s.live),
-                _ => false,
+                Atom::Nth { filter, .. } => filter.iter().any(|s| s.live),
             });
         }
     }

@@ -139,3 +139,25 @@ fn incremental_matches_fresh_layout_after_repeated_changes() {
         }
     }
 }
+
+#[test]
+fn filtered_sibling_positions_track_membership_and_specificity() {
+    let xml = "<Root><A id='a' class='on'/><B/><A id='b' class='on'/><A id='c'/></Root>";
+    let css = "A{width:1px;height:2px} A:nth-child(2 of .on, #c){width:30px} #b{width:9px} A:nth-last-child(odd of .on){height:10px}";
+    let mut ui = Ui::parse(xml, css).unwrap();
+    ui.try_layout(200., 200.).unwrap();
+    assert_eq!(ui.get("b").unwrap().bounds.w, 30.);
+    assert_eq!(ui.get("b").unwrap().bounds.h, 10.);
+    assert_eq!(ui.get("c").unwrap().bounds.h, 2.);
+    ui.set_class("a", "");
+    ui.try_layout(200., 200.).unwrap();
+    assert_eq!(ui.get("b").unwrap().bounds.w, 9.);
+    assert_eq!(ui.get("c").unwrap().bounds.w, 30.);
+    for bad in [
+        "nth-child(2 of )",
+        "nth-of-type(2 of A)",
+        "nth-child(2 of A,)",
+    ] {
+        assert!(Ui::parse(xml, &format!("A:{bad}{{width:10px}}")).is_err());
+    }
+}
