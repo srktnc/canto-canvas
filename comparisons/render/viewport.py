@@ -10,11 +10,11 @@ import sys
 
 root=Path(__file__).resolve().parents[2]
 experiment=sys.argv[1] if len(sys.argv)>1 else "viewport"
-versions={"bloom":("unmorphed","morphed"),"morph-control":("unmorphed","morphed"),"steady-joints":("fade","steady"),"transition":("cut","fade"),"continuous":("cut","fade"),"rig":("rigid","skinned"),"playback":("paused","playing"),"skip-missing":("pbr","pbrfast"),"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
+versions={"morph-index":("morphed","indexed"),"bloom":("unmorphed","morphed"),"morph-control":("unmorphed","morphed"),"steady-joints":("fade","steady"),"transition":("cut","fade"),"continuous":("cut","fade"),"rig":("rigid","skinned"),"playback":("paused","playing"),"skip-missing":("pbr","pbrfast"),"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
 def run(version,capture=None):
     env=os.environ.copy()
     env.pop("VIEW_SWATCHES",None)
-    if experiment=="bloom":
+    if experiment in ("bloom","morph-index"):
         env["VIEW_SWATCHES"]="bloom"
     if experiment=="morph-control":
         env["VIEW_SWATCHES"]="playing"

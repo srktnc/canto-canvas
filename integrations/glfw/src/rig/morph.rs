@@ -1,4 +1,4 @@
-//! Target-major deltas in the same expanded vertex order as the draw stream.
+//! Store deltas once per source vertex. A draw vertex maps to its source index.
 use super::Node;
 use canto_host::Result;
 use glam::{Mat4, Vec3};
@@ -10,8 +10,9 @@ pub struct Morph {
     pub defaults: Vec<f32>,
     pub current: Vec<f32>,
     pub source: Vec<f32>,
-    // Each GPU target stores first vertex, first delta and weight bits.
-    pub targets: Vec<[u32; 3]>,
+    // Each GPU target stores first delta and weight bits.
+    pub targets: Vec<[u32; 2]>,
+    pub indices: Vec<u32>,
     pub deltas: Vec<[f32; 12]>,
     pub rest: Vec<Vec3>,
 }
@@ -44,7 +45,18 @@ impl Morph {
                 continue;
             }
             let first = n.faces.start * 3;
-            let stride = n.faces.len() * 3;
+            let expanded = n.faces.len() * 3;
+            if first + expanded > 128 * 1024 * 1024 / 4 {
+                return Err("morph index stream exceeds 128 MiB".into());
+            }
+            result.indices.resize(first, 0);
+            let stride = primitives
+                .clone()
+                .try_fold(0usize, |total, p| {
+                    total.checked_add(p.get(&gltf::Semantic::Positions)?.count())
+                })
+                .filter(|n| *n > 0)
+                .ok_or("invalid morph source count")?;
             if count == 0 || count > (128 * 1024 * 1024 / 48 - result.deltas.len()) / stride {
                 return Err("inconsistent targets or morph buffer exceeds 128 MiB".into());
             }
@@ -59,7 +71,7 @@ impl Morph {
                 result.defaults.push(w);
                 result
                     .targets
-                    .push([first as u32, (base + t * stride) as u32, w.to_bits()]);
+                    .push([(base + t * stride) as u32, w.to_bits()]);
             }
             *result.ranges.last_mut().unwrap() = start..start + count;
             let world = if n.skinned { Mat4::IDENTITY } else { n.frame };
@@ -75,10 +87,18 @@ impl Morph {
                 }
                 let reader = primitive.reader(|b| Some(&buffers[b.index()]));
                 let vertices = reader.read_positions().ok_or("missing positions")?.len();
-                let indices: Vec<_> = reader
-                    .read_indices()
-                    .map(|i| i.into_u32().collect())
-                    .unwrap_or_else(|| (0..vertices as u32).collect());
+                if let Some(indices) = reader.read_indices() {
+                    for i in indices.into_u32() {
+                        if i as usize >= vertices {
+                            return Err("invalid morph index".into());
+                        }
+                        result.indices.push(offset as u32 + i);
+                    }
+                } else {
+                    result
+                        .indices
+                        .extend(offset as u32..(offset + vertices) as u32);
+                }
                 for (t, (position, normal, tangent)) in reader.read_morph_targets().enumerate() {
                     for (component, values) in [position, normal, tangent].into_iter().enumerate() {
                         let Some(values) = values else { continue };
@@ -86,11 +106,8 @@ impl Morph {
                             return Err("invalid morph attribute count".into());
                         }
                         let matrix = if component == 1 { normals } else { world };
-                        let values: Vec<_> = values
-                            .map(|p| matrix.transform_vector3(Vec3::from(p)))
-                            .collect();
-                        for (i, &idx) in indices.iter().enumerate() {
-                            let delta = values.get(idx as usize).ok_or("invalid morph index")?;
+                        for (i, value) in values.enumerate() {
+                            let delta = matrix.transform_vector3(Vec3::from(value));
                             if !delta.is_finite() {
                                 return Err("non-finite morph delta".into());
                             }
@@ -100,9 +117,9 @@ impl Morph {
                         }
                     }
                 }
-                offset += indices.len();
+                offset += vertices;
             }
-            if offset != stride {
+            if offset != stride || result.indices.len() != first + expanded {
                 return Err("morph vertex count mismatch".into());
             }
             for t in 0..count {
@@ -110,9 +127,10 @@ impl Morph {
                 if w == 0. {
                     continue;
                 }
-                result.rest.resize(first + stride, Vec3::ZERO);
+                result.rest.resize(first + expanded, Vec3::ZERO);
                 for (i, p) in result.rest[first..].iter_mut().enumerate() {
-                    *p += Vec3::from_slice(&result.deltas[base + t * stride + i]) * w;
+                    let src = result.indices[first + i] as usize;
+                    *p += Vec3::from_slice(&result.deltas[base + t * stride + src]) * w;
                 }
             }
         }
@@ -146,6 +164,9 @@ mod tests {
         let edits: Vec<_> = scene.nodes.iter().map(|_| Gizmo::default()).collect();
         let mut out = vec![Mat4::IDENTITY; edits.len()];
         assert_eq!(rig.morph.defaults, [0., 0., 0.4, 0.]);
+        assert_eq!(rig.morph.indices.len(), 23040);
+        assert_eq!(rig.morph.deltas.len(), 4 * 81 * 24);
+        assert_eq!(rig.morph.targets[2][0], 2 * 81 * 24);
         assert_eq!(rig.morph.ranges[0], 0..2);
         assert_eq!(rig.morph.ranges[4], 2..4);
         rig.seek(0.5);

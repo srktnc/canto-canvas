@@ -102,7 +102,13 @@ impl Viewer {
                     contents: bytemuck::cast_slice(r.morph.targets.as_flattened()),
                     usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 });
-                (deltas, targets)
+                let indices = device.create_buffer_init(&util::BufferInitDescriptor {
+                    label: Some("morph source indices"),
+                    contents: bytemuck::cast_slice(&r.morph.indices),
+                    usage: BufferUsages::STORAGE,
+                });
+                r.morph.indices = Vec::new();
+                (deltas, targets, indices)
             });
         let shaded = materials.enabled() || skin.is_some() || morph.is_some();
         let buffers = [
@@ -184,7 +190,11 @@ impl Viewer {
                     resource: palette.as_entire_binding(),
                 });
             }
-            if let Some((deltas, targets)) = &morph {
+            if let Some((deltas, targets, indices)) = &morph {
+                bindings.push(BindGroupEntry {
+                    binding: 5,
+                    resource: indices.as_entire_binding(),
+                });
                 bindings.push(BindGroupEntry {
                     binding: 3,
                     resource: deltas.as_entire_binding(),
@@ -225,7 +235,7 @@ impl Viewer {
             vertices,
             node_buffer,
             palette: skin.map(|(_, p)| p),
-            morph_targets: morph.map(|(_, t)| t),
+            morph_targets: morph.map(|(_, t, _)| t),
             group,
             pipeline,
             depth: None,
@@ -400,8 +410,8 @@ impl Viewer {
             let m = &mut rig.morph;
             let mut dirty = m.targets.len()..0;
             for (i, (t, w)) in m.targets.iter_mut().zip(&m.current).enumerate() {
-                if t[2] != w.to_bits() {
-                    t[2] = w.to_bits();
+                if t[1] != w.to_bits() {
+                    t[1] = w.to_bits();
                     dirty.start = dirty.start.min(i);
                     dirty.end = i + 1;
                 }
@@ -409,7 +419,7 @@ impl Viewer {
             if !dirty.is_empty() {
                 queue.write_buffer(
                     buffer,
-                    dirty.start as u64 * 12,
+                    dirty.start as u64 * 8,
                     bytemuck::cast_slice(m.targets[dirty].as_flattened()),
                 );
             }
