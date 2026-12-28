@@ -10,6 +10,7 @@ pub use cache::{Damage, SurfaceCache, SurfacePool, layout_previews};
 #[cfg(feature = "desktop")]
 mod access;
 mod compiled;
+mod picking;
 mod projection;
 use crate::{
     motion::{Motion, Visual},
@@ -119,6 +120,7 @@ pub struct Ui {
     active: Vec<usize>,
     groups: Vec<bool>,
     sparse_groups: HashMap<usize, Vec<usize>>,
+    picking: picking::Picking,
     revision: u64,
     stats: SceneStats,
     fonts: crate::typography::Fonts,
@@ -164,6 +166,7 @@ impl Ui {
             active: vec![],
             groups: vec![],
             sparse_groups: HashMap::new(),
+            picking: Default::default(),
             revision: revision(),
             stats: SceneStats::default(),
             tree: TaffyTree::with_capacity(capacity),
@@ -188,6 +191,7 @@ impl Ui {
         }
     }
     fn refresh_dynamic(&mut self) {
+        self.picking.reset();
         self.playback.changed(&self.elements);
         self.active.clear();
         self.active.extend(
@@ -743,6 +747,7 @@ impl Ui {
             self.request_rematch(i);
         }
         self.revision = revision();
+        self.picking.invalidate(self.elements[i].parent);
         self.elements[i].dirty = true;
         Some(&mut self.elements[i])
     }
@@ -778,10 +783,10 @@ impl Ui {
         {
             return None;
         }
-        for &child in el.children.iter().rev() {
-            if let Some(j) = self.hit(child, x, y, accept) {
-                return Some(j);
-            }
+        if !el.children.is_empty()
+            && let Some(j) = self.hit_children(i, x, y, accept)
+        {
+            return Some(j);
         }
         (a >= r.x
             && b >= r.y
