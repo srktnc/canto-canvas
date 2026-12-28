@@ -1,0 +1,13 @@
+run,case,samples,p50_ms,p95_ms
+1,workbench,120,1.994,3.071
+1,list,120,0.849,1.129
+1,studio_cpu_ms,60,0.9848,1.0341
+1,studio_fenced_ms,60,2.073,2.6985
+2,list,120,0.863,0.999
+2,studio_cpu_ms,60,0.9962,1.0449
+2,studio_fenced_ms,60,1.9916,2.6988
+2,workbench,120,1.985,2.137
+3,studio_cpu_ms,60,0.9906,1.0353
+3,studio_fenced_ms,60,1.9983,2.6633
+3,workbench,120,1.980,2.056
+3,list,120,0.865,1.032
