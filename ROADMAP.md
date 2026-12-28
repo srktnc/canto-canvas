@@ -181,3 +181,18 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 128 | CLI and MCP interaction scripts | Preview model, without external application side effects. |
 | 129 | Three packaged recipes with automated interaction scripts | Small local catalog. |
 | 130 | [Source-length pilot](comparisons/authoring/README.md) with React, QML and Canto fixtures | Independent model trials, cost, first-pass reliability and broader framework coverage still open. |
+
+## Studio
+
+| Phase | Implemented | Remaining scope |
+| --- | --- | --- |
+| 131 | Additive marquee selection with zoom and pan mapping | Rectangular containment |
+| 132 | Drop text, shapes, groups and assets with preview and undo | Primary board only |
+| 133 | Font family, weights, gradient insertion and removal | Studio CSS subset |
+| 134 | Collapsible nested group library | Flat runtime paint order |
+| 135 | Outgoing key easing with CSS and JSON round trips | Position tracks, fixed three seconds |
+| 136 | Live Inspector mapped to Design and Source | Input-transparent overlay |
+| 137 | CPU counters, GPU completion fence and JSON traces | No isolated GPU timestamps |
+| 138 | Save, open and extend the visual material graph | Fixed shader operations |
+| 139 | Source navigation and selection by ID across edits | Studio-owned XML and CSS subset |
+| 140 | [Local assistant patch review](docs/studio.md#local-ai-editing) and headless scene descriptions | External assistant supplies proposals. No embedded model provider. |

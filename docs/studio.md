@@ -17,7 +17,7 @@ The editor opens an animated 640 × 420 postcard. Its artboard renders the same 
 | Zoom | Scroll over the canvas to zoom around the pointer. Use **+** and **−** to zoom at the viewport center. Click the zoom percentage or press **0** to fit. |
 | Pan | Drag with the middle button or hold **Alt/Option** while dragging. |
 | Select | Click a layer on the board or in the list. For overlapping polygons use the list. Picking uses rectangular bounds. Scroll the left column for additional layers. |
-| Multi-select | Shift-click to include or exclude a layer. Drag a member to move the selection together. Escape keeps just the primary layer. |
+| Multi-select | On the design board, hold Cmd or Ctrl and drag a marquee to select fully enclosed visible layers. Add Shift to extend. Escape cancels. Shift-click to include or exclude a layer. Drag a member to move the selection together. Escape keeps just the primary layer. |
 | Group | Click **Group** or press **G** to wrap the selection and any groups it touches. Use **Shift G** to ungroup. Groups can nest eight levels deep. |
 | Edit a group | Click a layer name to edit one child. Click its **G** badge to select the innermost group. Click a group in **Library** to select it at any depth. |
 | Linked appearance | Press **L** to duplicate selected layers with linked styling. Each pair shares fill, opacity, corners, shadow, clip path and typography. Edit either copy to change both. The inspector shows the link number. **Shift L** detaches selected copies. |
@@ -40,19 +40,19 @@ Click the **px** or **%** chip beside X, Y, W or H to switch that dimension betw
 
 Choose **Style** on a box. Pick Box, Pill, Tri or Kite. Drag polygon points on the canvas, or click a node then **+ Node** to split the following edge or **− Node** to remove the point. Handles support 3–128 percentage-based vertices, including unitless zero.
 
-Click **+ Gradient** or edit an existing linear gradient. Select a stop, choose a swatch below it, and scrub **Angle**. **Use solid** retains the selected color. The visual controls support two to six hex stops with optional percentage positions and an angle in degrees. Edit other gradient forms in Source. A Design swatch replaces the entire fill.
+Click **+ Gradient** or edit an existing linear gradient. Select a stop, choose a swatch below it, and scrub **Angle**. **Use solid** retains the selected color. Use the small + and − buttons to insert or remove stops. Text layers expose family and weight in the Style tab. The visual controls support two to six hex stops with optional percentage positions and an angle in degrees. Edit other gradient forms in Source. A Design swatch replaces the entire fill.
 
 Apply **Soft** or **Deep** shadow, then scrub **X**, **Y** and **Blur**. **None** clears it. Source accepts additional runtime-supported box shadows.
 
 ## Timeline
 
-Each layer has a position track over three seconds at 10 ms resolution. Click the ruler to scrub, or use Home and End. The track shows the primary layer. **K** toggles position keys at the current time across the selection. Click a diamond to select it, then drag horizontally to retime that key. Dropping on an occupied time keeps the existing key. Use **[** and **]** or the transport arrows to step to adjacent keys. Press Space to play. The speed button cycles between 1×, 2× and 0.5× during preview. Drag either colored control on the easing graph to edit a cubic Bézier curve. Both axes stay within 0–1. **Linear** resets the curve and **Ease** selects a smooth ease-in-out. The curve applies to every segment of the position track. Export always uses the three-second loop.
+Each layer has a position track over three seconds at 10 ms resolution. Click the ruler to scrub, or use Home and End. The track shows the primary layer. **K** toggles position keys at the current time across the selection. Click a diamond to select it, then drag horizontally to retime that key. Dropping on an occupied time keeps the existing key. Use **[** and **]** or the transport arrows to step to adjacent keys. Press Space to play. The speed button cycles between 1×, 2× and 0.5× during preview. Drag either colored control on the easing graph to edit a cubic Bézier curve. Both axes stay within 0–1. **Linear** resets the curve and **Ease** selects a smooth ease-in-out. The curve defaults to the whole track. Select a key before the loop end and press **S** or click **Easing** above the curve buttons to give its outgoing segment a separate curve. The label changes to **Segment**. Toggle again to restore inheritance. A local curve moves with its key and is exported as animation-timing-function. Export always uses the three-second loop.
 
 ## Live source editing
 
 ![Canto Studio split CSS editor and native artboard preview](studio-source.png)
 
-Choose **Source** or press **E**. Switch between the **view.ui** and **style.css** tabs, edit the code and watch the native preview. For example, change the sun's `50%` key to `transform: translate(0px, -62px);` and click Play. Invalid edits display a message and leave the last valid preview visible. **Apply** or **Cmd/Ctrl Enter** commits a valid draft as one undo step. **Cancel** or **Escape** discards it. Editing never writes back to the original files. Use Export to save a new bundle.
+Choose **Source** or press **E**. Switch between the **view.ui** and **style.css** tabs, edit the code and watch the native preview. For example, change the sun's `50%` key to `transform: translate(0px, -62px);` and click Play. Invalid edits display a message and leave the last valid preview visible. **Apply** or **Cmd/Ctrl Enter** commits a valid draft as one undo step. **Cancel** or **Escape** discards it. Click a visible element in the source preview to select the XML element and its CSS selector in their respective tabs. Apply preserves the selected ID across reordering. Editing never writes back to the original files. Use Export to save a new bundle.
 
 ## Rust bindings
 
@@ -109,6 +109,52 @@ Export folders must be new. Snapshot mode captures the editor at 1280 × 824. Op
 
 ![A live shader preview and editable material nodes](material-graph.png)
 
-Run `cargo run --features desktop --bin canto-studio -- --graph`. Connect an orange output to a blue input. Drag node bodies to move them and empty space to pan. Click a blue port to remove its connection. Scroll to zoom. **R** resets the graph. **E** writes the last valid WGSL shade function to a new file for `Shader::new`. Invalid chains leave the previous preview running. The palette has two procedural sources, two operations and one output. Graph edits live in memory.
+Run `cargo run --features desktop --bin canto-studio -- --graph`. Connect an orange output to a blue input. Drag node bodies to move them and empty space to pan. Click a blue port to remove its connection. Scroll to zoom. **R** resets the graph. **E** writes the last valid WGSL shade function to a new file for `Shader::new`. Invalid chains leave the previous preview running. Use **1–6** to insert Ripple, Embers, Iris, Invert, Mono or Posterize at the pointer. Delete removes selected nodes except Output. **S** saves graph JSON to a new file and **O** opens it. Only the fixed operations produce shader code. Graphs store up to 128 nodes, positions and their incoming links. Open a connected graph from the command line with `--graph --open studio/scenes/Prism.json`.
 
 Pass `--open FILE` several times to open up to eight independent documents with their own windows, assets, selection and undo history. Export each separately. Board sizes within one document still share its layer tree. Snapshot and export accept a single input.
+
+![Prism shader graph with four connected operations](studio-prism.png)
+
+## Direct insertion and hierarchy
+
+On the first board, drag **+ Text**, **+ Shape** or the plus button for a Library asset or group onto the canvas. The mint outline shows the placement under zoom and pan. Release outside the board or press Escape to cancel. Clicking still inserts at the default position. A group copy translates all position keys by the same amount. Undo removes the copy in one step.
+
+Library displays nested groups, individual layers and imported assets. Click the disclosure button to fold a branch, the group label to select its members, or a child to edit it individually. Hierarchy changes do not reorder the flat drawing list.
+
+## Inspection and measurement
+
+Press **F1** to toggle inspection. In Design or Source, move the pointer over the board for computed declarations and outlines. **F2** switches to counters and enables a synchronous GPU completion fence for measurement. It can change the measured frame rate. **F3** writes the recent samples to a new JSON file. No trace is uploaded. Studio records event categories without typed text.
+
+```sh
+cargo run --release --features desktop --bin canto-studio -- --inspect --snapshot target/inspect.png
+cargo run --release --features desktop --bin canto-studio -- --trace target/trace.json
+```
+
+See [measurement boundaries](../comparisons/studio/README.md). The GPU completion measurement includes CPU work. Instance counters cover the accelerated box path. They exclude FemtoVG drawing.
+
+## Local AI editing
+
+![Nightfall scene created with the example patch](studio-evening.png)
+
+Use an assistant with access to your checkout to read the scene description and propose a JSON array of edits. Studio itself makes no model calls. Review the patch before using it. Drag a `.patch.json` file into Design to stage a draft, then choose Apply or Cancel. An invalid operation rejects the entire proposal. The CLI applies a patch to the in-memory document before rendering or exporting into a new folder.
+
+```sh
+cargo build --locked --features desktop --bin canto-studio
+target/debug/canto-studio --describe
+target/debug/canto-studio --patch studio/scenes/Evening.patch.json --snapshot target/nightfall.png
+target/debug/canto-studio --patch studio/scenes/Evening.patch.json --export target/nightfall
+```
+
+For an existing scene add `--open scene.canto`. Use the IDs from that revision. A patch is a JSON array of 1–256 operations, at most 1 MiB. Every operation requires op and id. See [Evening.patch.json](../studio/scenes/Evening.patch.json).
+
+| op | Additional fields |
+| --- | --- |
+| text | text, a literal string on a text layer |
+| fill | color, #RRGGBB or #RRGGBBAA for a non-image layer |
+| opacity | value in [0,1] |
+| visible | visible, a boolean |
+| geometry | rect, an array of x, y, width and height in logical pixels |
+| key | time in centiseconds (0–300) and at as an x/y pair |
+| add | A new ID, rect and color. Optional text creates a text layer. |
+
+Existing live stacks still reflow. Linked layers share appearance edits. Inputs must survive Studio source validation. This interface does not run scripts, issue shell commands, or load new assets from patch fields.
