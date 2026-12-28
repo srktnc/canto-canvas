@@ -127,3 +127,86 @@ fn schema_validation_and_nested_record_events() -> Result<(), String> {
     }
     Ok(())
 }
+
+mod levels {
+    include!("keyed/levels.rs.in");
+}
+
+#[test]
+fn bindings_target_the_current_record_across_reorder_and_removal() -> Result<(), String> {
+    let view = include_str!("keyed/levels.ui");
+    assert_eq!(compile(view, "")?.rust, include_str!("keyed/levels.rs.in"));
+    let program = Program::parse(view, "")?;
+    let mut data = json!({"groups":["A","B"],"tracks":[
+        {"id":"π:1","name":"Intro","gain":0.25,"muted":true},
+        {"id":"2","name":"Main","gain":0.125,"muted":false}]});
+    let mut props = levels::Props {
+        groups: vec!["A".into(), "B".into()],
+        tracks: vec![
+            levels::TracksRow {
+                id: "π:1".into(),
+                name: "Intro".into(),
+                gain: 0.25,
+                muted: true,
+            },
+            levels::TracksRow {
+                id: "2".into(),
+                name: "Main".into(),
+                gain: 0.125,
+                muted: false,
+            },
+        ],
+    };
+    let old = levels::render(&props)?;
+    let old_json = program.render(&data, None)?;
+    let mute = row_id("mute", &["A", "π:1"]);
+    let gain = row_id("level", &["B", "π:1"]);
+    for ui in [&old, &old_json] {
+        assert!(ui.get(&mute).unwrap().checked);
+        assert_eq!(ui.get(&gain).unwrap().value, 0.25);
+    }
+    props.tracks.reverse();
+    data["tracks"].as_array_mut().unwrap().reverse();
+    let click = Action::Click(mute.clone());
+    let slide = Action::Slide(gain.clone(), 0.875);
+    assert_eq!(levels::event(&click), Some(levels::Event::Mute));
+    assert_eq!(levels::event(&slide), Some(levels::Event::Level(0.875)));
+    for action in [&click, &slide] {
+        assert!(levels::update(&mut props, action));
+        assert!(program.dispatch(&old_json, &mut data, action)?.changed);
+    }
+    assert_eq!(data["tracks"][0]["gain"], 0.125);
+    assert_eq!(props.tracks[0].gain, 0.125);
+    assert!(!props.tracks[0].muted);
+    assert_eq!(data["tracks"][1]["gain"], 0.875);
+    assert_eq!(data["tracks"][1]["muted"], false);
+    for ui in [
+        levels::reconcile(&props, Some(&old))?,
+        program.render(&data, Some(&old_json))?,
+    ] {
+        assert!(!ui.get(&mute).unwrap().checked);
+        assert_eq!(ui.get(&gain).unwrap().value, 0.875);
+        assert!(ui.get(&row_id("status", &["B", "π:1"])).is_none());
+    }
+    props.groups.pop();
+    data["groups"] = json!(["A"]);
+    assert!(!levels::update(&mut props, &slide));
+    assert!(!program.dispatch(&old_json, &mut data, &slide)?.changed);
+    props.tracks.pop();
+    data["tracks"].as_array_mut().unwrap().pop();
+    assert!(!levels::update(&mut props, &click));
+    assert!(!program.dispatch(&old_json, &mut data, &click)?.changed);
+    for bad in ["track.gain", "track.missing", "groups", "track.id"] {
+        assert!(
+            compile(
+                &view.replace(
+                    "bind-checked=\"track.muted\"",
+                    &format!("bind-checked=\"{bad}\"")
+                ),
+                ""
+            )
+            .is_err()
+        );
+    }
+    Ok(())
+}

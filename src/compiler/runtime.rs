@@ -200,6 +200,7 @@ impl Program {
             attributes: vec![],
             locals: vec![],
             keys: vec![],
+            bindings: vec![],
         };
         snapshot.walk(doc.root_element(), 0)?;
         let mut ui = Ui::from_compiled_styled(&self.css, snapshot.nodes, &snapshot.inline)?;
@@ -210,15 +211,11 @@ impl Program {
         if let Some(dark) = self.dark {
             ui.set_dark(dark)
         }
-        for n in doc.descendants().filter(Node::is_element) {
-            if (n.has_attribute("bind-value") || n.has_attribute("bind-checked"))
-                && let Some(el) = n.attribute("id").and_then(|id| ui.get_mut(id))
-            {
-                if let Some(key) = n.attribute("bind-value") {
-                    el.value = data[key].as_f64().ok_or("invalid slider prop")? as f32;
-                }
-                if let Some(key) = n.attribute("bind-checked") {
-                    el.checked = data[key].as_bool().ok_or("invalid button prop")?;
+        for (id, value) in snapshot.bindings {
+            if let Some(el) = ui.get_mut(&id) {
+                match value {
+                    Value::Bool(b) => el.checked = *b,
+                    _ => el.value = value.as_f64().ok_or("invalid slider prop")? as f32,
                 }
             }
         }
@@ -256,12 +253,35 @@ impl Program {
                 event: node.attribute(event).map(str::to_owned),
             };
             if let Some(key) = node.attribute(bind) {
+                let slot = if let Some((local, field)) = key.split_once('.') {
+                    let keys = row_keys(id, base).ok_or("invalid row path")?;
+                    let mut found = None;
+                    for (k, wanted) in loop_keys(node).iter().zip(keys) {
+                        let rows = data[k.list].as_array().ok_or("missing list")?;
+                        let mut matches = rows.iter().enumerate().filter(|(_, row)| {
+                            k.field.map_or(*row, |f| &row[f]).as_str() == Some(wanted)
+                        });
+                        let Some((pos, _)) = matches.next() else {
+                            return Ok(Dispatch::default());
+                        };
+                        if matches.next().is_some() {
+                            return Ok(Dispatch::default());
+                        }
+                        if k.local == local {
+                            found = Some((k.list, pos));
+                        }
+                    }
+                    let (list, pos) = found.ok_or("missing row binding")?;
+                    &mut data[list][pos][field]
+                } else {
+                    &mut data[key]
+                };
                 let next = match action {
-                    Action::Click(_) => Value::Bool(!data[key].as_bool().ok_or("expected bool")?),
+                    Action::Click(_) => Value::Bool(!slot.as_bool().ok_or("expected bool")?),
                     Action::Slide(_, n) => Value::from(*n),
                 };
-                result.changed = data[key] != next;
-                data[key] = next;
+                result.changed = *slot != next;
+                *slot = next;
             }
             return Ok(result);
         }
@@ -313,6 +333,7 @@ struct Snapshot<'a> {
     attributes: Vec<(usize, &'a str, &'a str)>,
     locals: Vec<Local<'a>>,
     keys: Vec<&'a str>,
+    bindings: Vec<(String, &'a Value)>,
 }
 impl<'a> Snapshot<'a> {
     fn walk(&mut self, node: Node<'a, '_>, depth: usize) -> Result<(), String> {
@@ -417,6 +438,24 @@ impl<'a> Snapshot<'a> {
             text,
             rules: matched.rules.clone(),
         });
+        if let Some(key) = n
+            .attribute("bind-checked")
+            .or_else(|| n.attribute("bind-value"))
+        {
+            let value = if let Some((local, field)) = key.split_once('.') {
+                let row = self
+                    .locals
+                    .iter()
+                    .find(|l| l.name == local)
+                    .ok_or("missing row binding")?
+                    .row;
+                &row[field]
+            } else {
+                &self.data[key]
+            };
+            self.bindings
+                .push((self.nodes.last().unwrap().id.to_string(), value));
+        }
         if let Some(v) = before {
             self.synthetic(depth + 1, "::before", v)
         }

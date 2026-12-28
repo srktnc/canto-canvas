@@ -1,0 +1,12 @@
+<Component props="groups:strings">
+  <Prop name="tracks" type="rows" fields="id:String,name:String,gain:f32,muted:bool"/>
+  <Window>
+    <Box each="group in groups" key="group">
+      <Row each="track in tracks" key="track.id">
+        <Button id="mute" bind-checked="track.muted" on-click="Mute">{group} / {track.name}</Button>
+        <Slider id="level" bind-value="track.gain" on-slide="Level"/>
+        <Text id="status" if="track.muted">Muted</Text>
+      </Row>
+    </Box>
+  </Window>
+</Component>

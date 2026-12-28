@@ -440,6 +440,29 @@ fn metadata(name: &str) -> bool {
         || name.starts_with("aria-")
 }
 
+// Ordered exactly like row_id's path. Loop expressions and key names
+// have passed identifier and field validation by the time bindings use this.
+struct LoopKey<'a> {
+    local: &'a str,
+    list: &'a str,
+    field: Option<&'a str>,
+}
+fn loop_keys<'a>(n: Node<'a, '_>) -> Vec<LoopKey<'a>> {
+    let mut path = n
+        .ancestors()
+        .filter_map(|node| {
+            let (local, list) = node.attribute("each")?.split_once(" in ")?;
+            let field = node
+                .attribute("key")?
+                .split_once('.')
+                .map(|(_, field)| field);
+            Some(LoopKey { local, list, field })
+        })
+        .collect::<Vec<_>>();
+    path.reverse();
+    path
+}
+
 struct Code<'a> {
     sheet: Sheet,
     props: &'a BTreeMap<String, String>,
@@ -512,6 +535,74 @@ impl Code<'_> {
             return Ok(format!("{}.to_string()", &args[1..]));
         }
         Ok(format!("format!({fmt:?}{args})"))
+    }
+    fn bind_row(
+        &mut self,
+        n: Node<'_, '_>,
+        name: &str,
+        value: &str,
+        runtime_id: &str,
+    ) -> Result<(), String> {
+        let (local, field) = value
+            .split_once('.')
+            .ok_or_else(|| format!("use a keyed row field instead of shared prop {value}"))?;
+        let (ty, control, event, assignment) = match (n.tag_name().name(), name) {
+            ("Button", "bind-checked") => ("bool", "checked", "Click(id)", format!("!row.{field}")),
+            ("Slider", "bind-value") => ("f32", "value", "Slide(id, amount)", "*amount".into()),
+            _ => return Err(format!("unsupported row binding {name}")),
+        };
+        if self.field(value)? != ty {
+            return Err(format!("{value} must be {ty}"));
+        }
+        let path = loop_keys(n);
+        let target = path
+            .iter()
+            .position(|k| k.local == local)
+            .ok_or("missing keyed loop")?;
+        let id = attr(n, "id")?;
+        for k in &path {
+            writeln!(
+                self.initial,
+                "for local_{} in &props.{} {{",
+                k.local, k.list
+            )
+            .unwrap();
+        }
+        writeln!(
+            self.initial,
+            "if let Some(control)=ui.get_mut(&{runtime_id}) {{control.{control}=local_{value};}}"
+        )
+        .unwrap();
+        self.initial.push_str(&"}\n".repeat(path.len()));
+        if n.has_attribute("disabled") {
+            return Ok(());
+        }
+        let guard = if ty == "f32" {
+            "amount.is_finite() && "
+        } else {
+            ""
+        };
+        writeln!(self.updates,"::canto_canvas::ui::Action::{event} if {guard}::canto_canvas::compiler::row_keys(id,{id:?}).is_some_and(|k| k.len()=={}) => {{",path.len()).unwrap();
+        writeln!(
+            self.updates,
+            "let keys=::canto_canvas::compiler::row_keys(id,{id:?}).unwrap();"
+        )
+        .unwrap();
+        for (i, k) in path.iter().enumerate() {
+            let access = k
+                .field
+                .map_or_else(|| "item".into(), |f| format!("item.{f}"));
+            writeln!(self.updates,"let mut matches=props.{}.iter().enumerate().filter(|(_,item)|{access}.as_str()==keys[{i}]);",k.list).unwrap();
+            let pattern = if i == target { "index" } else { "_" };
+            writeln!(self.updates,"let Some(({pattern},_))=matches.next() else {{return false}}; if matches.next().is_some() {{return false}}").unwrap();
+        }
+        writeln!(
+            self.updates,
+            "let row=&mut props.{}[index];row.{field} = {assignment};}},",
+            path[target].list
+        )
+        .unwrap();
+        Ok(())
     }
     fn synthetic_node(&mut self, depth: usize, tag: &str, rules: &[usize], text: &str) {
         writeln!(self.body,"nodes.push(::canto_canvas::compiler::CompiledNode {{ depth: {depth}, tag: {tag:?}, id: \"\".into(), src: \"\", disabled: false, text: {text}, rules: vec!{rules:?} }});").unwrap();
@@ -598,7 +689,8 @@ impl Code<'_> {
             }
             if name.starts_with("bind-") {
                 if scoped {
-                    return Err(format!("use a keyed event instead of {name} in each"));
+                    self.bind_row(n, name, value, &runtime_id)?;
+                    continue;
                 }
                 let (field, event, assignment) = match (tag, name) {
                     ("Slider", "bind-value") => {
@@ -802,11 +894,15 @@ impl Template {
         if let Some(dark) = self.dark {
             writeln!(rust, "ui.set_dark({dark});").unwrap()
         }
-        if code.updates.is_empty() {
+        if code.initial.is_empty() {
             rust.push_str("Ok(ui)\n}\n");
         } else {
             writeln!(rust,"sync(props, &mut ui);\nOk(ui)\n}}\npub fn sync(props: &Props, ui: &mut ::canto_canvas::ui::Ui) {{\n{}}}", code.initial).unwrap();
-            writeln!(rust,"pub fn update(props: &mut Props, action: &::canto_canvas::ui::Action) -> bool {{\nmatch action {{ {} _ => return false }}\ntrue\n}}",code.updates).unwrap();
+            if code.updates.is_empty() {
+                rust.push_str("pub fn update(_: &mut Props, _: &::canto_canvas::ui::Action) -> bool { false }\n");
+            } else {
+                writeln!(rust,"pub fn update(props: &mut Props, action: &::canto_canvas::ui::Action) -> bool {{\nmatch action {{ {} _ => return false }}\ntrue\n}}",code.updates).unwrap();
+            }
         }
         Ok(Generated {
             rust,
