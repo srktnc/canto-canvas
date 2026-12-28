@@ -704,7 +704,10 @@ fn expand_file(view: &Path, style: &Path) -> Result<(Template, String), String> 
 }
 
 /// Expand runtime components without generating or evaluating Rust.
-pub(crate) fn live_component(view: &Path, style: &Path) -> Result<(String, String), String> {
+pub(crate) fn live_component(
+    view: &Path,
+    style: &Path,
+) -> Result<(String, String, Option<bool>), String> {
     let (doc, xml) = expand_file(view, style)?;
     if !doc.props.is_empty() {
         return Err("typed props require compile_file".into());
@@ -719,7 +722,7 @@ pub(crate) fn live_component(view: &Path, style: &Path) -> Result<(String, Strin
     }) {
         return Err("dynamic bindings require compile_file".into());
     }
-    Ok((xml, doc.css))
+    Ok((xml, doc.css, doc.dark))
 }
 
 /// Resolve includes relative to each containing .ui file.

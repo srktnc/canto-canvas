@@ -159,3 +159,40 @@ fn responsive_validation_reaches_narrow_only_errors() {
     let err = compile("<Window><Box/></Window>", css).err().unwrap();
     assert!(err.contains("360x800"), "{err}");
 }
+
+#[test]
+fn typed_reload_retries_after_a_data_mismatch_without_touching_live_state() -> Result<(), String> {
+    use canto_canvas::{compiler::Program, prelude::*};
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("canto-live-props-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let view = dir.join("main.ui");
+    let style = dir.join("app.css");
+    fs::write(&view, "<Button id='save'>Save</Button>").unwrap();
+    fs::write(&style, "Button{height:24px}").unwrap();
+    let mut program = Program::load(&view, &style)?;
+    let mut ui = program.render(&serde_json::json!({}), None)?;
+    ui.try_layout(240., 180.)?;
+    ui.set_checked("save", true);
+    Events::default().focus(&mut ui, "save");
+    fs::write(
+        &view,
+        "<Component props='label:String'><Button id='save'>{label}</Button></Component>",
+    )
+    .unwrap();
+    assert!(
+        program
+            .reload(&view, &style, &serde_json::json!({}), &mut ui)
+            .is_err()
+    );
+    assert!(program.props().is_empty());
+    assert_eq!(ui.get("save").unwrap().text, "Save");
+    let data = serde_json::json!({"label":"Kaydet"});
+    assert!(program.reload(&view, &style, &data, &mut ui)?);
+    assert_eq!(ui.focused_id(), Some("save"));
+    assert!(ui.get("save").unwrap().checked);
+    assert_eq!(ui.get("save").unwrap().text, "Kaydet");
+    assert!(!program.reload(&view, &style, &data, &mut ui)?);
+    fs::remove_dir_all(dir).unwrap();
+    Ok(())
+}

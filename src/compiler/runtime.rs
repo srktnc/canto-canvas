@@ -41,6 +41,30 @@ impl Program {
             css: generated.css,
         })
     }
+    /// Call on a change notification. Commit the new template and mounted tree
+    /// together only after the existing data and viewport have been validated.
+    pub fn reload(
+        &mut self,
+        view: &Path,
+        css: &Path,
+        data: &Value,
+        ui: &mut Ui,
+    ) -> Result<bool, String> {
+        let (doc, xml) = expand_file(view, css)?;
+        if doc.props == self.props
+            && self.xml == xml
+            && self.css == doc.css
+            && self.dark == doc.dark
+        {
+            return Ok(false);
+        }
+        let next = Self::build(doc, xml)?;
+        let mut replacement = next.render(data, Some(ui))?;
+        replacement.validate_replacement(ui)?;
+        *self = next;
+        *ui = replacement;
+        Ok(true)
+    }
     pub fn props(&self) -> &BTreeMap<String, String> {
         &self.props
     }

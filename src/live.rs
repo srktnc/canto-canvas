@@ -11,7 +11,7 @@ pub struct LiveView {
     view: PathBuf,
     style: PathBuf,
     next: Instant,
-    last: Option<(String, String)>,
+    last: Option<(String, String, Option<bool>)>,
     component: bool,
 }
 impl LiveView {
@@ -49,15 +49,19 @@ impl LiveView {
         let src = if self.component {
             crate::compiler::live_component(&self.view, &self.style)?
         } else {
-            (read(&self.view)?, read(&self.style)?)
+            (read(&self.view)?, read(&self.style)?, None)
         };
         if self.last.as_ref() == Some(&src) {
             return Ok(false);
         }
-        let (view, style) = self.last.insert(src);
+        let (view, style, dark) = &src;
         let mut replacement = Ui::parse(view, style)?;
         replacement.inherit_state(ui);
+        if let Some(dark) = dark {
+            replacement.set_dark(*dark)
+        }
         validate(&mut replacement)?;
+        self.last = Some(src);
         *ui = replacement;
         Ok(true)
     }
@@ -121,6 +125,10 @@ mod tests {
         assert!(!apply(&mut ui).unwrap());
         fs::write(&css, "Text{width:invalid}").unwrap();
         assert!(apply(&mut ui).is_err());
+        assert!(
+            apply(&mut ui).is_err(),
+            "failed saves must not become the active revision"
+        );
         assert_eq!(ui.elements()[0].text, "first");
         fs::write(&view, "<Text>second</Text>").unwrap();
         fs::write(&css, "Text{width:22px}").unwrap();

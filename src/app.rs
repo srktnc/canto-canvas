@@ -134,10 +134,13 @@ impl App {
         } else {
             let view = self.view.ok_or("missing .ui view path")?;
             let style = self.style.ok_or("missing .css style path")?;
-            let (xml, css) = crate::compiler::live_component(&view, &style)
+            let (xml, css, dark) = crate::compiler::live_component(&view, &style)
                 .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
-            let ui = Ui::parse(&xml, &css)
+            let mut ui = Ui::parse(&xml, &css)
                 .map_err(|e| format!("{} and {}: {e}", view.display(), style.display()))?;
+            if let Some(dark) = dark {
+                ui.set_dark(dark)
+            }
             Component::mount(ui, self.events)
         };
         for init in self.setup {
