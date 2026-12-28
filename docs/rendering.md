@@ -72,3 +72,5 @@ Use `RenderGraph::half_float` to create RGBA16Float color targets at eight bytes
 ### Retained graph scheduling
 
 A graph caches its most recent output's topologically ordered dependency list. Reusing that output visits only reachable passes. Switching outputs, replacing a pass or changing a layer source or visibility rebuilds the schedule. Each painted texture has a monotonic revision so a shared input rendered through another branch also invalidates older composites. Run `cargo run --release --example layers_bench` for cached scheduling (CPU only) and an opacity edit with GPU completion. This measures offscreen rendering and excludes presentation.
+
+Composite passes skip transparent, empty and off-target layers (including their otherwise unused sources), leaving a two-physical-pixel margin for antialiasing. Updating a layer entirely outside the viewport does not dirty it. Changing scale recomputes visibility. For opaque square-cornered fills, `DisplayList::prune_occluded` checks up to eight later covers in the same clip independently. Call this once after recording at scale 1 or larger.

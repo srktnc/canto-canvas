@@ -11,6 +11,18 @@ pub struct Layer {
     pub bounds: Rect,
     pub opacity: f32,
 }
+impl Layer {
+    fn visible(self, target: &wgpu::Texture, scale: f32) -> bool {
+        let r = self.bounds;
+        self.opacity > 0.
+            && r.w > 0.
+            && r.h > 0.
+            && r.x * scale < target.width() as f32 + 2.
+            && r.y * scale < target.height() as f32 + 2.
+            && (r.x + r.w) * scale > -2.
+            && (r.y + r.h) * scale > -2.
+    }
+}
 pub enum Pass {
     List(DisplayList),
     View(Box<Ui>),
@@ -31,6 +43,7 @@ struct Node {
     image: ImageId,
     dirty: bool,
     needed: bool,
+    visible_slots: Vec<usize>,
     revision: u64,
 }
 pub struct RenderGraph {
@@ -150,6 +163,7 @@ impl RenderGraph {
             image,
             dirty: true,
             needed: false,
+            visible_slots: vec![],
             revision: 0,
         });
         self.bytes += bytes;
@@ -176,11 +190,13 @@ impl RenderGraph {
         if (previous.source, previous.opacity, a.x, a.y, a.w, a.h)
             != (layer.source, layer.opacity, b.x, b.y, b.w, b.h)
         {
-            if previous.source != layer.source || (previous.opacity > 0.) != (layer.opacity > 0.) {
+            let old_visible = previous.visible(&node.target, self.scale);
+            let new_visible = layer.visible(&node.target, self.scale);
+            if old_visible != new_visible || (new_visible && previous.source != layer.source) {
                 self.scheduled_output = None;
             }
             *previous = layer;
-            node.dirty = true;
+            node.dirty |= old_visible || new_visible;
         }
         Ok(())
     }
@@ -228,6 +244,7 @@ impl RenderGraph {
                 node.dirty = true;
             }
             self.scale = scale;
+            self.scheduled_output = None;
         }
         if self.scheduled_output != Some(output) {
             // The graph is topologically ordered. Collect reachable nodes once,
@@ -242,8 +259,10 @@ impl RenderGraph {
                 }
                 self.schedule.push(i);
                 if let Pass::Composite(layers) = &n.pass {
-                    for layer in layers {
-                        if layer.opacity > 0. {
+                    n.visible_slots.clear();
+                    for (slot, layer) in layers.iter().enumerate() {
+                        if layer.visible(&n.target, scale) {
+                            n.visible_slots.push(slot);
                             inputs[layer.source].needed = true;
                         }
                     }
@@ -277,9 +296,10 @@ impl RenderGraph {
             let n = &mut tail[0];
             if let Pass::Composite(layers) = &n.pass {
                 // A shared dependency may have changed while another output was active.
-                n.dirty |= layers
+                n.dirty |= n
+                    .visible_slots
                     .iter()
-                    .any(|l| l.opacity > 0. && inputs[l.source].revision > n.revision);
+                    .any(|&slot| inputs[layers[slot].source].revision > n.revision);
             }
             if !n.dirty {
                 stats.reused += 1;
@@ -295,7 +315,8 @@ impl RenderGraph {
                         Pass::List(list) => list.paint(c),
                         Pass::View(ui) => ui.draw_at(c, time, |_, _| {}),
                         Pass::Composite(layers) => {
-                            for layer in layers {
+                            for &slot in &n.visible_slots {
+                                let layer = layers[slot];
                                 blit(c, inputs[layer.source].image, layer.bounds, layer.opacity)
                             }
                         }
@@ -443,4 +464,27 @@ fn hdr_layers_preserve_superwhite_and_animate_without_cpu_sampling() {
             &px[i..i + 4]
         );
     }
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn visibility_changes_rebuild_schedule() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut g = RenderGraph::new(&gpu, 8192);
+    let source = g.add([32, 32], Pass::List(DisplayList::default())).unwrap();
+    let tile = |x| Layer {
+        source,
+        bounds: Rect::new(x, 0., 10., 10.),
+        opacity: 1.,
+    };
+    let output = g.add([32, 32], Pass::Composite(vec![tile(64.)])).unwrap();
+    assert_eq!(g.render(output, 1., Duration::ZERO).unwrap().drawn, 1);
+    g.set_layer(output, 0, tile(48.)).unwrap();
+    assert_eq!(g.render(output, 1., Duration::ZERO).unwrap().drawn, 0);
+    assert_eq!(g.render(output, 0.5, Duration::ZERO).unwrap().drawn, 2);
+    g.set_layer(output, 0, tile(-20.)).unwrap();
+    assert_eq!(g.render(output, 0.5, Duration::ZERO).unwrap().drawn, 1);
+    assert_eq!(g.schedule, vec![output]);
+    g.set_layer(output, 0, tile(-2.)).unwrap();
+    assert_eq!(g.render(output, 0.5, Duration::ZERO).unwrap().reused, 1);
 }

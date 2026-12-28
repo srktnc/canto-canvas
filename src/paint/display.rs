@@ -44,14 +44,17 @@ impl DisplayList {
     /// its layout box, so it is never removed. Call once after recording.
     pub fn prune_occluded(&mut self) -> usize {
         let mut removed = 0;
-        let mut cover: Option<Rect> = None;
+        // Bound work even when every item is opaque. Covers are local to
+        // this clip and never merged across potentially unpainted gaps.
+        let mut covers = [Rect::new(0., 0., 0., 0.); 8];
+        let mut count = 0;
         self.items.reverse();
         self.items.retain_mut(|op| {
             match op {
                 Op::Fill(r, radius, ink) => {
                     if r.w > 0.
                         && r.h > 0.
-                        && cover.is_some_and(|c| {
+                        && covers[..count.min(covers.len())].iter().any(|c| {
                             r.x >= c.x
                                 && r.y >= c.y
                                 && r.x + r.w <= c.x + c.w
@@ -62,7 +65,8 @@ impl DisplayList {
                         return false;
                     }
                     if *radius == 0. && ink.a == 1. && r.w > 4. && r.h > 4. {
-                        cover = Some(r.inset(2.));
+                        covers[count % covers.len()] = r.inset(2.);
+                        count += 1;
                     }
                 }
                 Op::Clip(_, children) => removed += children.prune_occluded(),
@@ -218,4 +222,17 @@ fn batches_preserve_order_and_clip_boundaries() {
     for (x, col) in [(5, [0, 255, 0]), (15, [255, 0, 0]), (35, [255, 255, 255])] {
         assert_eq!(bytes[4 * (64 * 8 + x)..4 * (64 * 8 + x) + 3], col)
     }
+}
+
+#[test]
+fn disjoint_occluders_do_not_cover_the_gap() {
+    let mut list = DisplayList::default();
+    for x in [4., 24., 44.] {
+        list.fill(Rect::new(x, 4., 8., 8.), 0., Color::white());
+    }
+    for x in [0., 40.] {
+        list.fill(Rect::new(x, 0., 20., 20.), 0., Color::white());
+    }
+    assert_eq!(list.prune_occluded(), 2);
+    assert!(matches!(list.items[0],Op::Fill(r,..) if r.x==24.));
 }
