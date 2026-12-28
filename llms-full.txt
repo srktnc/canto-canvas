@@ -1,0 +1,557 @@
+# Canto Canvas
+
+> Native Rust UI with XML components, CSS and GPU drawing. Use the installed CLI's schema to check the supported vocabulary.
+
+## Shortest working path
+
+- [Component language](docs/ui-language.md) covers typed props, keyed loops, slots, state and direct preview.
+- [CSS support](CSS_SUPPORT.md) describes values, behavior and exceptions.
+- [Runtime](docs/runtime.md) covers native events, focus and assistive actions.
+- [Examples and project CLI](docs/components.md) explains building an application.
+- [Rendering](docs/rendering.md) covers retained layers, textures and custom shaders.
+- [Generated reference](llms-full.txt) includes the current CLI and component vocabulary.
+
+## Authoring rules
+
+Use a single visual root. Declare props on Component. Pass bare names to if, each, bind-value and bind-checked. Use braces in text. Escape XML punctuation. Buttons and sliders require unique IDs. Use key on every repeated ancestor of an ID. Use uppercase Rust variant names for on-click and on-slide. The host implements those named events. Put CSS in a separate file or a scoped Style inside Component. Static XML, component programs and custom Canvas widgets are distinct APIs.
+
+## Validation
+
+Run canto schema before choosing properties. Use canto check app.ui style.css --json and canto schema app.ui style.css to verify the template and model. Use canto tree app.ui style.css --props app.props.json --size 960x640 to inspect real geometry. Use canto snapshot app.ui style.css preview.png --props app.props.json for a new PNG. Change output names between captures. Direct previews omit host-provided Rust callbacks and external GPU content.
+
+## CLI 1.0.0-rc.2
+
+```text
+Canto Canvas
+  canto new DIRECTORY [--template counter|controls] [--theme dark|light]
+  canto component FILE.ui
+  canto check [VIEW.ui STYLE.css] [--json]
+  canto fix VIEW.ui STYLE.css --out NEW.css
+  canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
+  canto docs [quick|ui|css|runtime|all|Button|Slider]
+  canto schema [VIEW.ui STYLE.css]
+  canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
+  canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
+  canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
+  canto compile VIEW.ui STYLE.css OUTPUT.rs
+  canto dev                   rebuild and relaunch on source changes
+  canto build                 release build
+  canto test                  run project tests
+  canto preview [OUTPUT.png]  render an offscreen preview
+  canto inspect               run with the inspector open
+  canto lsp                   language server on stdin/stdout
+```
+
+# Canto component language
+
+Use UTF-8 XML, one root and a separate CSS file. The component compiler accepts a plain element or a Component wrapper with one visual root. Names are case-sensitive. A prop starts with a lowercase ASCII letter and uses letters, digits and underscores. Rust keywords are reserved. The compact and expanded declarations produce identical Rust.
+
+```xml
+<Component props="title:String, visible:bool, items:strings">
+  <Window>
+    <Text if="visible">{title}</Text>
+    <Button each="item in items" key="item" id="choose" on-click="Choose">{item}</Button>
+  </Window>
+</Component>
+```
+
+Use String, bool, i32, u32, usize, f32 or strings. The last type maps to a vector of strings. A standalone declaration such as `<Prop name="title" type="String"/>` has the same meaning. Use curly braces inside text. Control attributes take bare names. Use on-click and bind-checked for Button, on-slide and bind-value for Slider. Both controls require IDs. A keyed loop needs distinct nonblank row values. Conditional and repeated elements belong below the root.
+
+Compile with `canto check app.ui style.css` or `compiler::compile_file`. Plain `Ui::parse` loads static XML and does not evaluate component directives. See [components](components.md) for template and event APIs.
+
+## Included components
+
+`<Include src="panel.ui" prefix="left" prop-title="heading"/>` maps the included title prop to a declared heading prop of the same type in the caller. An ID such as save becomes left-save. Prefixes compose across nested includes. Use classes for shared component styles, since literal ID selectors still refer to final IDs. Unmapped props retain the shared-name behavior. Default children and named Fill content belong to the caller.
+
+## Interpreted programs
+
+Use [compact.rs](../examples/compact.rs) for a complete native example. Run `cargo run --example compact`. The same source can go through the Rust compiler or `compiler::Program`. Use `Program::load` for includes, or `Program::parse` for a single embedded document. The top-level Component accepts `theme="dark"`, light, glass or minimal. Presets inject the foundation CSS layer and set the color preference before layout.
+
+- `program.app(signal(json!({"flag":false})))` creates an App and connects bind-checked and bind-value to the signal through root bubble listeners. Register ID handlers with App::on. For named event routing, use the manual dispatch API below.
+- `program.mount(read, events)` tracks signals read by a closure and applies the newest snapshot during `try_sync`. Handlers are provided by the host.
+- `program.render(&data, previous)` checks a JSON object against the exact declared keys and types. Strings are data, including XML punctuation. Call `try_layout` before inspection or input. `program.dispatch(&ui, &mut data, &action)` reports an optional event name and whether a binding changed. Render again after a model change.
+- On file changes call `program.reload(view_path, css_path, &data, &mut ui)`. It checks nested includes, data and the previous viewport before replacing the program and tree. An unchanged file returns false. Call render separately for data-only changes. Stable named elements preserve focus, selection where text matches, scroll and control state. Bound values override previous control values.
+- Interpretations check the 100,000-node expansion guard on entry to each template element. Generated Rust has no corresponding runtime quota. Structural CSS selectors remain restricted with if/each. Compiled and interpreted snapshots use static rule matches. Use plain runtime XML for live selector rematching.
+
+Run `canto check tests/inline/view.ui tests/inline/view.css --sizes 320x600,1440x900 --props tests/inline/data.json` to validate real data across custom sizes. See [paired measurements](../comparisons/components/README.md) for costs and tokenizer details.
+
+## Supported vocabulary
+
+```json
+{
+  "attributes": [
+    "name",
+    "type",
+    "props",
+    "theme",
+    "prefix",
+    "bind-checked",
+    "bind-value",
+    "id",
+    "class",
+    "src",
+    "style",
+    "on-click",
+    "on-slide",
+    "each",
+    "if",
+    "key",
+    "disabled",
+    "role",
+    "aria-label",
+    "aria-description",
+    "aria-hidden",
+    "aria-live",
+    "aria-labelledby",
+    "aria-describedby",
+    "aria-expanded",
+    "alt",
+    "tabindex",
+    "draggable",
+    "dropzone"
+  ],
+  "controls": {
+    "Button": {
+      "bindings": {
+        "bind-checked": "bool"
+      },
+      "events": {
+        "on-click": "Click"
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "Slider": {
+      "bindings": {
+        "bind-value": "f32"
+      },
+      "events": {
+        "on-slide": "Slide"
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "css": [
+    "accent-color",
+    "align-content",
+    "align-items",
+    "align-self",
+    "all",
+    "animation",
+    "animation-delay",
+    "animation-direction",
+    "animation-duration",
+    "animation-fill-mode",
+    "animation-iteration-count",
+    "animation-name",
+    "animation-play-state",
+    "animation-range",
+    "animation-range-end",
+    "animation-range-start",
+    "animation-timeline",
+    "animation-timing-function",
+    "aspect-ratio",
+    "backdrop-filter",
+    "backface-visibility",
+    "background",
+    "background-blend-mode",
+    "background-clip",
+    "background-color",
+    "background-image",
+    "background-origin",
+    "background-position",
+    "background-position-x",
+    "background-position-y",
+    "background-repeat",
+    "background-size",
+    "block-size",
+    "border",
+    "border-block",
+    "border-block-color",
+    "border-block-end",
+    "border-block-end-color",
+    "border-block-end-radius",
+    "border-block-end-style",
+    "border-block-end-width",
+    "border-block-start",
+    "border-block-start-color",
+    "border-block-start-radius",
+    "border-block-start-style",
+    "border-block-start-width",
+    "border-block-style",
+    "border-block-width",
+    "border-bottom",
+    "border-bottom-color",
+    "border-bottom-left-radius",
+    "border-bottom-radius",
+    "border-bottom-right-radius",
+    "border-bottom-style",
+    "border-bottom-width",
+    "border-color",
+    "border-end-end-radius",
+    "border-end-start-radius",
+    "border-image",
+    "border-image-outset",
+    "border-image-repeat",
+    "border-image-slice",
+    "border-image-source",
+    "border-image-width",
+    "border-inline",
+    "border-inline-color",
+    "border-inline-end",
+    "border-inline-end-color",
+    "border-inline-end-radius",
+    "border-inline-end-style",
+    "border-inline-end-width",
+    "border-inline-start",
+    "border-inline-start-color",
+    "border-inline-start-radius",
+    "border-inline-start-style",
+    "border-inline-start-width",
+    "border-inline-style",
+    "border-inline-width",
+    "border-left",
+    "border-left-color",
+    "border-left-radius",
+    "border-left-style",
+    "border-left-width",
+    "border-radius",
+    "border-right",
+    "border-right-color",
+    "border-right-radius",
+    "border-right-style",
+    "border-right-width",
+    "border-spacing",
+    "border-start-end-radius",
+    "border-start-start-radius",
+    "border-style",
+    "border-top",
+    "border-top-color",
+    "border-top-left-radius",
+    "border-top-radius",
+    "border-top-right-radius",
+    "border-top-style",
+    "border-top-width",
+    "border-width",
+    "bottom",
+    "box-shadow",
+    "box-sizing",
+    "break-after",
+    "break-before",
+    "clear",
+    "clip",
+    "clip-path",
+    "clip-rule",
+    "color",
+    "color-interpolation-filters",
+    "color-scheme",
+    "column-count",
+    "column-fill",
+    "column-gap",
+    "column-span",
+    "column-width",
+    "columns",
+    "contain",
+    "contain-intrinsic-block-size",
+    "contain-intrinsic-height",
+    "contain-intrinsic-inline-size",
+    "contain-intrinsic-size",
+    "contain-intrinsic-width",
+    "container",
+    "container-name",
+    "container-type",
+    "content",
+    "corner",
+    "corner-block-end",
+    "corner-block-end-shape",
+    "corner-block-start",
+    "corner-block-start-shape",
+    "corner-bottom",
+    "corner-bottom-left",
+    "corner-bottom-left-shape",
+    "corner-bottom-right",
+    "corner-bottom-right-shape",
+    "corner-bottom-shape",
+    "corner-end-end",
+    "corner-end-end-shape",
+    "corner-end-start",
+    "corner-end-start-shape",
+    "corner-inline-end",
+    "corner-inline-end-shape",
+    "corner-inline-start",
+    "corner-inline-start-shape",
+    "corner-left",
+    "corner-left-shape",
+    "corner-right",
+    "corner-right-shape",
+    "corner-shape",
+    "corner-start-end",
+    "corner-start-end-shape",
+    "corner-start-start",
+    "corner-start-start-shape",
+    "corner-top",
+    "corner-top-left",
+    "corner-top-left-shape",
+    "corner-top-right",
+    "corner-top-right-shape",
+    "corner-top-shape",
+    "cursor",
+    "cx",
+    "cy",
+    "d",
+    "direction",
+    "display",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "filter",
+    "flex",
+    "flex-basis",
+    "flex-direction",
+    "flex-flow",
+    "flex-grow",
+    "flex-shrink",
+    "flex-wrap",
+    "float",
+    "font",
+    "font-family",
+    "font-optical-sizing",
+    "font-size",
+    "font-stretch",
+    "font-style",
+    "font-variation-settings",
+    "font-weight",
+    "font-width",
+    "gap",
+    "grid",
+    "grid-area",
+    "grid-auto-columns",
+    "grid-auto-flow",
+    "grid-auto-rows",
+    "grid-column",
+    "grid-column-end",
+    "grid-column-gap",
+    "grid-column-start",
+    "grid-gap",
+    "grid-row",
+    "grid-row-end",
+    "grid-row-gap",
+    "grid-row-start",
+    "grid-template",
+    "grid-template-areas",
+    "grid-template-columns",
+    "grid-template-rows",
+    "height",
+    "inline-size",
+    "inset",
+    "inset-block",
+    "inset-block-end",
+    "inset-block-start",
+    "inset-inline",
+    "inset-inline-end",
+    "inset-inline-start",
+    "isolation",
+    "justify-content",
+    "justify-items",
+    "justify-self",
+    "layout-transition",
+    "left",
+    "letter-spacing",
+    "line-clamp",
+    "line-height",
+    "margin",
+    "margin-block",
+    "margin-block-end",
+    "margin-block-start",
+    "margin-bottom",
+    "margin-inline",
+    "margin-inline-end",
+    "margin-inline-start",
+    "margin-left",
+    "margin-right",
+    "margin-top",
+    "marker",
+    "marker-end",
+    "marker-mid",
+    "marker-start",
+    "mask",
+    "mask-clip",
+    "mask-composite",
+    "mask-image",
+    "mask-mode",
+    "mask-origin",
+    "mask-position",
+    "mask-size",
+    "max-block-size",
+    "max-height",
+    "max-inline-size",
+    "max-lines",
+    "max-width",
+    "min-block-size",
+    "min-height",
+    "min-inline-size",
+    "min-width",
+    "mix-blend-mode",
+    "object-fit",
+    "object-position",
+    "offset",
+    "offset-anchor",
+    "offset-distance",
+    "offset-path",
+    "offset-position",
+    "offset-rotate",
+    "opacity",
+    "order",
+    "outline",
+    "outline-color",
+    "outline-offset",
+    "outline-style",
+    "outline-width",
+    "overflow",
+    "overflow-block",
+    "overflow-inline",
+    "overflow-wrap",
+    "overflow-x",
+    "overflow-y",
+    "overscroll-behavior",
+    "overscroll-behavior-block",
+    "overscroll-behavior-inline",
+    "overscroll-behavior-x",
+    "overscroll-behavior-y",
+    "padding",
+    "padding-block",
+    "padding-block-end",
+    "padding-block-start",
+    "padding-bottom",
+    "padding-inline",
+    "padding-inline-end",
+    "padding-inline-start",
+    "padding-left",
+    "padding-right",
+    "padding-top",
+    "paint-order",
+    "perspective",
+    "perspective-origin",
+    "place-content",
+    "place-items",
+    "place-self",
+    "pointer-events",
+    "position",
+    "r",
+    "right",
+    "rotate",
+    "row-gap",
+    "rx",
+    "ry",
+    "scale",
+    "scroll-behavior",
+    "scroll-margin",
+    "scroll-margin-block",
+    "scroll-margin-block-end",
+    "scroll-margin-block-start",
+    "scroll-margin-bottom",
+    "scroll-margin-inline",
+    "scroll-margin-inline-end",
+    "scroll-margin-inline-start",
+    "scroll-margin-left",
+    "scroll-margin-right",
+    "scroll-margin-top",
+    "scroll-padding",
+    "scroll-padding-block",
+    "scroll-padding-block-end",
+    "scroll-padding-block-start",
+    "scroll-padding-bottom",
+    "scroll-padding-inline",
+    "scroll-padding-inline-end",
+    "scroll-padding-inline-start",
+    "scroll-padding-left",
+    "scroll-padding-right",
+    "scroll-padding-top",
+    "scroll-snap-align",
+    "scroll-snap-stop",
+    "scroll-snap-type",
+    "scrollbar-width",
+    "shape-rendering",
+    "stroke",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-opacity",
+    "stroke-width",
+    "tab-size",
+    "table-layout",
+    "text-align",
+    "text-align-last",
+    "text-decoration",
+    "text-decoration-color",
+    "text-decoration-line",
+    "text-decoration-style",
+    "text-decoration-thickness",
+    "text-indent",
+    "text-overflow",
+    "text-shadow",
+    "text-transform",
+    "text-underline-offset",
+    "text-underline-position",
+    "text-wrap",
+    "text-wrap-mode",
+    "top",
+    "transform",
+    "transform-origin",
+    "transform-style",
+    "transition",
+    "transition-delay",
+    "transition-duration",
+    "transition-property",
+    "transition-timing-function",
+    "translate",
+    "user-select",
+    "vector-effect",
+    "view-transition-class",
+    "view-transition-name",
+    "visibility",
+    "white-space",
+    "width",
+    "word-break",
+    "word-wrap",
+    "x",
+    "y",
+    "z-index"
+  ],
+  "customTags": true,
+  "tags": [
+    "Window",
+    "Row",
+    "Box",
+    "Text",
+    "Button",
+    "Slider",
+    "Image",
+    "Viewport3D",
+    "Canvas",
+    "ProjectedScene",
+    "Component",
+    "Include",
+    "Prop",
+    "Slot",
+    "Fill",
+    "Style",
+    "Circle",
+    "Ellipse",
+    "Path",
+    "Rect"
+  ],
+  "themes": [
+    "glass",
+    "dark",
+    "light",
+    "minimal"
+  ],
+  "version": "1.0.0-rc.2"
+}
+```

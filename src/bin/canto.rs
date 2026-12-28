@@ -1,6 +1,8 @@
 //! Command line entry point for projects created with canto new.
 #[path = "canto/lsp.rs"]
 mod lsp;
+#[path = "canto/reference.rs"]
+mod reference;
 #[path = "canto/tools.rs"]
 mod tools;
 use canto_canvas::compiler;
@@ -19,6 +21,7 @@ const HELP: &str = "Canto Canvas
   canto check [VIEW.ui STYLE.css] [--json]
   canto fix VIEW.ui STYLE.css --out NEW.css
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
+  canto docs [quick|ui|css|runtime|all|Button|Slider]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
@@ -294,6 +297,8 @@ fn cli() -> Result<()> {
         ["snapshot", view, css, out, options @ ..] => {
             tools::View::load(view, css, options)?.snapshot(out)?
         }
+        ["docs"] => print!("{}", reference::reference("quick")?),
+        ["docs", topic] => print!("{}", reference::reference(topic)?),
         ["schema"] => println!("{}", compiler::schema::catalog()),
         ["schema", view, css] => println!(
             "{}",

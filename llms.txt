@@ -1,0 +1,20 @@
+# Canto Canvas
+
+> Native Rust UI with XML components, CSS and GPU drawing. Use the installed CLI's schema to check the supported vocabulary.
+
+## Shortest working path
+
+- [Component language](docs/ui-language.md) covers typed props, keyed loops, slots, state and direct preview.
+- [CSS support](CSS_SUPPORT.md) describes values, behavior and exceptions.
+- [Runtime](docs/runtime.md) covers native events, focus and assistive actions.
+- [Examples and project CLI](docs/components.md) explains building an application.
+- [Rendering](docs/rendering.md) covers retained layers, textures and custom shaders.
+- [Generated reference](llms-full.txt) includes the current CLI and component vocabulary.
+
+## Authoring rules
+
+Use a single visual root. Declare props on Component. Pass bare names to if, each, bind-value and bind-checked. Use braces in text. Escape XML punctuation. Buttons and sliders require unique IDs. Use key on every repeated ancestor of an ID. Use uppercase Rust variant names for on-click and on-slide. The host implements those named events. Put CSS in a separate file or a scoped Style inside Component. Static XML, component programs and custom Canvas widgets are distinct APIs.
+
+## Validation
+
+Run canto schema before choosing properties. Use canto check app.ui style.css --json and canto schema app.ui style.css to verify the template and model. Use canto tree app.ui style.css --props app.props.json --size 960x640 to inspect real geometry. Use canto snapshot app.ui style.css preview.png --props app.props.json for a new PNG. Change output names between captures. Direct previews omit host-provided Rust callbacks and external GPU content.
