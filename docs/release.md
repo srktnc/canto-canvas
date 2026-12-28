@@ -42,3 +42,7 @@ The archive is prepared with `cargo package --workspace --all-features --locked`
 ### Targeted Apple bundle checks
 
 Run `python3 tools/macos-bundles.py --only canto-studio examples/curve_studio examples/viewport3d examples/compact examples/dock_windows` to build five locally signed bundles. The script verifies each signature. Run the Studio executable with `--snapshot target/studio-test.png` or pass a PNG path as the first argument to the Curve Studio and Basalt executables. Compare these against docs/studio.png, docs/curve-studio.png and docs/basalt.png respectively. The reference machine had zero changed pixels in all three at native size. Local signing does not provide notarization.
+
+## Package audit
+
+Run `python3 tools/audit-release.py` immediately after a clean `cargo package --workspace --all-features --locked` from a Git checkout. The audit checks the current commit, paired license files and required runtime assets, then builds and runs a temporary downstream consumer patched to the three extracted crates. The consumer runs the mixer interaction script and checks the independent geometry and GPU backend APIs. A locked offline recheck follows. A successful run writes revision and SHA-256 values to target/package/verified.json. This is a smoke test, not a compatibility guarantee for all public APIs. Nothing is uploaded or signed for distribution.

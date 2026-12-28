@@ -30,7 +30,7 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
       - name: GPU checks with Mesa software Vulkan
         if: runner.os == 'Linux'
-        run: cargo test --locked --all-features --lib -- --ignored --test-threads=1
+        run: cargo test --locked --all-features --lib --bin canto-mcp --bin canto-studio --example portable --example viewport3d --example dock_windows --example curve_studio --test cli_tools -- --ignored --test-threads=1
       - name: Check native X11 and Wayland presentation
         if: runner.os == 'Linux'
         run: sh tools/linux-surfaces.sh
@@ -39,7 +39,9 @@ jobs:
         run: cargo test --locked --manifest-path integrations/glfw/Cargo.toml --target-dir target -- --include-ignored
       - name: Verify the source package locally
         if: runner.os == 'macOS'
-        run: cargo package --workspace --all-features --locked
+        run: |
+          cargo package --workspace --all-features --locked
+          python3 tools/audit-release.py
   portable:
     runs-on: macos-latest
     timeout-minutes: 35
