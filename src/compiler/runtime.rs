@@ -10,9 +10,17 @@ pub struct Dispatch {
     pub event: Option<String>,
 }
 
+#[derive(Default)]
+struct Matches {
+    rules: Vec<usize>,
+    before: Option<(Vec<usize>, String)>,
+    after: Option<(Vec<usize>, String)>,
+}
+
 /// Validated component source. Props are checked before replacing a mounted view.
 pub struct Program {
     props: BTreeMap<String, String>,
+    matches: Vec<Matches>,
     xml: String,
     dark: Option<bool>,
     css: String,
@@ -34,8 +42,23 @@ impl Program {
         let dark = doc.dark;
         let props = doc.props.clone();
         let generated = doc.generate(xml)?;
+        // Index the immutable expanded XML, never the variable row stream.
+        // Conditions and loops have already passed structural selector checks.
+        let parsed = Document::parse(&generated.template).map_err(|e| e.to_string())?;
+        let sheet = Sheet::parse(&generated.css)?;
+        let mut matches = vec![];
+        for n in parsed.descendants().filter(Node::is_element) {
+            let index = n.id().get_usize();
+            matches.resize_with(index + 1, Matches::default);
+            matches[index] = Matches {
+                rules: sheet.matching(n),
+                before: sheet.generated(n, true)?,
+                after: sheet.generated(n, false)?,
+            };
+        }
         Ok(Self {
             props,
+            matches,
             xml: generated.template,
             dark,
             css: generated.css,
@@ -106,11 +129,11 @@ impl Program {
     pub fn render(&self, data: &Value, old: Option<&Ui>) -> Result<Ui, String> {
         self.validate(data)?;
         let doc = Document::parse(&self.xml).map_err(|e| e.to_string())?;
-        let sheet = Sheet::parse(&self.css)?;
+
         let mut snapshot = Snapshot {
             program: self,
             data,
-            sheet: &sheet,
+
             nodes: vec![],
             inline: vec![],
             locals: vec![],
@@ -125,7 +148,9 @@ impl Program {
             ui.set_dark(dark)
         }
         for n in doc.descendants().filter(Node::is_element) {
-            if let Some(el) = n.attribute("id").and_then(|id| ui.get_mut(id)) {
+            if (n.has_attribute("bind-value") || n.has_attribute("bind-checked"))
+                && let Some(el) = n.attribute("id").and_then(|id| ui.get_mut(id))
+            {
                 if let Some(key) = n.attribute("bind-value") {
                     el.value = data[key].as_f64().ok_or("invalid slider prop")? as f32;
                 }
@@ -210,7 +235,7 @@ impl Program {
 struct Snapshot<'a> {
     program: &'a Program,
     data: &'a Value,
-    sheet: &'a Sheet,
+
     nodes: Vec<CompiledNode<'a>>,
     inline: Vec<(usize, &'a str)>,
     locals: Vec<(&'a str, &'a str)>,
@@ -273,8 +298,9 @@ impl<'a> Snapshot<'a> {
             self.data,
             &self.locals,
         )?;
-        let before = self.sheet.generated(n, true)?;
-        let after = self.sheet.generated(n, false)?;
+        let matched = &self.program.matches[n.id().get_usize()];
+        let before = matched.before.clone();
+        let after = matched.after.clone();
         let split = !n.text().unwrap_or_default().trim().is_empty()
             && (before.is_some() || after.is_some());
         let (text, inline) = if split {
@@ -293,7 +319,7 @@ impl<'a> Snapshot<'a> {
             src: n.attribute("src").unwrap_or_default(),
             disabled: n.has_attribute("disabled"),
             text,
-            rules: self.sheet.matching(n),
+            rules: matched.rules.clone(),
         });
         if let Some(v) = before {
             self.synthetic(depth + 1, "::before", v)
