@@ -16,7 +16,8 @@ use std::{
 const HELP: &str = "Canto Canvas
   canto new DIRECTORY [--template counter|controls] [--theme dark|light]
   canto component FILE.ui
-  canto check [VIEW.ui STYLE.css]
+  canto check [VIEW.ui STYLE.css] [--json]
+  canto fix VIEW.ui STYLE.css --out NEW.css
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
   canto schema [VIEW.ui STYLE.css]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
@@ -263,6 +264,9 @@ fn cli() -> Result<()> {
         ["--version" | "-V"] => println!("canto {}", env!("CARGO_PKG_VERSION")),
         ["new", path, options @ ..] => new_project(Path::new(path), starter(options)?)?,
         ["component", path] => component(Path::new(path))?,
+        ["check", "--json"] => tools::check("app.ui", "style.css")?,
+        ["check", view, css, "--json"] => tools::check(view, css)?,
+        ["fix", view, css, "--out", out] => tools::fix(view, css, out)?,
         ["check", view, css, "--sizes", sizes, "--props", file] => {
             let program = compiler::Program::load(Path::new(view), Path::new(css))?;
             let data = serde_json::from_str(&fs::read_to_string(file)?)?;

@@ -52,3 +52,36 @@ impl View {
         json!({"width":self.width,"height":self.height,"nodes":nodes})
     }
 }
+
+pub fn check(view: &str, css: &str) -> Result<()> {
+    use canto_canvas::compiler::{compile_file, diagnostic::corrected_stylesheet};
+    let (view, css) = (Path::new(view), Path::new(css));
+    match compile_file(view, css) {
+        Ok(generated) => println!(
+            "{}",
+            json!({"ok":true,"dependencies":generated.dependencies,"diagnostics":[]})
+        ),
+        Err(message) => {
+            let corrections = corrected_stylesheet(view, css)
+                .map(|(_, edits)| edits)
+                .unwrap_or_default();
+            println!(
+                "{}",
+                json!({"ok":false,"view":view,"style":css,"diagnostics":[{"message":message}],"corrections":corrections})
+            );
+            return Err("validation failed".into());
+        }
+    }
+    Ok(())
+}
+pub fn fix(view: &str, css: &str, out: &str) -> Result<()> {
+    use std::io::Write;
+    let (copy, edits) =
+        canto_canvas::compiler::diagnostic::corrected_stylesheet(Path::new(view), Path::new(css))?;
+    if Path::new(out).extension().and_then(|s| s.to_str()) != Some("css") {
+        return Err("expected a new .css path".into());
+    }
+    fs::File::create_new(out)?.write_all(copy.as_bytes())?;
+    println!("{}", json!({"output":out,"corrections":edits}));
+    Ok(())
+}
