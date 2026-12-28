@@ -124,3 +124,8 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 88 | Inverse root plane projection and GPU UV readback | Nested planes remain affine. Arbitrary 4×4 transforms and intersecting depth surfaces remain open. |
 | 89 | Radial size keywords, explicit axes and four relief borders | Circular border corners. Zero gradient radii simplify to the last stop. |
 | 90 | Per-layer mask placement, intrinsic sizing, mode lists and rounded xywh clips verified by GPU readback | Axis-aligned masks with intersect composition. Existing blend modes remain unchanged. |
+| 91 | [Measured consecutive Gaussian fusion](comparisons/effects/README.md) and repeated backdrop blur | Backdrop requires a readable target with no open ancestor capture. |
+| 92 | Per-property keyframe segment easing and duplicate offset cascade | Local curves require UI sampling. |
+| 93 | [Bounded fling and release spring](docs/text-motion.md), cancellation and touch example | Single touch in the motion editor. Physical device input requires testing. |
+| 94 | [Ordered WGSL material chains](docs/rendering.md) with one submission and preflight checks | Each stage owns separate uniforms. |
+| 95 | [Viewport3D](docs/graphics.md) with depth attachment, resizing, external pass and orbit demo | Host owns scene, picking and cameras. |

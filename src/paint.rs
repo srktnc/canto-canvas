@@ -127,6 +127,20 @@ impl Canvas {
         self.residency.touch(name);
         self.images.get(name).copied()
     }
+    pub(crate) fn detach_surface(
+        &mut self,
+        name: &str,
+        id: femtovg::ImageId,
+    ) -> Result<(), String> {
+        if self.images.get(name) != Some(&id) {
+            return Err("viewport registration changed".into());
+        }
+        self.images.remove(name);
+        if !self.images.values().any(|stored| *stored == id) {
+            self.vg.delete_image(id);
+        }
+        Ok(())
+    }
     pub fn register_image(&mut self, name: &str, id: femtovg::ImageId) {
         let managed = self.residency.forget(name);
         if let Some(old) = self.images.insert(name.to_owned(), id)

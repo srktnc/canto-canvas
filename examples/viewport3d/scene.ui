@@ -1,0 +1,5 @@
+<Window>
+  <Header><Text id="brand">CANTO   /   FORM STUDIES</Text><Text id="index">01    •    BASALT</Text></Header>
+  <Viewport3D id="stage" src="basalt" aria-label="Basalt column study"/>
+  <Footer><Text id="hint">Drag to orbit</Text><Text id="stats">81 columns   /   972 triangles</Text></Footer>
+</Window>

@@ -125,7 +125,7 @@ impl SurfaceCache {
                             .computed
                             .get("background")
                             .is_some_and(|v| v.contains("url("))
-                        || matches!(el.tag.as_str(), "Image" | "Slider")
+                        || matches!(el.tag.as_str(), "Image" | "Viewport3D" | "Slider")
                 });
             self.revision = ui.revision;
             self.scale = scale;

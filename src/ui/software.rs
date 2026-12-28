@@ -105,7 +105,7 @@ impl Ui {
                 continue;
             }
             let overflow = s.layout.overflow;
-            if matches!(e.tag.as_str(), "Canvas" | "Slider" | "Image")
+            if matches!(e.tag.as_str(), "Canvas" | "Slider" | "Image" | "Viewport3D")
                 || s.vector.is_some()
                 || e.text.contains('\n')
                 || overflow.x != taffy::Overflow::Visible

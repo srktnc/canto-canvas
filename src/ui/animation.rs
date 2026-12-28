@@ -200,7 +200,10 @@ impl Ui {
             }
             if !e.text.is_empty()
                 || s.vector.is_some()
-                || matches!(e.tag.as_str(), "Canvas" | "Image" | "Slider" | "Button")
+                || matches!(
+                    e.tag.as_str(),
+                    "Canvas" | "Image" | "Viewport3D" | "Slider" | "Button"
+                )
                 || s.computed.contains_key("offset-path")
                 || s.computed.contains_key("offset")
                 || s.computed.contains_key("transition")

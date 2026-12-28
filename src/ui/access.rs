@@ -48,7 +48,7 @@ impl Ui {
                     (_, Some("tablist")) => Role::TabList,
                     (_, Some("tabpanel")) => Role::TabPanel,
                     ("Text", _) => Role::Label,
-                    ("Image", _) => Role::Image,
+                    ("Image" | "Viewport3D", _) => Role::Image,
                     _ => Role::GenericContainer,
                 }
             };

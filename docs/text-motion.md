@@ -112,3 +112,9 @@ transitions, reflow and smooth scrolling snap to their targets. Finite
 time-driven animations use their final fill state. Infinite, paused and
 scroll-driven keyframes are suppressed. Restoring motion replays keyframes
 unless explicitly cancelled.
+
+## Gesture limits and local easing
+
+Run `cargo run --example motion` to drag the flower with a pointer or a single touch. Call `DragSpring::drag` with a logical position and monotonic seconds, then `release` when the contact ends. On cancellation call `stop` to discard momentum. For each subsequent frame, `advance_bounded(dt, min, max)?` returns whether to schedule another frame. Equal endpoints anchor a spring. Wider limits permit free motion with damping until edge contact. The method resolves the first contact in the timestep. Use regular frame intervals for oscillations that may cross multiple edges.
+
+A keyframe block may contain `animation-timing-function`. It controls interpolation from that offset to the next stop for each property defined there. For example, `@keyframes pulse { from { opacity:0; animation-timing-function:steps(2,end) } 50% { opacity:0.5 } to { opacity:1 } }` uses stepped opacity in the first half, then the animation's default easing. Use standard UI sampling for this feature.

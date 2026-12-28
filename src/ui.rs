@@ -80,7 +80,10 @@ impl Element {
             || self.visual.opacity != 1.
             || self.style.hidden
             || self.style.layout.display == taffy::Display::None
-            || matches!(self.tag.as_str(), "Canvas" | "Image" | "Slider")
+            || matches!(
+                self.tag.as_str(),
+                "Canvas" | "Image" | "Viewport3D" | "Slider"
+            )
         {
             return None;
         }
@@ -1032,7 +1035,10 @@ impl Ui {
             && el.visual.bg.a == 0.
             && el.text.is_empty()
             && el.visual.opacity == 1.
-            && !matches!(el.tag.as_str(), "Canvas" | "Image" | "Slider")
+            && !matches!(
+                el.tag.as_str(),
+                "Canvas" | "Image" | "Viewport3D" | "Slider"
+            )
             && s.layout.overflow.x == taffy::Overflow::Visible
             && s.layout.overflow.y == taffy::Overflow::Visible
             && s.vector.is_none()
@@ -1080,7 +1086,7 @@ impl Ui {
         if let Some(shape) = &s.vector {
             shape.paint(c, r, &el.tag, self.world(index).average_scale())
         }
-        if el.tag == "Image" {
+        if matches!(el.tag.as_str(), "Image" | "Viewport3D") {
             s.decoration.image(c, r, &el.src);
         }
         if !el.text.is_empty() {

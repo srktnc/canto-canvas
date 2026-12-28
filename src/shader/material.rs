@@ -22,6 +22,21 @@ pub fn viewport(
     width: u32,
     height: u32,
 ) -> Result<wgpu::Texture, String> {
+    if canvas.image(name).is_some() {
+        return Err(format!("image already registered: {name}"));
+    }
+    let (target, id) = create_viewport(gpu, canvas, name, width, height)?;
+    canvas.register_image(name, id);
+    Ok(target)
+}
+
+pub(super) fn create_viewport(
+    gpu: &Gpu,
+    canvas: &mut Canvas,
+    name: &str,
+    width: u32,
+    height: u32,
+) -> Result<(wgpu::Texture, femtovg::ImageId), String> {
     let limit = gpu.device.limits().max_texture_dimension_2d;
     if width == 0
         || height == 0
@@ -30,9 +45,6 @@ pub fn viewport(
         || u64::from(width) * u64::from(height) > 16_777_216
     {
         return Err("invalid shader image dimensions".into());
-    }
-    if canvas.image(name).is_some() {
-        return Err(format!("image already registered: {name}"));
     }
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(name),
@@ -62,8 +74,7 @@ pub fn viewport(
         .vg
         .create_image_from_native_texture(target.clone(), info)
         .map_err(|e| e.to_string())?;
-    canvas.register_image(name, id);
-    Ok(target)
+    Ok((target, id))
 }
 
 /// Replace the pixels of a viewport with one tightly packed RGBA8 frame.

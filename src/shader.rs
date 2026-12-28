@@ -5,8 +5,10 @@
 
 mod material;
 mod tracks;
+mod viewport3d;
 use crate::{paint::Canvas, window::Gpu};
 pub use material::{LIQUID, MESH, upload_rgba, viewport};
+pub use viewport3d::Viewport3D;
 
 pub use tracks::{KeyframeLayer, Track, TrackLayer};
 
