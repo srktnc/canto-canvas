@@ -133,17 +133,17 @@ fn visit(
                     *slot = Some(uv);
                 }
             }
+            // Morph deltas must be added in the same basis as the original
+            // attributes. Normalizing the base first loses nonuniform scale.
+            let morph = primitive.morph_targets().len() != 0;
+            let direction = |v: Vec3| if morph { v } else { v.normalize_or_zero() };
             let det = world.determinant();
             if det != 0.
                 && let Some(normals) = reader.read_normals()
             {
                 let normal_matrix = world.inverse().transpose();
                 let normals: Vec<_> = normals
-                    .map(|n| {
-                        normal_matrix
-                            .transform_vector3(Vec3::from(n))
-                            .normalize_or_zero()
-                    })
+                    .map(|n| direction(normal_matrix.transform_vector3(Vec3::from(n))))
                     .collect();
                 if normals.len() != vertices.len() {
                     return Err("normal count mismatch".into());
@@ -157,9 +157,7 @@ fn visit(
             let tangents = reader.read_tangents().map(|values| {
                 values
                     .map(|t| {
-                        world
-                            .transform_vector3(Vec3::new(t[0], t[1], t[2]))
-                            .normalize_or_zero()
+                        direction(world.transform_vector3(Vec3::new(t[0], t[1], t[2])))
                             .extend(t[3] * det.signum())
                             .to_array()
                     })

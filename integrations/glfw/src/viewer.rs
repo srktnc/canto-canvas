@@ -19,6 +19,7 @@ pub struct Viewer {
     materials: Option<crate::material::GpuMaterials>,
     node_buffer: Buffer,
     palette: Option<Buffer>,
+    morph_targets: Option<Buffer>,
     group: BindGroup,
     pipeline: RenderPipeline,
     blend: Option<(RenderPipeline, BindGroup)>,
@@ -85,7 +86,25 @@ impl Viewer {
                 });
                 (vertices, palette)
             });
-        let shaded = materials.enabled() || skin.is_some();
+        let morph = model
+            .rig
+            .as_mut()
+            .filter(|r| !r.morph.targets.is_empty())
+            .map(|r| {
+                let deltas = device.create_buffer_init(&util::BufferInitDescriptor {
+                    label: Some("glTF morph deltas"),
+                    contents: bytemuck::cast_slice(r.morph.deltas.as_flattened()),
+                    usage: BufferUsages::STORAGE,
+                });
+                r.morph.deltas = Vec::new();
+                let targets = device.create_buffer_init(&util::BufferInitDescriptor {
+                    label: Some("glTF target weights"),
+                    contents: bytemuck::cast_slice(r.morph.targets.as_flattened()),
+                    usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                });
+                (deltas, targets)
+            });
+        let shaded = materials.enabled() || skin.is_some() || morph.is_some();
         let buffers = [
             Some(VertexBufferLayout {
                 array_stride: 28,
@@ -98,7 +117,7 @@ impl Viewer {
                 attributes: &vertex_attr_array![3=>Float32x2,4=>Float32x2,5=>Float32x2,6=>Float32x4],
             }),
         ];
-        let alpha = materials.alpha() || skin.is_some();
+        let alpha = materials.alpha() || skin.is_some() || morph.is_some();
         let make_pipeline = |transparent: bool| {
             let targets = [
                 Some(ColorTargetState {
@@ -113,7 +132,11 @@ impl Viewer {
                 layout: None,
                 vertex: VertexState {
                     module: &module,
-                    entry_point: Some(if skin.is_some() {
+                    entry_point: Some(if morph.is_some() && skin.is_some() {
+                        "morph_skin_project"
+                    } else if morph.is_some() {
+                        "morph_project"
+                    } else if skin.is_some() {
                         "skin_project"
                     } else if shaded {
                         "material_project"
@@ -161,6 +184,16 @@ impl Viewer {
                     resource: palette.as_entire_binding(),
                 });
             }
+            if let Some((deltas, targets)) = &morph {
+                bindings.push(BindGroupEntry {
+                    binding: 3,
+                    resource: deltas.as_entire_binding(),
+                });
+                bindings.push(BindGroupEntry {
+                    binding: 4,
+                    resource: targets.as_entire_binding(),
+                });
+            }
             let group = device.create_bind_group(&BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
@@ -192,6 +225,7 @@ impl Viewer {
             vertices,
             node_buffer,
             palette: skin.map(|(_, p)| p),
+            morph_targets: morph.map(|(_, t)| t),
             group,
             pipeline,
             depth: None,
@@ -362,6 +396,24 @@ impl Viewer {
         {
             queue.write_buffer(buffer, 0, bytemuck::cast_slice(rig.palette.as_flattened()));
         }
+        if let (Some(buffer), Some(rig)) = (&self.morph_targets, &mut self.model.rig) {
+            let m = &mut rig.morph;
+            let mut dirty = m.targets.len()..0;
+            for (i, (t, w)) in m.targets.iter_mut().zip(&m.current).enumerate() {
+                if t[2] != w.to_bits() {
+                    t[2] = w.to_bits();
+                    dirty.start = dirty.start.min(i);
+                    dirty.end = i + 1;
+                }
+            }
+            if !dirty.is_empty() {
+                queue.write_buffer(
+                    buffer,
+                    dirty.start as u64 * 12,
+                    bytemuck::cast_slice(m.targets[dirty].as_flattened()),
+                );
+            }
+        }
         let mut dirty = self.records.len()..0;
         for (i, node) in self.model.nodes.iter().enumerate() {
             let transform = if self.model.rig.is_some() {
@@ -394,6 +446,11 @@ impl Viewer {
                 .filter(|face| node.faces.contains(face))
                 .map_or(u32::MAX, |x| x as u32);
             record[33] = u32::from(self.pbr);
+            if let Some(rig) = &self.model.rig {
+                let targets = &rig.morph.ranges[i];
+                record[34] = targets.start as u32;
+                record[35] = targets.len() as u32;
+            }
             record[36..52].copy_from_slice(&transform.to_cols_array().map(f32::to_bits));
             record[52..56].copy_from_slice(&eye.extend(1.).to_array().map(f32::to_bits));
             if self.records[i] != record {
@@ -602,6 +659,11 @@ mod tests {
     fn reed_preview() {
         preview("reed.glb", "CANTO_REED_PREVIEW")
     }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn bloom_preview() {
+        preview("bloom.glb", "CANTO_BLOOM_PREVIEW")
+    }
     fn preview(name: &str, variable: &str) {
         let faces = crate::model::load(std::path::Path::new(name)).unwrap();
         let output = std::env::var_os(variable).map(std::path::PathBuf::from);
@@ -611,10 +673,16 @@ mod tests {
         canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
             select: !matches!(
                 name,
-                "filtering.gltf" | "transparency.gltf" | "finishes.glb" | "reed.glb"
+                "filtering.gltf" | "transparency.gltf" | "finishes.glb" | "reed.glb" | "bloom.glb"
             ),
             viewer: {
                 let mut v = Viewer::new(&g.device, &g.queue, TextureFormat::Rgba8Unorm, faces);
+                if name == "bloom.glb" {
+                    v.model.rig.as_mut().unwrap().advance(0.72);
+                    v.distance = 2.4;
+                    v.pitch = 0.1;
+                    v.yaw = 0.18;
+                }
                 if name == "reed.glb" {
                     v.model.rig.as_mut().unwrap().advance(1.);
                     v.distance = 2.65;
@@ -1052,4 +1120,76 @@ fn deformed_readback_and_click_follow_the_current_clip() {
     assert!(render(&mut viewer) != bow);
     viewer.edits[2].reset();
     assert!(render(&mut viewer) == bow);
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn morph_default_weights_and_skinned_silhouettes_drive_selection() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let target = Viewport3D::new(&g, &mut canvas, "morph", [640, 480]).unwrap();
+    let mut render = |v: &mut Viewer| {
+        canvas.frame(&g, target.texture(), 1., |_, _| {});
+        let mut encoder = g.device.create_command_encoder(&Default::default());
+        v.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+        g.queue.submit([encoder.finish()]);
+        target.read_rgba(&g).unwrap()
+    };
+    for name in ["bud.glb", "bloom.glb"] {
+        let scene = crate::model::load(std::path::Path::new(name)).unwrap();
+        let mut v = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
+        v.yaw = 0.;
+        v.pitch = 0.;
+        v.distance = 2.6;
+        let rig = v.model.rig.as_mut().unwrap();
+        let active = rig.current().is_some();
+        if active {
+            rig.seek(2.);
+        }
+        let wide = render(&mut v);
+        assert!(render(&mut v) == wide);
+        let rig = v.model.rig.as_mut().unwrap();
+        if active {
+            rig.seek(0.);
+        } else {
+            rig.morph.current.fill(0.);
+        }
+        let narrow = render(&mut v);
+        // Keep the pointer below the timeline and tool buttons, which intercept presses.
+        let right = (640 * 120..640 * 360)
+            .find(|i| i % 640 > 320 && wide[i * 4 + 1] > 35 && narrow[i * 4 + 1] == 0)
+            .unwrap();
+        let size = Vec2::new(640., 480.);
+        let point = Vec2::new((right % 640) as f32 + 0.5, (right / 640) as f32 + 0.5);
+        v.press(point, size);
+        assert!(v.selected.is_none());
+        let rig = v.model.rig.as_mut().unwrap();
+        if active {
+            rig.seek(2.);
+        } else {
+            rig.morph.current.clone_from(&rig.morph.defaults);
+        }
+        assert!(render(&mut v) == wide);
+        assert!(
+            v.coverage.as_ref().unwrap().face(point / size).is_some(),
+            "{name} {point:?}"
+        );
+        v.press(point, size);
+        assert!(v.selected.is_some());
+        assert_eq!(v.active, if active { 4 } else { 1 });
+        if active {
+            v.selected = None;
+            let rig = v.model.rig.as_mut().unwrap();
+            rig.seek(1.);
+            let bent = render(&mut v);
+            v.edits[2].pose.rotation = glam::Quat::from_rotation_z(0.5);
+            let edited = render(&mut v);
+            assert!((0..640 * 480).any(|i| i % 640 < 320 && bent[i * 4 + 1] != edited[i * 4 + 1]));
+            for y in 0..480 {
+                let range = (y * 640 + 320) * 4..(y + 1) * 640 * 4;
+                assert!(bent[range.clone()] == edited[range]);
+            }
+        }
+    }
 }

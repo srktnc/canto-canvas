@@ -3,6 +3,8 @@ struct Camera {
     normal_matrix: mat4x4f,
     selected: u32,
     pbr:u32,
+    first_target:u32,
+    target_count:u32,
     model:mat4x4f,
     eye:vec4f,
 }
@@ -77,9 +79,7 @@ struct Influence {
 fn weighted(ids:vec4u,w:vec4f)->mat4x4f{
     return joints[ids.x]*w.x+joints[ids.y]*w.y+joints[ids.z]*w.z+joints[ids.w]*w.w;
 }
-@vertex fn skin_project(@location(0) point:vec3f,@location(1) normal:vec3f,
-    @location(2) node:u32,@location(3) uv:vec2f,@location(4) packed_uv:vec2f,
-    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@builtin(vertex_index) i:u32)->Surface {
+fn skin_surface(point:vec3f,normal:vec3f,node:u32,uv:vec2f,packed_uv:vec2f,normal_uv:vec2f,tangent:vec4f,i:u32)->Surface {
     let a=influences[i];
     if !any(a.weights>vec4f(0.)) && !any(a.extra_weights>vec4f(0.)){
         return surface(point,normal,node,uv,packed_uv,normal_uv,tangent,i);
@@ -94,6 +94,44 @@ fn weighted(ids:vec4u,w:vec4f)->mat4x4f{
     let n=cofactor*normal*handedness;
     let t=vec4f(mat3x3f(x,y,z)*tangent.xyz,tangent.w*handedness);
     return surface((skin*vec4f(point,1.)).xyz,select(normal,n,dot(n,n)>1e-16),node,uv,packed_uv,normal_uv,t,i);
+}
+
+@vertex fn skin_project(@location(0) point:vec3f,@location(1) normal:vec3f,
+    @location(2) node:u32,@location(3) uv:vec2f,@location(4) packed_uv:vec2f,
+    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@builtin(vertex_index) i:u32)->Surface {
+    return skin_surface(point,normal,node,uv,packed_uv,normal_uv,tangent,i);
+}
+
+struct Delta {point:vec3f,normal:vec3f,tangent:vec3f}
+struct Target {first:u32,base:u32,weight:f32}
+@group(0) @binding(3) var<storage,read> deltas:array<Delta>;
+@group(0) @binding(4) var<storage,read> targets:array<Target>;
+fn morph(point:vec3f,normal:vec3f,tangent:vec3f,node:u32,i:u32)->Delta{
+    var out=Delta(point,normal,tangent);
+    let first=nodes[node].first_target;
+    for(var j=0u;j<nodes[node].target_count;j++){
+        let t=targets[first+j];
+        if t.weight!=0. {
+            let d=deltas[t.base+(i-t.first)];
+            out.point+=d.point*t.weight;
+            out.normal+=d.normal*t.weight;
+            out.tangent+=d.tangent*t.weight;
+        }
+    }
+    if dot(out.normal,out.normal)<1e-16 {out.normal=normal;}
+    return out;
+}
+@vertex fn morph_project(@location(0) point:vec3f,@location(1) normal:vec3f,
+    @location(2) node:u32,@location(3) uv:vec2f,@location(4) packed_uv:vec2f,
+    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@builtin(vertex_index) i:u32)->Surface {
+    let d=morph(point,normal,tangent.xyz,node,i);
+    return surface(d.point,d.normal,node,uv,packed_uv,normal_uv,vec4f(d.tangent,tangent.w),i);
+}
+@vertex fn morph_skin_project(@location(0) point:vec3f,@location(1) normal:vec3f,
+    @location(2) node:u32,@location(3) uv:vec2f,@location(4) packed_uv:vec2f,
+    @location(5) normal_uv:vec2f,@location(6) tangent:vec4f,@builtin(vertex_index) i:u32)->Surface {
+    let d=morph(point,normal,tangent.xyz,node,i);
+    return skin_surface(d.point,d.normal,node,uv,packed_uv,normal_uv,vec4f(d.tangent,tangent.w),i);
 }
 
 // GGX distribution, correlated Smith visibility and Schlick Fresnel.

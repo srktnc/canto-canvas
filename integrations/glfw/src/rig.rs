@@ -1,4 +1,5 @@
 //! Local glTF TRS clips and linear blend skinning in normalized scene space.
+mod morph;
 use crate::{
     gizmo::{Gizmo, Pose},
     model::Node,
@@ -13,6 +14,7 @@ enum Property {
     Translation,
     Rotation,
     Scale,
+    Weights(usize, usize),
 }
 struct Channel {
     node: usize,
@@ -67,12 +69,23 @@ impl Clip {
             0.
         }
     }
-    fn sample(&self, time: f32, rest: &[Pose], local: &mut [Pose]) {
+    fn sample(
+        &self,
+        time: f32,
+        rest: &[Pose],
+        local: &mut [Pose],
+        defaults: &[f32],
+        weights: &mut [f32],
+    ) {
+        weights.copy_from_slice(defaults);
         local.copy_from_slice(rest);
         for channel in &self.channels {
             let p = &mut local[channel.node];
             let v = channel.sample(time);
             match channel.property {
+                Property::Weights(start, count) => {
+                    weights[start..start + count].copy_from_slice(&v.to_array()[..count])
+                }
                 Property::Translation => p.position = v.truncate(),
                 Property::Scale => p.scale = v.truncate(),
                 Property::Rotation => p.rotation = Quat::from_array(v.to_array()).normalize(),
@@ -94,6 +107,7 @@ struct Joint {
 }
 
 pub struct Rig {
+    pub morph: morph::Morph,
     clips: Vec<Clip>,
     clip: usize,
     time: f32,
@@ -118,7 +132,12 @@ impl Rig {
         face_count: usize,
     ) -> Result<Option<Self>> {
         let skinned = nodes.iter().any(|n| n.skinned);
-        if !skinned && doc.animations().next().is_none() {
+        if !skinned
+            && doc.animations().next().is_none()
+            && !doc
+                .meshes()
+                .any(|m| m.primitives().any(|p| p.morph_targets().len() != 0))
+        {
             return Ok(None);
         }
         let source: Vec<_> = doc.nodes().collect();
@@ -255,6 +274,7 @@ impl Rig {
                 }
             }
         }
+        let morph = morph::Morph::load(&source, buffers, nodes)?;
         let mut clips = vec![];
         for animation in doc.animations() {
             let mut clip = Clip {
@@ -285,7 +305,45 @@ impl Rig {
                         Property::Rotation,
                         it.into_f32().map(Vec4::from_array).collect(),
                     ),
-                    ReadOutputs::MorphTargetWeights(_) => continue,
+                    ReadOutputs::MorphTargetWeights(it) => {
+                        let range = morph.ranges[node].clone();
+                        let interpolation = channel.sampler().interpolation();
+                        let stride = if interpolation == Interpolation::CubicSpline {
+                            3
+                        } else {
+                            1
+                        };
+                        let values: Vec<_> = it.into_f32().collect();
+                        let count = range.len();
+                        if count == 0
+                            || values.len() != times.len() * stride * count
+                            || values.iter().any(|v| !v.is_finite())
+                        {
+                            return Err("invalid morph weight keyframes".into());
+                        }
+                        // Group four scalar weights per sampler. Cubic tangents
+                        // are interleaved per key, each with all target values.
+                        for slot in (0..count).step_by(4) {
+                            let len = (count - slot).min(4);
+                            let keys = values
+                                .chunks_exact(count)
+                                .map(|all| {
+                                    let mut v = [0.; 4];
+                                    v[..len].copy_from_slice(&all[slot..slot + len]);
+                                    Vec4::from_array(v)
+                                })
+                                .collect();
+                            clip.channels.push(Channel {
+                                node,
+                                property: Property::Weights(range.start + slot, len),
+                                times: times.clone(),
+                                values: keys,
+                                interpolation,
+                            });
+                        }
+                        clip.duration = clip.duration.max(*times.last().unwrap());
+                        continue;
+                    }
                 };
                 let interpolation = channel.sampler().interpolation();
                 let stride = if interpolation == Interpolation::CubicSpline {
@@ -316,10 +374,11 @@ impl Rig {
                 clips.push(clip);
             }
         }
-        if clips.is_empty() && joints.is_empty() {
+        if clips.is_empty() && joints.is_empty() && morph.targets.is_empty() {
             return Ok(None);
         }
         Ok(Some(Self {
+            morph,
             clips,
             clip: 0,
             time: 0.,
@@ -338,6 +397,7 @@ impl Rig {
         }))
     }
     pub fn rest_position(&self, index: usize, p: Vec3) -> Vec3 {
+        let p = p + self.morph.rest.get(index).copied().unwrap_or_default();
         let Some(a) = self.influences.get(index) else {
             return p;
         };
@@ -356,6 +416,7 @@ impl Rig {
     pub fn normalize(&mut self, center: Vec3, radius: f32) {
         self.center = center;
         self.radius = radius;
+        self.morph.normalize(radius);
     }
     pub fn advance(&mut self, seconds: f32) {
         if !seconds.is_finite() || seconds <= 0. {
@@ -390,9 +451,11 @@ impl Rig {
             let outgoing = if self.fade.is_some() {
                 self.sample_pose();
                 self.source.clone_from(&self.local);
+                self.morph.source.clone_from(&self.morph.current);
                 None
             } else {
                 self.source.resize(self.rest.len(), Pose::default());
+                self.morph.source.resize(self.morph.current.len(), 0.);
                 Some((self.clip, self.time))
             };
             Some(Fade {
@@ -413,17 +476,33 @@ impl Rig {
         let Some(clip) = self.clips.get(self.clip) else {
             return;
         };
-        clip.sample(self.time, &self.rest, &mut self.local);
+        clip.sample(
+            self.time,
+            &self.rest,
+            &mut self.local,
+            &self.morph.defaults,
+            &mut self.morph.current,
+        );
         if let Some(fade) = &self.fade {
             if let Some((index, time)) = fade.outgoing {
-                self.clips[index].sample(time, &self.rest, &mut self.source);
+                self.clips[index].sample(
+                    time,
+                    &self.rest,
+                    &mut self.source,
+                    &self.morph.defaults,
+                    &mut self.morph.source,
+                );
             }
             let t = fade.elapsed / fade.duration;
             if t == 0. {
                 self.local.copy_from_slice(&self.source);
+                self.morph.current.copy_from_slice(&self.morph.source);
                 return;
             }
             let u = t * t * (3. - 2. * t);
+            for (v, from) in self.morph.current.iter_mut().zip(&self.morph.source) {
+                *v = from + (*v - from) * u;
+            }
             for (pose, from) in self.local.iter_mut().zip(&self.source) {
                 pose.position = from.position.lerp(pose.position, u);
                 pose.scale = from.scale.lerp(pose.scale, u);

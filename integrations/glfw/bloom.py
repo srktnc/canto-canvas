@@ -49,3 +49,15 @@ doc["buffers"][0]["byteLength"]=len(blob)
 chunk=reed["chunk"]
 body=chunk(b"JSON",json.dumps(doc).encode(),b" ")+chunk(b"BIN\0",blob,b"\0")
 Path(__file__).with_suffix(".glb").write_bytes(struct.pack("<4sII",b"glTF",2,len(body)+12)+body)
+
+# A static mesh with no skeleton or animation must still honor its defaults.
+doc["nodes"]=[dict(name="Bud",mesh=0,weights=[0.,1.]),dict(name="Pod",mesh=0,translation=[2.5,0.,0.])]
+doc["scenes"]=[dict(nodes=[0,1])]
+doc.pop("skins")
+doc.pop("animations")
+doc["meshes"][0]["weights"]=[1.,0.]
+attrs=doc["meshes"][0]["primitives"][0]["attributes"]
+attrs.pop("JOINTS_0")
+attrs.pop("WEIGHTS_0")
+body=chunk(b"JSON",json.dumps(doc).encode(),b" ")+chunk(b"BIN\0",blob,b"\0")
+Path(__file__).with_name("bud.glb").write_bytes(struct.pack("<4sII",b"glTF",2,len(body)+12)+body)
