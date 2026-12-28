@@ -152,3 +152,10 @@ fn root_theme_controls_media_and_tokens_after_replacement() -> Result<(), String
     assert!(compile(&template("unknown"), css).is_err());
     Ok(())
 }
+
+#[test]
+fn responsive_validation_reaches_narrow_only_errors() {
+    let css = "@media(max-width:400px){Box{width:invalid}}";
+    let err = compile("<Window><Box/></Window>", css).err().unwrap();
+    assert!(err.contains("360x800"), "{err}");
+}

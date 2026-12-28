@@ -15,6 +15,7 @@ const HELP: &str = "Canto Canvas
   canto new DIRECTORY [--template counter|controls] [--theme dark|light]
   canto component FILE.ui
   canto check [VIEW.ui STYLE.css]
+  canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
   canto compile VIEW.ui STYLE.css OUTPUT.rs
   canto dev                   rebuild and relaunch on source changes
   canto build                 release build
@@ -258,6 +259,21 @@ fn cli() -> Result<()> {
         ["--version" | "-V"] => println!("canto {}", env!("CARGO_PKG_VERSION")),
         ["new", path, options @ ..] => new_project(Path::new(path), starter(options)?)?,
         ["component", path] => component(Path::new(path))?,
+        ["check", view, css, "--sizes", sizes, "--props", file] => {
+            let program = compiler::Program::load(Path::new(view), Path::new(css))?;
+            let data = serde_json::from_str(&fs::read_to_string(file)?)?;
+            let mut ui = program.render(&data, None)?;
+            for spec in sizes.split(',') {
+                let (w, h) = spec.split_once('x').ok_or("expected WIDTHxHEIGHT")?;
+                let (w, h) = (w.parse::<u16>()?, h.parse::<u16>()?);
+                if w == 0 || h == 0 {
+                    return Err("dimensions must be positive".into());
+                }
+                ui.try_layout(w as f32, h as f32)
+                    .map_err(|e| format!("{spec}: {e}"))?;
+                println!("{spec}: {} nodes", ui.elements().len());
+            }
+        }
         ["check"] | ["check", _, _] => {
             let view = Path::new(args.get(1).copied().unwrap_or("app.ui"));
             let css = Path::new(args.get(2).copied().unwrap_or("style.css"));

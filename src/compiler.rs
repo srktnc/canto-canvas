@@ -620,7 +620,10 @@ impl Template {
         if let Some(dark) = self.dark {
             ui.set_dark(dark)
         }
-        ui.try_layout(1160., 740.)?;
+        for [w, h] in [[360., 800.], [768., 1024.], [1160., 740.], [1920., 1080.]] {
+            ui.try_layout(w, h)
+                .map_err(|e| format!("layout {w}x{h}: {e}"))?;
+        }
         let mut code = Code {
             props: &self.props,
             sheet: Sheet::parse(&self.css)?,
