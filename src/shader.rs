@@ -61,6 +61,12 @@ pub struct Shader {
     source: Option<wgpu::Texture>,
 }
 
+#[derive(Clone, Copy)]
+enum Geometry {
+    Triangles,
+    // One independent strip per animated box with premultiplied compositing.
+    MotionQuads,
+}
 impl Shader {
     /// Compile once per output format. Compilation and pipeline errors are recoverable.
     pub fn new(gpu: &Gpu, wgsl: &str, format: wgpu::TextureFormat) -> Result<Self, String> {
@@ -160,7 +166,14 @@ impl Shader {
             pass.source = Some(source.clone());
             Ok(pass)
         } else {
-            Self::pipeline(gpu, format, &module, Some(&pipeline_layout), &[], false)
+            Self::pipeline(
+                gpu,
+                format,
+                &module,
+                Some(&pipeline_layout),
+                &[],
+                Geometry::Triangles,
+            )
         }
     }
 
@@ -193,7 +206,7 @@ impl Shader {
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
             ],
-            false,
+            Geometry::Triangles,
         )
     }
     fn pipeline(
@@ -202,7 +215,7 @@ impl Shader {
         module: &wgpu::ShaderModule,
         layout: Option<&wgpu::PipelineLayout>,
         extra: &[wgpu::BindGroupEntry<'_>],
-        blend: bool,
+        geometry: Geometry,
     ) -> Result<Self, String> {
         let device = &gpu.device;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -220,12 +233,19 @@ impl Shader {
                 entry_point: Some("canto_fragment"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    blend: matches!(geometry, Geometry::MotionQuads)
+                        .then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
             }),
-            primitive: Default::default(),
+            primitive: wgpu::PrimitiveState {
+                topology: match geometry {
+                    Geometry::Triangles => wgpu::PrimitiveTopology::TriangleList,
+                    Geometry::MotionQuads => wgpu::PrimitiveTopology::TriangleStrip,
+                },
+                ..Default::default()
+            },
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
@@ -290,14 +310,14 @@ impl Shader {
         if fields.iter().any(|v| !v.is_finite()) || p.scale <= 0. {
             return Err("invalid shader parameters".into());
         }
-        self.draw(gpu, target, fields, 3, wgpu::Color::TRANSPARENT)
+        self.draw(gpu, target, fields, (3, 1), wgpu::Color::TRANSPARENT)
     }
     fn draw(
         &self,
         gpu: &Gpu,
         target: &wgpu::Texture,
         fields: [f32; 8],
-        vertices: u32,
+        (vertices, instances): (u32, u32),
         clear: wgpu::Color,
     ) -> Result<(), String> {
         if self.source.as_ref() == Some(target)
@@ -332,7 +352,7 @@ impl Shader {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);
-            pass.draw(0..vertices, 0..1);
+            pass.draw(0..vertices, 0..instances);
         }
         gpu.queue.submit([encoder.finish()]);
         Ok(())
@@ -404,7 +424,7 @@ impl ProjectedPlane {
         {
             return Err("invalid projection parameters or target".into());
         }
-        self.pass.draw(gpu, target, fields, 6, camera.clear)
+        self.pass.draw(gpu, target, fields, (6, 1), camera.clear)
     }
 }
 

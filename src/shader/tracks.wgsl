@@ -9,14 +9,14 @@ struct Out {
     @location(2) size:vec2f,
     @location(3) radius:f32
 }
-@vertex fn canto_vertex(@builtin(vertex_index) i:u32)->Out{
-    let corners=array<vec2f,6>(vec2f(-1.,-1.), vec2f(1.,-1.),vec2f(-1.,1.),vec2f(-1.,1.),vec2f(1.,-1.),vec2f(1.,1.));
-    let item=tracks[i/6u];
+@vertex fn canto_vertex(@builtin(vertex_index) i:u32,@builtin(instance_index) instance:u32)->Out{
+    let corners=array<vec2f,4>(vec2f(-1.,-1.), vec2f(1.,-1.),vec2f(-1.,1.),vec2f(1.,1.));
+    let item=tracks[instance];
     let progress=max(0.,(clock.time-item.timing.x)/item.timing.y);
     let t=0.5-0.5*cos(progress*3.14159265);
     let box=mix(item.start_rect,item.to,t)*clock.scale;
     let half_size=box.zw*0.5;
-    let v=corners[i%6u]*(half_size+1.);
+    let v=corners[i]*(half_size+1.);
     let clip=(box.xy+half_size+v)/clock.resolution*2.-1.;
     return Out(vec4f(clip.x,-clip.y,0.,1.),item.tint,v,half_size,item.timing.z*clock.scale);
 }

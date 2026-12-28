@@ -22,8 +22,8 @@ fn ease(x:f32,c:vec4f)->f32{
     }
     return q.y;
 }
-@vertex fn canto_vertex(@builtin(vertex_index) i:u32)->Out{
-    let box=data[i/6u];
+@vertex fn canto_vertex(@builtin(vertex_index) i:u32,@builtin(instance_index) instance:u32)->Out{
+    let box=data[instance];
     let flags=u32(box.timing.w);
     let time=select(frame.seconds,0.,(flags&16u)!=0u);
     let phase=(time-box.timing.x)/box.timing.y;
@@ -34,16 +34,20 @@ fn ease(x:f32,c:vec4f)->f32{
         let cycle=select(floor(max(phase,0.)),ceil(count)-1.,done);
         var t=select(max(phase,0.),count,done)-cycle;
         if ((flags&2u)!=0u)!=((flags&1u)!=0u && (u32(cycle)&1u)!=0u){t=1.-t;}
-        t=ease(t,box.curve);
+        if (flags&32u)!=0u {
+            t=min(1.,(floor(t*box.curve.x)+box.curve.y)/box.curve.z);
+        } else {
+            t=ease(t,box.curve);
+        }
         pose=mix(box.first,box.last,t);
         color=mix(box.from_color,box.to_color,t);
         color=clamp(color,vec4f(0.),vec4f(clamp(color.a,0.,1.)));
         alpha=clamp(mix(box.alpha.x,box.alpha.y,t),0.,1.);
     }
-    let corners=array<vec2f,6>(vec2f(-1.,-1.),vec2f(1.,-1.),vec2f(-1.,1.),vec2f(-1.,1.),vec2f(1.,-1.),vec2f(1.,1.));
+    let corners=array<vec2f,4>(vec2f(-1.,-1.),vec2f(1.,-1.),vec2f(-1.,1.),vec2f(1.,1.));
     let size=box.bounds.zw*.5;
     let extent=size*abs(pose.w)*frame.scale;
-    let delta=corners[i%6u]*(extent+1.);
+    let delta=corners[i]*(extent+1.);
     let v=(box.bounds.xy+size-box.pivot.xy)*pose.w+delta*sign(pose.w)/frame.scale;
     let c=cos(pose.z);let s=sin(pose.z);
     let xy=(box.pivot.xy+pose.xy+vec2f(c*v.x-s*v.y,s*v.x+c*v.y))*frame.scale;

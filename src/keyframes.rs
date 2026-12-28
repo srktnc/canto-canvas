@@ -403,13 +403,15 @@ impl Animations {
             curve = match a.timing.curve {
                 Curve::Linear => [0.; 4],
                 Curve::Bezier(v) => v,
-                _ => return Err("expected a linear or cubic-bezier curve".into()),
+                Curve::Steps { n, first, jumps } => [n as f32, f32::from(first), jumps as f32, 0.],
+                Curve::Spring { .. } => return Err("spring easing needs UI sampling".into()),
             };
             let flags = u8::from(a.alternate)
                 | u8::from(a.reverse) << 1
                 | u8::from(a.forwards) << 2
                 | u8::from(a.backwards) << 3
-                | u8::from(a.paused) << 4;
+                | u8::from(a.paused) << 4
+                | u8::from(matches!(a.timing.curve, Curve::Steps { .. })) << 5;
             timing = [
                 a.timing.delay as f32,
                 a.timing.seconds as f32,

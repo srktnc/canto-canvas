@@ -52,7 +52,7 @@ impl Track {
 /// the host creates another layer. Each frame uploads 32 bytes of clock data.
 pub struct TrackLayer {
     pass: Shader,
-    vertices: u32,
+    instances: u32,
 }
 impl TrackLayer {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, tracks: &[Track]) -> Result<Self, String> {
@@ -114,11 +114,11 @@ impl TrackLayer {
                 binding: 1,
                 resource: storage.as_entire_binding(),
             }],
-            true,
+            Geometry::MotionQuads,
         )?;
         Ok(Self {
             pass,
-            vertices: count as u32 * 6,
+            instances: count as u32,
         })
     }
     pub fn render(
@@ -144,7 +144,7 @@ impl TrackLayer {
                 0.,
                 0.,
             ],
-            self.vertices,
+            (4, self.instances),
             wgpu::Color::TRANSPARENT,
         )
     }
@@ -288,4 +288,39 @@ fn css_motion_samples_time_direction_and_alpha_on_device() {
     ui.set_reduced_motion(true);
     assert!(ui.gpu_keyframes(&gpu, target.format()).is_err());
     assert!(ui.drain_animation_events().next().is_none());
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn instanced_steps_preserve_per_box_timing_and_gaps() {
+    use crate::{snapshot::read_rgba, ui::Ui};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut canvas = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut canvas, "steps", 80, 24).unwrap();
+    let mut ui = Ui::parse(
+        "<Window><A/><B/><C/><D/></Window>",
+        "
+        Window{flex-direction:row;gap:4px}
+        A,B,C,D{width:16px;height:16px;background:white;animation:fade 1s steps(2,end) forwards}
+        B{animation-timing-function:steps(2,start)}
+        C{animation-timing-function:steps(2,jump-both)}
+        D{animation-timing-function:steps(2,jump-none)}
+        @keyframes fade{from{opacity:0}to{opacity:1}}",
+    )
+    .unwrap();
+    ui.try_layout(80., 24.).unwrap();
+    let layer = ui.gpu_keyframes(&gpu, target.format()).unwrap();
+    for (t, expected) in [
+        (0., [0, 128, 85, 0]),
+        (0.5, [128, 255, 170, 255]),
+        (1., [255; 4]),
+    ] {
+        layer.render(&gpu, &target, t, 1.).unwrap();
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        for (i, a) in expected.into_iter().enumerate() {
+            let alpha = |x: usize| pixels[(8 * 80 + i * 20 + x) * 4 + 3];
+            assert!(alpha(8).abs_diff(a) <= 1, "box {i} at {t}: {}", alpha(8));
+            assert_eq!(alpha(18), 0);
+        }
+    }
 }
