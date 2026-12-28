@@ -19,6 +19,9 @@ python3 -c 'import canto,json,sys
 with canto.Session() as s:
     for line in sys.stdin: print(json.dumps(s.send(json.loads(line))))' <session.jsonl >"$out/python.jsonl"
 node --input-type=module -e 'import {session} from "./canto.mjs";import fs from "node:fs";for(const row of session(fs.readFileSync(0,"utf8").trim().split("\n").map(JSON.parse)))console.log(JSON.stringify(row))' <session.jsonl >"$out/node.jsonl"
+if command -v luajit >/dev/null;then
+ luajit -e 'local s=require("canto_session")();for line in io.lines() do print(s:send(line)) end;s:close()' <session.jsonl >"$out/luajit.jsonl"
+fi
 if command -v dotnet >/dev/null;then
  dotnet build dotnet/Smoke.csproj -o "$out/net" --nologo
  cp "$CANTO_LIBRARY" "$out/net/"
