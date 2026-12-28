@@ -339,3 +339,28 @@ Eight alternating process pairs on Apple M4 Max, Metal, 960 × 540. Release buil
 The assembly comparison checks complete RGBA equality at frame 19 in both cases before timing. Swatches compares one mesh rendered with the original height tint against the same geometry with two material runs, a 32 × 32 texture and a solid color. That comparison expects different images. A separate GPU test checks all four quadrants, solid shading and picking across runs. These small scenes do not predict performance on large textured models.
 
 Build the release GLFW test executables as in [the node test](#glfw-scene-nodes), using e0e0c6f for nodes-view and the current checkout for materials-view. Run `python3 comparisons/render/viewport.py fallback` and `python3 comparisons/render/viewport.py swatches` separately.
+
+## GLFW mip filtering
+
+The [direct comparison](hybrid-filtering.csv) uses the same two panels with one shared 32 × 32 image in both builds. The baseline samples level zero on both panels. The final build honors the right panel's trilinear request. The left panel stays at level zero. In each of the two captured camera views all 5,625 samples in the left interior matched. The right interior changed at all 5,625 points. This checks filter isolation without treating different pixel values as a quality score.
+
+Eight alternating pairs of release processes on Apple M4 Max, Metal at 960 × 540. Setup measures viewer construction, resource upload and a completion fence after parsing, once per process. Each camera mode uses 20 warmups and 120 timed frames, with GPU completion but no HUD or presentation. Times are medians of per-run observations in microseconds. The fixture tests one small image. It does not establish the best crossover size on other hardware.
+
+| Measurement | Base level | Final |
+| --- | ---: | ---: |
+| Setup | 893.58 | 1038.90 |
+| Static p50 | 179.40 | 183.27 |
+| Static p95 | 232.48 | 232.15 |
+| Orbit p50 | 217.46 | 215.44 |
+| Orbit p95 | 263.60 | 251.04 |
+
+The [first GPU implementation](filtering.csv) added a pipeline for this image. The [second paired test](fastmips-filtering.csv) compared that implementation to a small-image CPU path. Setup fell from 14.08 to 0.99 ms. The maximum sampled channel difference was one out of 255 in both frames. Orbit p95 in this separate pair rose from 249.17 to 261.42 µs. For the example texture six levels require 5,460 RGBA bytes compared with 4,096 bytes at level zero, excluding backend alignment.
+
+Build `cargo test --manifest-path integrations/glfw/Cargo.toml --release --locked --no-run` at 72e2b63, ca4ae8e and 29cb724. Copy the reported test executables into target/sprint under the reporting checkout as baselevel-view, pyramid-view and fastmips-view respectively. Run in sequence.
+
+```sh
+cp target/sprint/fastmips-view target/sprint/hybrid-view
+python3 comparisons/render/filtering.py
+python3 comparisons/render/filtering.py pyramid fastmips
+python3 comparisons/render/filtering.py baselevel hybrid
+```

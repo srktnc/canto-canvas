@@ -78,7 +78,7 @@ def main():
         resources = contents / "Resources"
         resources.mkdir(exist_ok=True)
         if binary == "canto-glfw":
-            for scene in ("tetrahedron.gltf", "assembly.gltf", "swatches.gltf"):
+            for scene in ("tetrahedron.gltf", "assembly.gltf", "swatches.gltf", "filtering.gltf"):
                 shutil.copy2(ROOT / "integrations/glfw" / scene, resources)
         for license_path in ["LICENSE-MIT", "LICENSE-APACHE", "fonts/inter.txt", "fonts/dmserifdisplay.txt"]:
             shutil.copy2(ROOT / license_path, resources)

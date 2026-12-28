@@ -68,14 +68,32 @@ including PNG and JPEG, via data URIs, relative files or GLB buffer views.
 Use trusted files. The size check runs after decoding and allows up to
 8,192 pixels per axis and 16,777,216 pixels in total per image.
 Repeated image references share a GPU texture. Each material uses its
-chosen UV set, S/T wrapping and nearest or linear filtering at level zero.
+chosen UV set, S/T wrapping and minification and magnification filters.
 Color sampling decodes sRGB before multiplication by the linear factor
 and flat lighting. The result is encoded for the host's UNORM target.
 
 This preview treats all materials as opaque. Alpha masking, blending,
 metallic and roughness maps, normal maps, vertex colors, texture transform
-extensions and mipmaps are not implemented. Missing requested UV sets
+extensions are not implemented. Missing requested UV sets
 fail the load. Drop failures keep the previous scene. See [measurements](../comparisons/render/README.md#glfw-materials).
+
+### Mip filtering
+
+![Base level on the left and trilinear filtering on the right](glfw/filtering.png)
+
+Run `cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/filtering.gltf`.
+Both panels tile the same 32 × 32 image. Orbit or zoom to inspect the
+difference. The left material requests linear filtering at level zero. The
+right requests linear filtering within and between mip levels. A shared
+image receives one mip chain if any sampler requests one. Non-mip samplers
+clamp to level zero even when a chain exists. An omitted minification
+filter defaults to single-level linear sampling.
+
+Levels are built at load time. Power-of-two images up to 128 × 128 use
+the CPU. Other sizes use a shared GPU pipeline for that import. Both paths
+average RGB in linear light. Odd dimensions use area-weighted coverage
+so that the last row and column contribute. Alpha is averaged separately.
+See [setup cost and frame measurements](../comparisons/render/README.md#glfw-mip-filtering).
 
 Run `python3 tools/check-viewport-materials.py` after building the macOS
 bundle to exercise the three file variants and the missing UV case.

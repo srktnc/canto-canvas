@@ -129,14 +129,16 @@ pub(super) fn append_small(data: &mut Vec<u8>, mut w: usize, mut h: usize) {
 
 #[test]
 fn small_chains_keep_linear_color_alpha_and_thin_axes() {
-    for (w, h) in [(1, 8), (8, 1), (4, 8), (16, 2), (2, 2)] {
+    for (w, h, texels) in [(1, 8, 15), (8, 1, 15), (4, 8, 43), (16, 2, 47), (2, 2, 5)] {
         let mut data = [0, 0, 0, 0, 255, 255, 255, 255].repeat(w * h / 2);
         append_small(&mut data, w, h);
-        assert_eq!(&data[data.len() - 4..], &[188, 188, 188, 128]);
+        assert_eq!(data.len(), texels * 4);
         assert!(
             data[w * h * 4..]
-                .chunks_exact(4)
-                .all(|p| p == [188, 188, 188, 128])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [188, 188, 188, 128])
         );
     }
 }
