@@ -1058,7 +1058,8 @@ impl Studio {
         let r = Rect::new(x + 8., y + 7., 108., 74.);
         self.curve = r;
         fill(c, r.inset(-7.), 8., "282634");
-        let [a, b, u, v] = layer.easing.unwrap_or(LINEAR);
+        let local = layer.segments.get(&self.time).copied();
+        let [a, b, u, v] = local.or(layer.easing).unwrap_or(LINEAR);
         let (x1, y1) = (r.x + r.w * a, r.y + r.h * (1. - b));
         let (x2, y2) = (r.x + r.w * u, r.y + r.h * (1. - v));
         let mut path = Path::new();
@@ -1083,7 +1084,18 @@ impl Studio {
             self.targets
                 .push((Rect::new(u - 10., v - 10., 20., 20.), Tool::Curve(i)));
         }
-        label(c, x + 136., y + 9., 12., "Easing", MUTED);
+        if self.time < END && layer.keys.contains_key(&self.time) {
+            self.targets
+                .push((Rect::new(x + 134., y, 78., 21.), Tool::Segment));
+        }
+        label(
+            c,
+            x + 136.,
+            y + 9.,
+            12.,
+            if local.is_some() { "Segment" } else { "Easing" },
+            if local.is_some() { ACCENT } else { MUTED },
+        );
         self.button(
             c,
             Rect::new(x + 134., y + 24., 78., 28.),

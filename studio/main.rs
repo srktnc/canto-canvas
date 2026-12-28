@@ -63,6 +63,7 @@ enum Tool {
     ShadowField(usize),
     Curve(usize),
     Easing(Option<[f32; 4]>),
+    Segment,
     Eye(usize),
     Marquee,
     Move,
@@ -622,10 +623,20 @@ impl Studio {
                     _ => None,
                 }
             }
+            Tool::Segment => {
+                if l.segments.remove(&self.time).is_none()
+                    && self.time < END
+                    && l.keys.contains_key(&self.time)
+                {
+                    l.segments.insert(self.time, l.easing.unwrap_or(LINEAR));
+                }
+            }
             Tool::Easing(easing) => {
                 for &j in &self.selection {
                     let layer = &mut self.project.layers[j];
-                    if !layer.keys.is_empty() {
+                    if let Some(local) = layer.segments.get_mut(&self.time) {
+                        *local = easing.unwrap_or(LINEAR)
+                    } else if !layer.keys.is_empty() {
                         layer.easing = easing;
                     }
                 }
@@ -664,6 +675,7 @@ impl Studio {
                     let layer = &mut self.project.layers[id];
                     if remove {
                         layer.keys.remove(&self.time);
+                        layer.segments.remove(&self.time);
                         if layer.keys.is_empty() {
                             layer.easing = None;
                         }
@@ -791,7 +803,11 @@ impl Studio {
                 }
             }
             Tool::Curve(i) => {
-                let curve = l.easing.get_or_insert(LINEAR);
+                let curve = if let Some(local) = l.segments.get_mut(&self.time) {
+                    local
+                } else {
+                    l.easing.get_or_insert(LINEAR)
+                };
                 let control = |v: f32| (v.clamp(0., 1.) * 100.).round() / 100.;
                 curve[i] = control((self.pointer.0 - self.curve.x) / self.curve.w);
                 curve[i + 1] = control(1. - (self.pointer.1 - self.curve.y) / self.curve.h);
@@ -1025,6 +1041,16 @@ impl Scene for App {
                     Key::Character("0") => s.fit(),
                     Key::Character("[") => s.step_key(false),
                     Key::Character("]") => s.step_key(true),
+                    Key::Character("s" | "S")
+                        if !s.preview
+                            && !event.repeat
+                            && !s.mods.control_key()
+                            && !s.mods.super_key()
+                            && s.time < END
+                            && s.project.layers[s.selected].keys.contains_key(&s.time) =>
+                    {
+                        s.click(&mut self.canvas, Tool::Segment)
+                    }
                     Key::Character("k" | "K") if !s.preview => {
                         s.click(&mut self.canvas, Tool::Keyframe)
                     }

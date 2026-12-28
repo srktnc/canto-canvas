@@ -329,6 +329,10 @@ impl Studio {
         let keys = &mut self.project.layers[self.selected].keys;
         if let Some(value) = keys.remove(&self.time) {
             keys.insert(t, value);
+            let segments = &mut self.project.layers[self.selected].segments;
+            if let Some(curve) = segments.remove(&self.time) {
+                segments.insert(t, curve);
+            }
             self.time = t;
             self.message = format!("Position key moved to {:.2} s", t as f32 / 100.);
             self.rebuild()
@@ -623,4 +627,25 @@ fn dropping_a_shape_commits_once_and_outside_drop_cancels() {
     assert_eq!(s.undo.len(), 1);
     s.restore(true);
     assert_eq!(s.project.layers.len(), n);
+}
+
+#[test]
+fn per_key_easing_round_trips_and_follows_retiming() {
+    let mut s = Studio::new();
+    let sun = &mut s.project.layers[0];
+    let before = sun.bounds(75).y;
+    let after = sun.bounds(225).y;
+    sun.segments.insert(0, [0.42, 0., 1., 1.]);
+    assert!(sun.bounds(75).y > before + 1.);
+    assert_eq!(sun.bounds(225).y, after);
+    let (xml, css) = s.project.source();
+    let restored = Project::from_sources(&xml, &css).unwrap();
+    assert_eq!(restored.layers[0].segments, s.project.layers[0].segments);
+    assert_eq!(restored.source(), (xml.clone(), css.clone()));
+    canto_canvas::compiler::compile(&xml, &css).unwrap();
+    s.begin_key(0);
+    s.retime(35);
+    assert!(s.project.layers[0].segments.contains_key(&35));
+    s.restore(true);
+    assert!(s.project.layers[0].segments.contains_key(&0));
 }

@@ -50,6 +50,8 @@ pub struct Layer {
     pub binding: Option<Binding>,
     pub shadow: Option<String>,
     pub easing: Option<[f32; 4]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub segments: BTreeMap<u16, [f32; 4]>,
     pub keys: BTreeMap<u16, (f32, f32)>,
 }
 impl Layer {
@@ -77,6 +79,7 @@ impl Layer {
             binding: None,
             shadow: None,
             easing: None,
+            segments: BTreeMap::new(),
             groups: vec![],
             keys: Default::default(),
         }
@@ -110,7 +113,10 @@ impl Layer {
         self.serif = other.serif;
     }
     pub fn timing(&self) -> String {
-        match self.easing {
+        Self::timing_css(self.easing)
+    }
+    pub fn timing_css(curve: Option<[f32; 4]>) -> String {
+        match curve {
             Some([a, b, c, d]) => format!("cubic-bezier({a},{b},{c},{d})"),
             None => "linear".into(),
         }
@@ -144,9 +150,12 @@ impl Layer {
                 0.
             };
             // Share the runtime easing implementation with canvas picking.
-            let f = if self.easing.is_some() && t2 > t1 {
+            let timing = self.segments.get(&t1).copied().or(self.easing);
+            let f = if timing.is_some() && t2 > t1 {
                 let mut curve = canto_canvas::choreography::Timeline::default();
-                curve.key(0., 0., &self.timing()).expect("validated easing");
+                curve
+                    .key(0., 0., &Self::timing_css(timing))
+                    .expect("validated easing");
                 curve.key(1., 1., "linear").unwrap();
                 curve.sample(f)
             } else {
@@ -430,9 +439,19 @@ impl Project {
                 )
                 .unwrap();
                 for (&time, &(x, y)) in &l.keys {
+                    let local = l
+                        .segments
+                        .get(&time)
+                        .map(|&curve| {
+                            format!(
+                                " animation-timing-function: {};",
+                                Layer::timing_css(Some(curve))
+                            )
+                        })
+                        .unwrap_or_default();
                     writeln!(
                         css,
-                        "    {}% {{ transform: translate({}px, {}px); }}",
+                        "    {}% {{ transform: translate({}px, {}px);{local} }}",
                         time as f32 / 3.,
                         x - l.x,
                         y - l.y
@@ -460,6 +479,9 @@ impl Project {
         if self.layers.iter().any(|l| {
             l.easing
                 .is_some_and(|[a, b, c, d]| ![a, b, c, d].iter().all(|v| (0. ..=1.).contains(v)))
+                || l.segments.iter().any(|(time, curve)| {
+                    !l.keys.contains_key(time) || curve.iter().any(|v| !(0. ..=1.).contains(v))
+                })
                 || l.keys.keys().any(|&n| n > END)
                 || l.w <= 0.
                 || l.h <= 0.

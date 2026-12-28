@@ -85,13 +85,8 @@ fn px(v: &str) -> Result<f32, String> {
             .ok_or_else(|| format!("Expected px, got {v}"))?,
     )
 }
-fn keys(layer: &mut Layer, animation: &str, css: &mut Rules<'_>) -> Result<(), String> {
-    let fields = animation.split_whitespace().collect::<Vec<_>>();
-    let [name, "3s", controls @ .., "infinite"] = fields.as_slice() else {
-        return Err("Expected a 3s infinite position track".into());
-    };
-    let easing = controls.join(" ");
-    layer.easing = match easing.as_str() {
+fn parse_curve(easing: &str) -> Result<Option<[f32; 4]>, String> {
+    Ok(match easing {
         "linear" => None,
         "ease" => Some([0.25, 0.1, 0.25, 1.]),
         "ease-in" => Some([0.42, 0., 1., 1.]),
@@ -111,7 +106,15 @@ fn keys(layer: &mut Layer, animation: &str, css: &mut Rules<'_>) -> Result<(), S
                     .map_err(|_| "Expected four controls")?,
             )
         }
+    })
+}
+fn keys(layer: &mut Layer, animation: &str, css: &mut Rules<'_>) -> Result<(), String> {
+    let fields = animation.split_whitespace().collect::<Vec<_>>();
+    let [name, "3s", controls @ .., "infinite"] = fields.as_slice() else {
+        return Err("Expected a 3s infinite position track".into());
     };
+    let easing = controls.join(" ");
+    layer.easing = parse_curve(&easing)?;
     if !identifier(name) {
         return Err("Invalid keyframe name".into());
     }
@@ -138,6 +141,12 @@ fn keys(layer: &mut Layer, animation: &str, css: &mut Rules<'_>) -> Result<(), S
             return Err("Keyframe times must map to whole centiseconds".into());
         }
         let mut props = declarations(decl)?;
+        if let Some(local) = props.remove("animation-timing-function") {
+            layer.segments.insert(
+                frame.round() as u16,
+                parse_curve(local)?.unwrap_or(crate::project::LINEAR),
+            );
+        }
         let (x, y) = props
             .remove("transform")
             .and_then(|s| s.strip_prefix("translate("))
