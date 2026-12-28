@@ -1188,6 +1188,103 @@ impl Ui {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires a GPU"]
+    fn sparse_updates_match_full_rebuilds_through_fallback_and_resize() {
+        use crate::{shader::Viewport3D, window::Gpu};
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let mut canvas = Canvas::new(&gpu);
+        let target = Viewport3D::new(&gpu, &mut canvas, "sparse", [512, 128]).unwrap();
+        let xml = format!(
+            "<Row><Box class='move'/>{}<Box class='paint'/></Row>",
+            "<Box/>".repeat(62)
+        );
+        let css="Row{flex-direction:row} Box{width:4px;height:10px;background:red}
+            .move{animation:slide 1s linear forwards}
+            .paint{animation:tint 1s linear forwards}
+            @keyframes slide{from{transform:translateY(0)}to{transform:translateY(20px)}}
+            @keyframes tint{from{background:red}50%{background:blue;opacity:0.4}to{background:green;opacity:1}}";
+        let mut ui = Ui::parse(&xml, css).unwrap();
+        let mut reference = Ui::parse(&xml, css).unwrap();
+        for (ms, scale) in [
+            (0, 1.),
+            (250, 1.),
+            (500, 1.),
+            (1000, 1.),
+            (1100, 1.),
+            (1200, 2.),
+            (1300, 2.),
+        ] {
+            let time = Duration::from_millis(ms);
+            let mut render = |view: &mut Ui, full: bool| {
+                view.try_layout(512. / scale, 128. / scale).unwrap();
+                if full {
+                    view.sparse_groups.clear();
+                }
+                canvas.frame(&gpu, target.texture(), scale, |c, _| {
+                    view.draw_at(c, time, |_, _| {})
+                });
+                (target.read_rgba(&gpu).unwrap(), canvas.batch_stats())
+            };
+            let (pixels, stats) = render(&mut ui, false);
+            let (expected, _) = render(&mut reference, true);
+            assert!(pixels == expected, "frame {ms}");
+            if ms == 1100 || ms == 1300 {
+                assert_eq!(
+                    (stats.draws, stats.reused, stats.uploaded_instances),
+                    (1, 64, 0)
+                );
+                assert_eq!(ui.inspect_at(2., 25.), Some(1));
+            }
+            if ms == 500 {
+                assert_eq!(stats.reused, 0);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn sparse_color_and_position_updates_touch_only_the_changed_slots() {
+        use crate::{shader::Viewport3D, window::Gpu};
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let mut canvas = Canvas::new(&gpu);
+        let target = Viewport3D::new(&gpu, &mut canvas, "sparse", [512, 128]).unwrap();
+        let xml = format!(
+            "<Row><Box class='move'/>{}<Box class='paint'/></Row>",
+            "<Box/>".repeat(62)
+        );
+        let mut ui = Ui::parse(
+            &xml,
+            "Row{flex-direction:row} Box{width:4px;height:10px;background:red}
+            .move{animation:slide 1s linear forwards}
+            .paint{animation:tint 1s linear forwards}
+            @keyframes slide{from{transform:translateY(0)}to{transform:translateY(20px)}}
+            @keyframes tint{from{background:red}to{background:blue}}",
+        )
+        .unwrap();
+        ui.try_layout(256., 64.).unwrap();
+        for (ms, bytes, reused) in [
+            (0, 64 * 72, 0),
+            (500, 72, 62),
+            (1000, 72, 62),
+            (1100, 0, 64),
+        ] {
+            canvas.frame(&gpu, target.texture(), 2., |c, _| {
+                ui.draw_at(c, Duration::from_millis(ms), |_, _| {})
+            });
+            assert_eq!(canvas.instance_upload_bytes(), bytes);
+            assert_eq!(canvas.batch_stats().reused, reused);
+        }
+        let pixels = target.read_rgba(&gpu).unwrap();
+        let at = |x: usize, y: usize| {
+            let i = 4 * (512 * y + x);
+            &pixels[i..i + 4]
+        };
+        assert_eq!(at(4, 50), [255, 0, 0, 255]);
+        assert_eq!(at(4, 10), [0, 0, 0, 255]);
+        assert_eq!(at(12, 10), [255, 0, 0, 255]);
+        assert_eq!(at(508, 10), [0, 0, 255, 255]);
+    }
+    #[test]
     fn text_updates_keep_unrelated_subtree_matrices() {
         let xml = "<Row><Text id='a'>i</Text><Box id='b'><Box/></Box><Text id='c'>x</Text></Row>";
         let css = "Row{flex-direction:row} Text{width:60px} Box{width:50px}";

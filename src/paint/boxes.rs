@@ -13,6 +13,7 @@ pub(crate) struct SolidBox {
     pub width: f32,
 }
 impl SolidBox {
+    #[inline(always)]
     pub fn transformed(mut self, m: Transform2D, scale: f32, target: &Texture) -> Option<Instance> {
         let [a, b, c, d, _, _] = m.0;
         let k = a.hypot(b);
