@@ -6,6 +6,25 @@ use crate::{
 };
 use kurbo::{BezPath, PathEl, Point};
 
+/// Evaluate a CSS cubic Bézier on the unit interval without parsing CSS or
+/// allocating a timeline. Y controls may overshoot. X controls must be in [0,1].
+pub fn cubic_bezier(controls: [f32; 4], progress: f32) -> Option<f32> {
+    if !controls.iter().all(|c| c.is_finite())
+        || !(0. ..=1.).contains(&controls[0])
+        || !(0. ..=1.).contains(&controls[2])
+        || !progress.is_finite()
+    {
+        return None;
+    }
+    Some(
+        Timing {
+            curve: crate::motion::Curve::Bezier(controls),
+            ..Default::default()
+        }
+        .ease(progress.clamp(0., 1.)),
+    )
+}
+
 /// Scalar keyframes with an independent easing curve for each segment.
 #[derive(Default, Clone)]
 pub struct Timeline(Vec<(f32, f32, Timing)>);

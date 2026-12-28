@@ -151,16 +151,9 @@ impl Layer {
             };
             // Share the runtime easing implementation with canvas picking.
             let timing = self.segments.get(&t1).copied().or(self.easing);
-            let f = if timing.is_some() && t2 > t1 {
-                let mut curve = canto_canvas::choreography::Timeline::default();
-                curve
-                    .key(0., 0., &Self::timing_css(timing))
-                    .expect("validated easing");
-                curve.key(1., 1., "linear").unwrap();
-                curve.sample(f)
-            } else {
-                f
-            };
+            let f = timing
+                .and_then(|curve| canto_canvas::choreography::cubic_bezier(curve, f))
+                .unwrap_or(f);
             x = p.0 * (1. - f) + q.0 * f;
             y = p.1 * (1. - f) + q.1 * f;
         }
