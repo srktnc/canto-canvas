@@ -52,7 +52,7 @@ See the [paired rendering results](../comparisons/render/README.md#glfw-scene-no
 
 The toolbar also selects the active tool. Camera movement pauses during a drag. An axis nearly aligned with the camera can be hidden. Orbit to separate the handles. Focus loss and framebuffer changes cancel a drag.
 
-The viewer centers the default scene, applies node transforms, and draws triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient for primitives without a material. Unskinned opaque scenes use CPU ray picking. Scenes with skinning or transparency use visible triangle IDs. External buffer references are resolved from the model's directory.
+The viewer centers the default scene, applies node transforms, and draws triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient for primitives without a material. Opaque scenes with rigid geometry use CPU ray picking. Scenes with skinning, morph targets or transparency use visible triangle IDs. External buffer references are resolved from the model's directory.
 
 ### Skinning and local animation
 
@@ -84,10 +84,34 @@ Transitions interpolate local translations and scales linearly and rotations
 along the shortest quaternion arc, with a smoothstep weight. Missing channels
 use the imported rest pose. Manual offsets apply after blending. See the
 [transition measurements](../comparisons/render/README.md#clip-transitions).
-Morph channels are skipped. Animation export and layered blending are not
+Animation export and layered blending are not
 available. Joints must belong to the selected scene.
 Transparent sorting uses the primitive's original centroid and can be
 inaccurate during large deformations. See [measurements](../comparisons/render/README.md#glfw-skeletal-animation).
+
+### Morph targets
+
+![Two instances with independent weights, one with joints](glfw/bloom.png)
+
+Run `cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/bloom.glb`.
+Start playback, then press **N** to blend between Petals and Pulse.
+The left instance combines shape changes with three animated joints.
+The right instance uses the same mesh with independent weights. Open
+`bud.glb` to see static defaults without a skeleton. The [generator](glfw/bloom.py)
+creates both assets and rebuilds the shared Reed fixture.
+
+Node weights override mesh weights. Missing weights default to zero.
+The player samples STEP, LINEAR and CUBICSPLINE weight tracks and blends
+weights with the same clock as the local pose. The vertex shader applies
+position, normal and tangent displacements before skinning. The current
+triangle ID drives selection even when the silhouette changes. Base normals
+are used when normal displacements are absent. Morphing does not recompute
+surface normals from adjacent faces.
+
+The delta stream is limited to 128 MiB. The viewer uses the default shape
+to frame the camera, so large changes may require zooming out. Deltas are
+shared by indexed triangles within each instance. See [memory and timing
+comparisons](../comparisons/render/README.md#glfw-morph-targets).
 
 ### Base colors and textures
 

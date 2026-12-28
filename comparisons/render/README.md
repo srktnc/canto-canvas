@@ -453,3 +453,40 @@ python3 comparisons/render/viewport.py transition
 python3 comparisons/render/viewport.py continuous
 python3 comparisons/render/viewport.py steady-joints
 ```
+
+## GLFW morph targets
+
+Bloom uses two instances of an indexed mesh with two morph targets apiece.
+One instance is also skinned. Each moves at a fixed 60 simulated steps per
+second. Release builds on Apple M4 Max, Metal at 960 × 540, eight alternating
+process pairs with 20 warmups and 120 forced frames. The table reports the
+median of each run percentile in microseconds, including submission and GPU
+completion without presentation, HUD, loading or construction.
+
+| Experiment | Camera | p50 before / after | p95 before / after |
+| --- | --- | ---: | ---: |
+| [Add morphs](bloom.csv) | Static | 261.29 / 263.90 | 440.13 / 441.48 |
+| Add morphs | Orbit | 251.44 / 257.19 | 335.15 / 328.21 |
+| [Index via storage buffer](morph-index.csv) | Static | 284.06 / 315.31 | 450.56 / 525.50 |
+| Index via storage buffer | Orbit | 258.56 / 308.19 | 406.98 / 450.63 |
+| [Pack index into vertex](morph-packed.csv) | Static | 285.29 / 273.35 | 447.04 / 454.25 |
+| Pack index into vertex | Orbit | 254.60 / 252.12 | 345.56 / 363.44 |
+
+The first test expects a visible change. The [Reed control](morph-control.csv)
+requires unchanged images without morph targets. Both indexing comparisons
+use the original expanded morph implementation as their baseline and
+require identical GPU captures at frame 19 for both camera modes. The last
+variant trades a small increase in p95 for lower memory use. A separate
+GPU test checks that picks follow the silhouette after changing weights.
+
+The expanded implementation stores 46,080 deltas at 48 bytes plus four
+12-byte records, totaling 2,211,888 bytes. The final variant stores 7,776
+deltas, 23,040 four-byte indices and four eight-byte records for 465,440
+bytes. This calculation covers the extra GPU buffer payload for morphing,
+excluding backend alignment, skin data and other geometry.
+
+Build the release GLFW test executables at c180e91, 1d1cee5, 6a8245e and
+1020e8a and copy them to target/sprint/unmorphed-view, morphed-view,
+indexed-view and packed-view respectively. Run `python3 comparisons/render/viewport.py bloom`
+from the reporting checkout and repeat with `morph-control`, `morph-index`
+and `morph-packed`.
