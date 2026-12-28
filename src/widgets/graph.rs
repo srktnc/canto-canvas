@@ -231,7 +231,51 @@ pub enum Plot<'a> {
     Radar(&'a [f32]),
     Candles(&'a [[f32; 4]]),
 }
+// Preserve first, last and both extrema in temporal order in each column.
+// Keep raw values for hit testing and measurements.
+fn line_samples(values: &[f32], columns: usize, mut emit: impl FnMut(usize, f32)) {
+    if columns == 0 {
+        return;
+    }
+    if values.len() <= columns.saturating_mul(4) {
+        for (i, &value) in values.iter().enumerate() {
+            emit(i, value)
+        }
+        return;
+    }
+    let width = values.len().div_ceil(columns);
+    for (bucket, chunk) in values.chunks(width).enumerate() {
+        let (mut low, mut high) = (0, 0);
+        for i in 1..chunk.len() {
+            if chunk[i] < chunk[low] {
+                low = i
+            }
+            if chunk[i] > chunk[high] {
+                high = i
+            }
+        }
+        let mut previous = None;
+        for i in [0, low.min(high), low.max(high), chunk.len() - 1] {
+            if previous != Some(i) {
+                emit(bucket * width + i, chunk[i]);
+                previous = Some(i);
+            }
+        }
+    }
+}
 impl Plot<'_> {
+    /// Nearest source sample for an equally spaced line, even at reduced detail.
+    pub fn line_at(&self, r: Rect, x: f32) -> Option<(usize, f32)> {
+        let Self::Line(values) = self else {
+            return None;
+        };
+        if !(r.w > 0. && x >= r.x && x <= r.x + r.w) {
+            return None;
+        }
+        let last = values.len().checked_sub(1)?;
+        let i = (((x - r.x) / r.w * last as f32).round() as usize).min(last);
+        values[i].is_finite().then_some((i, values[i]))
+    }
     pub fn draw(&self, c: &mut Canvas, r: Rect, ink: Color) {
         let values = match self {
             Self::Line(v) | Self::Bars(v) | Self::Pie(v) | Self::Radar(v) => *v,
@@ -249,14 +293,16 @@ impl Plot<'_> {
         let mut p = Path::new();
         match self {
             Self::Line(v) => {
-                for (i, &f) in v.iter().enumerate() {
+                let [a, b, ..] = c.vg.transform().0;
+                let columns = (r.w * a.hypot(b)).ceil().max(1.) as usize;
+                line_samples(v, columns, |i, f| {
                     let x = r.x + i as f32 * r.w / (n - 1.).max(1.);
                     if i == 0 {
                         p.move_to(x, y(f))
                     } else {
                         p.line_to(x, y(f))
                     }
-                }
+                });
                 stroke(c, &p, ink, 2.);
             }
             Self::Bars(v) => {
@@ -411,4 +457,21 @@ fn offscreen_ports_can_still_cross_the_clip() {
     c.frame(&gpu, &target, 1., |c, r| graph.draw(c, r));
     let data = read_rgba(&gpu, &target).unwrap();
     assert!(data[(36 * 100 + 50) * 4] > 100);
+}
+
+#[test]
+fn dense_lines_preserve_extrema_and_raw_picking() {
+    let mut values = vec![0.; 10001];
+    values[104] = 13.;
+    values[106] = -8.;
+    let mut samples = vec![];
+    line_samples(&values, 100, |i, v| samples.push((i, v)));
+    assert!(samples.len() <= 400);
+    assert!(samples.windows(2).all(|p| p[0].0 < p[1].0));
+    assert!(samples.contains(&(104, 13.)) && samples.contains(&(106, -8.)));
+    assert_eq!(samples.last().unwrap().0, 10000);
+    let plot = Plot::Line(&values);
+    let bounds = Rect::new(0., 0., 100., 100.);
+    assert_eq!(plot.line_at(bounds, 1.05), Some((105, 0.)));
+    assert_eq!(plot.line_at(bounds, 101.), None);
 }
