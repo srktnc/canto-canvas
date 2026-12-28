@@ -46,6 +46,9 @@ type UserEvent = ();
 
 pub trait Scene {
     fn mounted(&mut self, _window: &Window) {}
+    /// Called before Android drops native window and device resources.
+    /// Store logical state in data shared with the initializer.
+    fn suspended(&mut self) {}
     /// Called on the native event-loop thread before drawing on a replacement
     /// device. Rebuild all resource handles here. CPU state stays in the scene.
     fn restore_gpu(&mut self, _gpu: &Gpu) -> Result<(), String> {
@@ -264,6 +267,9 @@ impl<S: Scene, F: Fn(&Gpu, usize) -> Result<S, String>> ApplicationHandler<UserE
     #[cfg(target_os = "android")]
     fn suspended(&mut self, _: &ActiveEventLoop) {
         // NativeActivity can destroy its ANativeWindow on suspension.
+        for display in self.windows.values_mut() {
+            display.scene.suspended();
+        }
         self.windows.clear();
         self.attrs = vec![Window::default_attributes()];
     }

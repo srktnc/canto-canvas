@@ -9,7 +9,11 @@ use winit::{
     keyboard::{Key, NamedKey},
     window::Window,
 };
+#[cfg(any(target_os = "android", test))]
+type Saved = std::rc::Rc<std::cell::Cell<(i32, f32, f32)>>;
 struct Portable {
+    #[cfg(any(target_os = "android", test))]
+    saved: Option<Saved>,
     view: Ui,
     canvas: Canvas,
     contacts: Contacts,
@@ -26,6 +30,8 @@ struct Portable {
 impl Portable {
     fn new(gpu: &Gpu) -> Self {
         Self {
+            #[cfg(any(target_os = "android", test))]
+            saved: None,
             view: Ui::parse(include_str!("view.ui"), include_str!("view.css")).unwrap(),
             canvas: Canvas::new(gpu),
             contacts: Default::default(),
@@ -39,6 +45,16 @@ impl Portable {
             zoom: 1.,
             rotation: 0.,
         }
+    }
+    #[cfg(any(target_os = "android", test))]
+    fn resume(gpu: &Gpu, saved: Saved) -> Self {
+        let mut scene = Self::new(gpu);
+        let (count, rotation, zoom) = saved.get();
+        scene.step(count);
+        scene.zoom = zoom;
+        scene.rotation = rotation;
+        scene.saved = Some(saved);
+        scene
     }
     fn step(&mut self, delta: i32) {
         self.count = self.count.saturating_add(delta);
@@ -58,6 +74,14 @@ impl Portable {
     }
 }
 impl Scene for Portable {
+    #[cfg(any(target_os = "android", test))]
+    fn suspended(&mut self) {
+        if let Some(state) = &self.saved {
+            state.set((self.count, self.rotation, self.zoom))
+        }
+        self.contacts.cancel();
+        self.view.cancel();
+    }
     fn render(&mut self, g: &Gpu, t: &wgpu::Texture, s: f32) {
         self.canvas.frame(g, t, s, |c, r| {
             self.view.layout(r.w, r.h);
@@ -153,7 +177,8 @@ fn main() {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
-    window::run_android(app, Portable::new).unwrap()
+    let saved = std::rc::Rc::new(std::cell::Cell::new((0, 0., 1.)));
+    window::run_android(app, move |gpu| Portable::resume(gpu, saved.clone())).unwrap()
 }
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 fn main() {
@@ -162,4 +187,29 @@ fn main() {
         |gpu, _| Portable::new(gpu),
     )
     .unwrap()
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn restore_without_reusing_gpu_or_touch_capture() {
+    let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let saved = std::rc::Rc::new(std::cell::Cell::new((0, 0., 1.)));
+    let mut original = Portable::resume(&g, saved.clone());
+    original.step(7);
+    original.zoom = 1.3;
+    original.rotation = 0.8;
+    original
+        .contacts
+        .update(99, winit::event::TouchPhase::Started, [10., 20.]);
+    original.suspended();
+    drop(original);
+    let (second, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut next = Portable::resume(&second, saved);
+    assert_eq!(next.view.get("count").unwrap().text, "7");
+    assert_eq!((next.count, next.rotation, next.zoom), (7, 0.8, 1.3));
+    assert!(
+        next.contacts
+            .update(99, winit::event::TouchPhase::Ended, [10., 20.])
+            .is_none()
+    );
 }

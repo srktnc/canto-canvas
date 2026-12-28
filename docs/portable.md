@@ -50,3 +50,9 @@ Use `canto_recipe` with a name such as mixer. Send its ui, css and props to `can
 ### Browser interaction smoke test
 
 After creating target/orbit-web, run `node tools/orbit-web.cjs` with Playwright and its Chromium headless shell installed. This serves only the three local Orbit files on an ephemeral loopback port. The probe checks the accessible count, keyboard and mouse interaction, output changes and canvas resize. Chromium uses software WebGPU. This test does not measure hardware GPU speed.
+
+### Lifecycle and device bundles
+
+Orbit keeps the Android counter, rotation and zoom in state shared with the scene initializer. The Android event loop calls Scene::suspended before releasing windows. Restore logical state on recreation, without retaining touch capture or device resources. This covers in-process suspension only.
+
+For a device build on an Apple silicon host with Xcode, build the portable example for aarch64-apple-ios, then run `python3 tools/ios-preview.py --device`. This creates an ad-hoc signed target/mobile/device/Orbit.app for inspection. Installing to physical iOS hardware requires an appropriate development identity and provisioning. The no-argument script still creates the separate simulator bundle.
