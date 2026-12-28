@@ -196,3 +196,18 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 138 | Save, open and extend the visual material graph | Fixed shader operations |
 | 139 | Source navigation and selection by ID across edits | Studio-owned XML and CSS subset |
 | 140 | [Local assistant patch review](docs/studio.md#local-ai-editing) and headless scene descriptions | External assistant supplies proposals. No embedded model provider. |
+
+## Platform and distribution work
+
+| Phase | Evidence from the Apple silicon checkout | Outstanding |
+| --- | --- | --- |
+| 141 | Five signed local bundles and three offscreen comparisons against PNG references. The [window probe](examples/window_probe.rs) presented two frames at 2×. | Developer ID signing and notarization |
+| 142 | Windows GNU x86-64 desktop bins and window probe cross-checked. Mixed-DPI placement unit tests ran on macOS. | Native Windows runtime, MSVC and real mixed-monitor testing |
+| 143 | Linux GNU x86-64 desktop bins and window probe cross-checked. Added X11 and Wayland CI runs. | Native Linux window manager runs pending |
+| 144 | Release WASM with matching wasm-bindgen glue. Chromium software WebGPU counter input and resize passed. | Hardware and additional browser engines |
+| 145 | Android arm64 NativeActivity checked, macOS simulated suspend/recreate tested. Both arm64 iOS device and simulator binaries linked and ad-hoc signed. | Android APK, simulator and physical device execution |
+| 146 | C11 and C++17 ABI v2 retained session smoke with invalid handle tests | Single creating thread per handle |
+| 147 | [Six-language session parity and timings](comparisons/bridge/README.md) | No cross-platform binary distribution |
+| 148 | SDL3, GLFW and Bevy presented real macOS HUD frames with injected input checks | Bevy renderer texture sharing and other platforms |
+| 149 | [Local versioned registry](docs/components.md#local-component-registry) with install and interaction replay | No public hosted registry |
+| 150 | [Workspace package audit](docs/release.md#package-audit) and downstream consumer | Stable API review, supported device matrix and maintainer publication |

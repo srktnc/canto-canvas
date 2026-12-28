@@ -192,3 +192,16 @@ Interact accepts an array of 1–256 steps. Each step has an op. Click and focus
 Compare requires matching PNG dimensions. A pixel counts when the largest absolute RGBA channel difference exceeds tolerance. The JSON bounds are x, y, width and height in pixels. Diff writes a new transparent PNG with changed pixels highlighted. An exceeded budget returns a failing exit status. Use identical font availability, scale, dimensions and animation time for reproducible baselines.
 
 Use `canto docs quick` for the [short guide](../llms.txt) and `canto docs all > llms-full.txt` to regenerate the combined CLI, language and vocabulary reference after building the command-line tool.
+
+## Local component registry
+
+Store self-contained, trusted component sources and stylesheet pairs on disk. A package name starts with a lowercase ASCII letter and contains lowercase letters, digits or hyphens. Versions are three decimal integers without leading zeros. Installations pin an exact name and version.
+
+```sh
+canto registry add target/components mixer@1.0.0 recipes/mixer/view.ui recipes/mixer/view.css
+canto registry list target/components
+canto registry install target/components mixer@1.0.0 target/installed-mixer
+canto interact target/installed-mixer/view.ui target/installed-mixer/view.css recipes/mixer/steps.json --props recipes/mixer/view.props.json
+```
+
+Add and install both validate the component and refuse to overwrite an existing entry or destination. Installed folders contain view.ui, view.css, props.schema.json and canto.lock. A catalog entry contains source data only. No install hooks, URL fetches or dependency resolution. Includes must be flattened before adding. The local pin records the version, not an authenticity guarantee.
