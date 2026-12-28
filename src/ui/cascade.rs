@@ -164,11 +164,15 @@ impl Ui {
             );
         }
         if let Some(style) = node.attribute("style") {
-            self.cascade
-                .inline
-                .insert(i, css::declarations(&css::tokens(style)?)?);
-            self.sheet.note_dependencies(style);
+            self.retain_inline(i, style)?;
         }
+        Ok(())
+    }
+    pub(super) fn retain_inline(&mut self, i: usize, style: &str) -> Result<(), String> {
+        self.cascade
+            .inline
+            .insert(i, css::declarations(&css::tokens(style)?)?);
+        self.sheet.note_dependencies(style);
         Ok(())
     }
     /// Replace the class attribute of a runtime XML element. Compiled nodes have no XML metadata.

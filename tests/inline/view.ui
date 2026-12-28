@@ -1,0 +1,6 @@
+<Component props="rows:strings">
+  <Window style="--h:21px">
+    <Box each="row in rows" key="row" style="height:var(--h);width:37px" id="box">{row}</Box>
+    <Box id="after" style="height:12px"/>
+  </Window>
+</Component>

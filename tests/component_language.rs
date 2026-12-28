@@ -97,3 +97,33 @@ fn two_way_runtime_bindings_override_old_controls_and_keep_named_events() {
     assert!(!next.get("toggle").unwrap().checked);
     assert_eq!(next.get("level").unwrap().value, 0.25);
 }
+
+mod styled {
+    include!("inline/view.rs.in");
+}
+#[test]
+fn inline_rules_follow_expansion_in_both_engines() -> Result<(), String> {
+    use canto_canvas::compiler::Program;
+    use canto_canvas::ui::Action;
+    let (xml, css) = (
+        include_str!("inline/view.ui"),
+        include_str!("inline/view.css"),
+    );
+    assert_eq!(compile(xml, css)?.rust, include_str!("inline/view.rs.in"));
+    assert!(styled::event(&Action::Click("after".into())).is_none());
+    let program = Program::parse(xml, css)?;
+    for rows in [vec![], vec!["First".to_owned(), "Second".into()]] {
+        let data = serde_json::json!({"rows":rows});
+        for mut ui in [
+            styled::render(&styled::Props { rows })?,
+            program.render(&data, None)?,
+        ] {
+            ui.try_layout(160., 160.)?;
+            assert_eq!(ui.get("after").unwrap().bounds.h, 12.);
+            for row in &ui.elements()[1..ui.elements().len() - 1] {
+                assert_eq!((row.bounds.w, row.bounds.h), (37., 21.));
+            }
+        }
+    }
+    Ok(())
+}

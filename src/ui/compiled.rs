@@ -47,10 +47,26 @@ impl Ui {
     /// conditionals and repeated rows affect depth, not the stylesheet indices.
     #[doc(hidden)]
     pub fn from_compiled(css: &str, nodes: Vec<CompiledNode<'_>>) -> Result<Self, String> {
+        Self::from_compiled_styled(css, nodes, &[])
+    }
+
+    /// Inline declarations indexed by the actual, expanded preorder stream.
+    #[doc(hidden)]
+    pub fn from_compiled_styled(
+        css: &str,
+        nodes: Vec<CompiledNode<'_>>,
+        inline: &[(usize, &str)],
+    ) -> Result<Self, String> {
         if nodes.is_empty() {
             return Err("empty compiled view".into());
         }
         let mut ui = Self::empty(Sheet::parse(css)?);
+        for &(i, style) in inline {
+            if i >= nodes.len() {
+                return Err(format!("invalid inline node {i}"));
+            }
+            ui.retain_inline(i, style)?;
+        }
         ui.elements.reserve(nodes.len());
         let mut ancestors = Vec::<usize>::new();
         for element in nodes {

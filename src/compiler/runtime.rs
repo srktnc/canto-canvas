@@ -85,11 +85,12 @@ impl Program {
             data,
             sheet: &sheet,
             nodes: vec![],
+            inline: vec![],
             locals: vec![],
             keys: vec![],
         };
         snapshot.walk(doc.root_element(), 0)?;
-        let mut ui = Ui::from_compiled(&self.css, snapshot.nodes)?;
+        let mut ui = Ui::from_compiled_styled(&self.css, snapshot.nodes, &snapshot.inline)?;
         if let Some(old) = old {
             ui.inherit_state(old)
         }
@@ -181,6 +182,7 @@ struct Snapshot<'a> {
     data: &'a Value,
     sheet: &'a Sheet,
     nodes: Vec<CompiledNode<'a>>,
+    inline: Vec<(usize, &'a str)>,
     locals: Vec<(&'a str, &'a str)>,
     keys: Vec<&'a str>,
 }
@@ -231,6 +233,9 @@ impl<'a> Snapshot<'a> {
     fn emit(&mut self, n: Node<'a, '_>, depth: usize) -> Result<(), String> {
         if self.nodes.len() >= 100_000 {
             return Err("runtime component exceeds 100,000 nodes".into());
+        }
+        if let Some(style) = n.attribute("style") {
+            self.inline.push((self.nodes.len(), style))
         }
         let id = n.attribute("id").unwrap_or_default();
         let text = self.program.interpolate(
