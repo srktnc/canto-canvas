@@ -297,6 +297,10 @@ impl Shader {
 
     /// Replace the contents of an image or swapchain texture in one GPU pass.
     pub fn render(&self, gpu: &Gpu, target: &wgpu::Texture, p: ShaderParams) -> Result<(), String> {
+        let fields = Self::fields(target, p)?;
+        self.draw(gpu, target, fields, (3, 1), wgpu::Color::TRANSPARENT)
+    }
+    fn fields(target: &wgpu::Texture, p: ShaderParams) -> Result<[f32; 8], String> {
         let fields = [
             target.width() as f32,
             target.height() as f32,
@@ -310,7 +314,7 @@ impl Shader {
         if fields.iter().any(|v| !v.is_finite()) || p.scale <= 0. {
             return Err("invalid shader parameters".into());
         }
-        self.draw(gpu, target, fields, (3, 1), wgpu::Color::TRANSPARENT)
+        Ok(fields)
     }
     fn draw(
         &self,
@@ -320,6 +324,21 @@ impl Shader {
         (vertices, instances): (u32, u32),
         clear: wgpu::Color,
     ) -> Result<(), String> {
+        self.validate_target(target)?;
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        self.encode(
+            gpu,
+            &mut encoder,
+            target,
+            fields,
+            (vertices, instances),
+            clear,
+        );
+        gpu.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
+    fn validate_target(&self, target: &wgpu::Texture) -> Result<(), String> {
         if self.source.as_ref() == Some(target)
             || target.format() != self.format
             || target.dimension() != wgpu::TextureDimension::D2
@@ -332,10 +351,21 @@ impl Shader {
         {
             return Err("incompatible shader target".into());
         }
+        Ok(())
+    }
+
+    fn encode(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+        fields: [f32; 8],
+        (vertices, instances): (u32, u32),
+        clear: wgpu::Color,
+    ) {
         let bytes = fields.map(f32::to_le_bytes);
         gpu.queue
             .write_buffer(&self.uniforms, 0, bytes.as_flattened());
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Canto effect"),
@@ -353,6 +383,39 @@ impl Shader {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);
             pass.draw(0..vertices, 0..instances);
+        }
+    }
+
+    /// Record an ordered set of materials in one submission. A subsequent stage
+    /// may sample an earlier output. Each shader owns one uniform buffer, so
+    /// instantiate a distinct shader for each stage. Validate before writing.
+    pub fn render_chain(
+        gpu: &Gpu,
+        stages: &[(&Self, &wgpu::Texture, ShaderParams)],
+    ) -> Result<(), String> {
+        if stages.is_empty() {
+            return Ok(());
+        }
+        for (i, &(shader, target, params)) in stages.iter().enumerate() {
+            if stages[..i]
+                .iter()
+                .any(|(prior, _, _)| std::ptr::eq(*prior, shader))
+            {
+                return Err("each material stage needs its own uniform buffer".into());
+            }
+            shader.validate_target(target)?;
+            Self::fields(target, params)?;
+        }
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        for &(shader, target, params) in stages {
+            shader.encode(
+                gpu,
+                &mut encoder,
+                target,
+                Self::fields(target, params)?,
+                (3, 1),
+                wgpu::Color::TRANSPARENT,
+            );
         }
         gpu.queue.submit([encoder.finish()]);
         Ok(())
@@ -556,4 +619,36 @@ fn inverse_projection_matches_shader_pixels() {
             None
         );
     }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn material_chain_orders_stages_and_validates_before_writing() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let a = viewport(&gpu, &mut c, "a", 8, 8).unwrap();
+    let b = viewport(&gpu, &mut c, "b", 8, 8).unwrap();
+    let one = Shader::new(
+        &gpu,
+        "fn shade(uv:vec2f)->vec4f{return vec4f(frame.controls.x,0.,0.,1.);}",
+        a.format(),
+    )
+    .unwrap();
+    let two = Shader::sampled(
+        &gpu,
+        "fn shade(uv:vec2f)->vec4f{return sample_source(uv)+vec4f(0.,frame.controls.x,0.,0.);}",
+        a.format(),
+        &a,
+    )
+    .unwrap();
+    let p = |n| ShaderParams {
+        controls: [n, 0.],
+        ..Default::default()
+    };
+    Shader::render_chain(&gpu, &[(&one, &a, p(1.)), (&two, &b, p(0.5))]).unwrap();
+    let read = |texture| crate::snapshot::read_rgba(&gpu, texture).unwrap();
+    assert_eq!(&read(&b)[..4], &[255, 128, 0, 255]);
+    assert!(Shader::render_chain(&gpu, &[(&one, &a, p(0.)), (&two, &a, p(0.))]).is_err());
+    assert!(Shader::render_chain(&gpu, &[(&one, &a, p(0.)), (&one, &b, p(0.))]).is_err());
+    assert_eq!(read(&a)[0], 255);
 }

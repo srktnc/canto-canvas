@@ -105,3 +105,7 @@ Opacity is shared. Split at opacity, clip or transform changes, and use
 so prefer transparent padding for rotated icons. Call `atlas.release(canvas)`
 when done. Run `cargo run --release --locked --example atlas_bench`
 to compare 512 sprites on the same device, atlas and grid.
+
+## Ordered shader chains
+
+Use `Shader::render_chain(gpu, &[(&first, &intermediate, params_a), (&second, &output, params_b)])?` with the second pass created by `Shader::sampled` on the intermediate texture. All passes are validated before any uniform writes and share a single submission. Each stage needs its own shader object because uniforms are updated through the queue. Reuse a target after the last pass reading it. A shader cannot read its own output. See [material_bench](../examples/material_bench.rs).
