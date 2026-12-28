@@ -52,6 +52,7 @@ fn main() -> Result<()> {
                     Key::Space => host.key(canto_host::NamedKey::Space)?,
                     Key::LeftBracket => viewer.cycle(false),
                     Key::RightBracket => viewer.cycle(true),
+                    Key::P => viewer.pbr = !viewer.pbr,
                     Key::W => viewer.gizmo_mut().mode(Mode::Move),
                     Key::E => viewer.gizmo_mut().mode(Mode::Rotate),
                     Key::R => viewer.gizmo_mut().mode(Mode::Scale),

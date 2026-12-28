@@ -13,7 +13,8 @@ pub struct Viewer {
     transforms: Vec<Mat4>,
     active: usize,
     show_handles: bool,
-    records: Vec<[u32; 36]>,
+    records: Vec<[u32; 56]>,
+    pub pbr: bool,
     vertices: Buffer,
     materials: Option<crate::material::GpuMaterials>,
     node_buffer: Buffer,
@@ -38,12 +39,19 @@ impl Viewer {
             for &[a, b, c] in &model.faces[node.faces.clone()] {
                 let normal = (b - a).cross(c - a).normalize_or_zero();
                 for point in [a, b, c] {
+                    let normal = model
+                        .normals
+                        .get(data.len() / 7)
+                        .copied()
+                        .filter(|v| v.length_squared() > 0.)
+                        .unwrap_or(normal);
                     data.extend(point.to_array().map(f32::to_bits));
                     data.extend(normal.to_array().map(f32::to_bits));
                     data.push(id as u32);
                 }
             }
         }
+        model.normals = Vec::new();
         let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("mesh"),
             contents: bytemuck::cast_slice(&data),
@@ -51,7 +59,7 @@ impl Viewer {
         });
         let node_buffer = device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 144 * count as u64,
+            size: 224 * count as u64,
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -65,9 +73,9 @@ impl Viewer {
                 attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32],
             }),
             Some(VertexBufferLayout {
-                array_stride: 8,
+                array_stride: 40,
                 step_mode: VertexStepMode::Vertex,
-                attributes: &vertex_attr_array![3=>Float32x2],
+                attributes: &vertex_attr_array![3=>Float32x2,4=>Float32x2,5=>Float32x2,6=>Float32x4],
             }),
         ];
         let alpha = materials.alpha();
@@ -130,6 +138,7 @@ impl Viewer {
         let (pipeline, group) = make_pipeline(false);
         let blend = materials.blends().then(|| make_pipeline(true));
         Self {
+            pbr: materials.pbr(),
             materials: shaded.then(|| {
                 materials.upload(
                     device,
@@ -146,7 +155,7 @@ impl Viewer {
             show_handles: false,
             edits: (0..count).map(|_| Gizmo::default()).collect(),
             transforms: vec![Mat4::IDENTITY; count],
-            records: vec![[0; 36]; count],
+            records: vec![[0; 56]; count],
             vertices,
             node_buffer,
             group,
@@ -218,6 +227,16 @@ impl Viewer {
     pub fn controls(&self, c: &mut canto_host::paint::Canvas, r: canto_host::paint::Rect) {
         use canto_host::paint::{Align, Color, Paint, Rect};
         self.gizmo().paint(c, r, self.axes(), self.show_handles);
+        if self.materials.is_some() && r.w >= 700. {
+            let area = Rect::new(20., r.h - 52., 120., 36.);
+            c.rect(area, 8., &Paint::color(Color::hex("101b2ee0")));
+            c.text(
+                area,
+                if self.pbr { "P   Studio" } else { "P   Simple" },
+                c.font(Color::white(), 13., 550., false),
+                Align::Center,
+            );
+        }
         let count = self.model.nodes.len();
         if count > 1 {
             let text = if self.show_handles {
@@ -242,7 +261,7 @@ impl Viewer {
             );
         }
     }
-    fn update_nodes(&mut self, queue: &Queue) {
+    fn update_nodes(&mut self, queue: &Queue, eye: Vec3) {
         let mut dirty = self.records.len()..0;
         for (i, node) in self.model.nodes.iter().enumerate() {
             let parent = self.parent_delta(i);
@@ -256,7 +275,7 @@ impl Viewer {
             if node.faces.is_empty() {
                 continue;
             }
-            let mut record = [0; 36];
+            let mut record = [0; 56];
             record[..16]
                 .copy_from_slice(&(self.camera * transform).to_cols_array().map(f32::to_bits));
             record[16..32].copy_from_slice(
@@ -270,6 +289,9 @@ impl Viewer {
                 .selected
                 .filter(|face| node.faces.contains(face))
                 .map_or(u32::MAX, |x| x as u32);
+            record[33] = u32::from(self.pbr);
+            record[36..52].copy_from_slice(&transform.to_cols_array().map(f32::to_bits));
+            record[52..56].copy_from_slice(&eye.extend(1.).to_array().map(f32::to_bits));
             if self.records[i] != record {
                 self.records[i] = record;
                 dirty.start = dirty.start.min(i);
@@ -279,7 +301,7 @@ impl Viewer {
         if !dirty.is_empty() {
             queue.write_buffer(
                 &self.node_buffer,
-                dirty.start as u64 * 144,
+                dirty.start as u64 * 224,
                 bytemuck::cast_slice(self.records[dirty].as_flattened()),
             );
         }
@@ -309,7 +331,7 @@ impl Viewer {
             0.05,
             40.,
         ) * view;
-        self.update_nodes(queue);
+        self.update_nodes(queue, eye.transform_vector3(Vec3::Z) * self.distance);
         if self
             .depth
             .as_ref()
@@ -459,6 +481,11 @@ mod tests {
     fn transparency_preview() {
         preview("transparency.gltf", "CANTO_ALPHA_PREVIEW")
     }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn finishes_preview() {
+        preview("finishes.glb", "CANTO_FINISHES_PREVIEW")
+    }
     fn preview(name: &str, variable: &str) {
         let faces = crate::model::load(std::path::Path::new(name)).unwrap();
         let output = std::env::var_os(variable).map(std::path::PathBuf::from);
@@ -466,8 +493,19 @@ mod tests {
             std::env::temp_dir().join(format!("canto-preview-{name}-{}.png", std::process::id()))
         });
         canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
-            select: !matches!(name, "filtering.gltf" | "transparency.gltf"),
-            viewer: Viewer::new(&g.device, &g.queue, TextureFormat::Rgba8Unorm, faces),
+            select: !matches!(
+                name,
+                "filtering.gltf" | "transparency.gltf" | "finishes.glb"
+            ),
+            viewer: {
+                let mut v = Viewer::new(&g.device, &g.queue, TextureFormat::Rgba8Unorm, faces);
+                if name == "finishes.glb" {
+                    v.yaw = 0.;
+                    v.pitch = 0.;
+                    v.distance = 1.65;
+                }
+                v
+            },
             canvas: Canvas::new(g),
         })
         .unwrap();

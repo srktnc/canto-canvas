@@ -18,11 +18,13 @@ pub struct Scene {
     pub nodes: Vec<Node>,
     pub materials: crate::material::Materials,
     pub faces: Vec<Triangle>,
+    pub normals: Vec<Vec3>,
 }
 impl Scene {
     pub fn single(faces: Vec<Triangle>) -> Self {
         Self {
             materials: Default::default(),
+            normals: Vec::new(),
             nodes: vec![Node {
                 name: "Octahedron".into(),
                 parent: None,
@@ -97,21 +99,59 @@ fn visit(
                 .map(|i| i.into_u32().collect())
                 .unwrap_or_else(|| (0..vertices.len() as u32).collect());
             let material = primitive.material();
-            let coords = if let Some(info) = material.pbr_metallic_roughness().base_color_texture()
-            {
-                let uv: Vec<_> = reader
-                    .read_tex_coords(info.tex_coord())
-                    .ok_or("missing texture coordinates")?
-                    .into_f32()
-                    .collect();
-                if uv.len() != vertices.len() {
-                    return Err("UV and position count mismatch".into());
+            let pbr = material.pbr_metallic_roughness();
+            let sets = [
+                pbr.base_color_texture().map(|t| t.tex_coord()),
+                pbr.metallic_roughness_texture().map(|t| t.tex_coord()),
+                material.normal_texture().map(|t| t.tex_coord()),
+            ];
+            let mut coords = [None, None, None];
+            for (slot, set) in coords.iter_mut().zip(sets) {
+                if let Some(set) = set {
+                    let uv: Vec<_> = reader
+                        .read_tex_coords(set)
+                        .ok_or("missing texture coordinates")?
+                        .into_f32()
+                        .collect();
+                    if uv.len() != vertices.len() {
+                        return Err("UV and position count mismatch".into());
+                    }
+                    *slot = Some(uv);
                 }
-                Some(uv)
-            } else {
-                None
-            };
-            out.materials.add(material, &indices, coords)?;
+            }
+            let det = world.determinant();
+            if det != 0.
+                && let Some(normals) = reader.read_normals()
+            {
+                let normal_matrix = world.inverse().transpose();
+                let normals: Vec<_> = normals
+                    .map(|n| {
+                        normal_matrix
+                            .transform_vector3(Vec3::from(n))
+                            .normalize_or_zero()
+                    })
+                    .collect();
+                if normals.len() != vertices.len() {
+                    return Err("normal count mismatch".into());
+                }
+                out.normals.resize(out.faces.len() * 3, Vec3::ZERO);
+                for &j in &indices {
+                    out.normals
+                        .push(*normals.get(j as usize).ok_or("invalid normal index")?);
+                }
+            }
+            let tangents = reader.read_tangents().map(|values| {
+                values
+                    .map(|t| {
+                        world
+                            .transform_vector3(Vec3::new(t[0], t[1], t[2]))
+                            .normalize_or_zero()
+                            .extend(t[3] * det.signum())
+                            .to_array()
+                    })
+                    .collect()
+            });
+            out.materials.add(material, &indices, coords, tangents)?;
             let (faces, tail) = indices.as_chunks::<3>();
             if !tail.is_empty() {
                 return Err("incomplete triangle indices".into());

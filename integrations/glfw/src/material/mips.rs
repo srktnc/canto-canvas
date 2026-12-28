@@ -7,10 +7,10 @@ pub(super) struct Pyramid {
 }
 
 impl Pyramid {
-    pub fn new(device: &Device) -> Self {
+    pub fn new(device: &Device, format: TextureFormat) -> Self {
         let module = device.create_shader_module(include_wgsl!("mips.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("glTF sRGB area downsampling"),
+            label: Some("glTF area downsampling"),
             layout: None,
             vertex: VertexState {
                 module: &module,
@@ -21,7 +21,7 @@ impl Pyramid {
             fragment: Some(FragmentState {
                 module: &module,
                 entry_point: Some("downsample"),
-                targets: &[Some(TextureFormat::Rgba8UnormSrgb.into())],
+                targets: &[Some(format.into())],
                 compilation_options: Default::default(),
             }),
             primitive: Default::default(),
@@ -82,7 +82,7 @@ impl Pyramid {
 
 // For small power-of-two base colors the upload is cheaper than creating
 // an extra pipeline. A one-texel axis repeats its only sample.
-pub(super) fn append_small(data: &mut Vec<u8>, mut w: usize, mut h: usize) {
+pub(super) fn append_small(data: &mut Vec<u8>, mut w: usize, mut h: usize, srgb: bool) {
     debug_assert!(w.is_power_of_two() && h.is_power_of_two());
     static DECODE: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
         std::array::from_fn(|i| {
@@ -105,6 +105,16 @@ pub(super) fn append_small(data: &mut Vec<u8>, mut w: usize, mut h: usize) {
             for x in 0..nw {
                 let a = offset + 8 * (y * w + x);
                 let samples = [a, a + dx, a + dy, a + dx + dy];
+                if !srgb {
+                    for channel in 0..4 {
+                        let sum = samples
+                            .iter()
+                            .map(|&i| u16::from(data[i + channel]))
+                            .sum::<u16>();
+                        data.push(((sum + 2) / 4) as u8);
+                    }
+                    continue;
+                }
                 for channel in 0..3 {
                     let v = samples
                         .iter()
@@ -131,7 +141,7 @@ pub(super) fn append_small(data: &mut Vec<u8>, mut w: usize, mut h: usize) {
 fn small_chains_keep_linear_color_alpha_and_thin_axes() {
     for (w, h, texels) in [(1, 8, 15), (8, 1, 15), (4, 8, 43), (16, 2, 47), (2, 2, 5)] {
         let mut data = [0, 0, 0, 0, 255, 255, 255, 255].repeat(w * h / 2);
-        append_small(&mut data, w, h);
+        append_small(&mut data, w, h, true);
         assert_eq!(data.len(), texels * 4);
         assert!(
             data[w * h * 4..]
@@ -192,7 +202,7 @@ mod tests {
                 },
                 size,
             );
-            let mut chain = Pyramid::new(&g.device);
+            let mut chain = Pyramid::new(&g.device, TextureFormat::Rgba8UnormSrgb);
             chain.generate(&g.device, &tex);
             chain.submit(&g.queue);
             let read = g.device.create_buffer(&BufferDescriptor {

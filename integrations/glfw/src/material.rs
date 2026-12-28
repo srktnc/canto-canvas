@@ -8,16 +8,22 @@ use wgpu::{util::DeviceExt, *};
 
 #[derive(Default)]
 pub struct Materials {
-    uv: Vec<[f32; 2]>,
+    uv: Vec<[f32; 10]>,
     runs: Vec<(Range<u32>, Option<usize>)>,
     entries: HashMap<Option<usize>, Base>,
-    images: HashMap<usize, Image>,
+    images: HashMap<(usize, bool), Image>,
 }
 
 struct Base {
     mode: AlphaMode,
     cutoff: f32,
     factor: [f32; 4],
+    metallic: f32,
+    roughness: f32,
+    strength: f32,
+    maps: [Map; 3],
+}
+struct Map {
     image: Option<usize>,
     sampler: SamplerDescriptor<'static>,
 }
@@ -53,20 +59,22 @@ fn configure_minification(s: &mut SamplerDescriptor<'_>, filter: Option<MinFilte
 impl Base {
     fn new(m: &gltf::Material<'_>) -> Self {
         let pbr = m.pbr_metallic_roughness();
-        let mut sampler = SamplerDescriptor::default();
-        let image = pbr.base_color_texture().map(|info| {
-            let texture = info.texture();
-            let s = texture.sampler();
-            sampler.address_mode_u = address(s.wrap_s());
-            sampler.address_mode_v = address(s.wrap_t());
-            sampler.mag_filter = if s.mag_filter() == Some(MagFilter::Nearest) {
-                FilterMode::Nearest
-            } else {
-                FilterMode::Linear
-            };
-            configure_minification(&mut sampler, s.min_filter());
-            texture.source().index()
-        });
+        let map = |source: Option<gltf::Texture<'_>>| {
+            let mut sampler = SamplerDescriptor::default();
+            let image = source.map(|texture| {
+                let s = texture.sampler();
+                sampler.address_mode_u = address(s.wrap_s());
+                sampler.address_mode_v = address(s.wrap_t());
+                sampler.mag_filter = if s.mag_filter() == Some(MagFilter::Nearest) {
+                    FilterMode::Nearest
+                } else {
+                    FilterMode::Linear
+                };
+                configure_minification(&mut sampler, s.min_filter());
+                texture.source().index()
+            });
+            Map { image, sampler }
+        };
         // Negative alpha marks missing materials for the original height tint.
         let factor = if m.index().is_some() {
             pbr.base_color_factor()
@@ -77,8 +85,14 @@ impl Base {
             mode: m.alpha_mode(),
             cutoff: m.alpha_cutoff().unwrap_or(0.5),
             factor,
-            image,
-            sampler,
+            metallic: pbr.metallic_factor(),
+            roughness: pbr.roughness_factor(),
+            strength: m.normal_texture().map_or(0., |n| n.scale()),
+            maps: [
+                map(pbr.base_color_texture().map(|t| t.texture())),
+                map(pbr.metallic_roughness_texture().map(|t| t.texture())),
+                map(m.normal_texture().map(|t| t.texture())),
+            ],
         }
     }
 }
@@ -130,6 +144,7 @@ impl Image {
         device: &Device,
         queue: &Queue,
         mipmapped: bool,
+        srgb: bool,
         pyramid: &mut Option<mips::Pyramid>,
     ) -> TextureView {
         let size = Extent3d {
@@ -156,14 +171,23 @@ impl Image {
             mip_level_count: levels,
             sample_count: 1,
             dimension: TextureDimension::D2,
-            format: TextureFormat::Rgba8UnormSrgb,
+            format: if srgb {
+                TextureFormat::Rgba8UnormSrgb
+            } else {
+                TextureFormat::Rgba8Unorm
+            },
             usage,
             texture_binding_view_dimension: None,
             view_formats: &[],
         };
         if levels == 1 || small {
             if small {
-                mips::append_small(&mut self.rgba, self.width as usize, self.height as usize);
+                mips::append_small(
+                    &mut self.rgba,
+                    self.width as usize,
+                    self.height as usize,
+                    srgb,
+                );
             }
             return device
                 .create_texture_with_data(
@@ -186,7 +210,7 @@ impl Image {
             size,
         );
         pyramid
-            .get_or_insert_with(|| mips::Pyramid::new(device))
+            .get_or_insert_with(|| mips::Pyramid::new(device, desc.format))
             .generate(device, &tex);
         tex.create_view(&Default::default())
     }
@@ -197,7 +221,8 @@ impl Materials {
         &mut self,
         material: gltf::Material<'_>,
         indices: &[u32],
-        coords: Option<Vec<[f32; 2]>>,
+        coords: [Option<Vec<[f32; 2]>>; 3],
+        tangents: Option<Vec<[f32; 4]>>,
     ) -> Result<()> {
         if indices.is_empty() {
             return Ok(());
@@ -210,14 +235,24 @@ impl Materials {
         let end = start
             .checked_add(u32::try_from(indices.len())?)
             .ok_or("too many vertices")?;
-        if let Some(coords) = coords {
-            self.uv.resize(start as usize, [0.; 2]);
+        if coords.iter().any(Option::is_some) || tangents.is_some() {
+            self.uv.resize(start as usize, [0.; 10]);
             for &index in indices {
-                let uv = *coords.get(index as usize).ok_or("invalid UV index")?;
-                if !uv.iter().all(|n| n.is_finite()) {
-                    return Err("non-finite UV".into());
+                let mut attr = [0.; 10];
+                for (i, map) in coords.iter().enumerate() {
+                    if let Some(values) = map {
+                        let uv = values.get(index as usize).ok_or("invalid UV index")?;
+                        attr[i * 2..i * 2 + 2].copy_from_slice(uv);
+                    }
                 }
-                self.uv.push(uv);
+                if let Some(t) = &tangents {
+                    attr[6..]
+                        .copy_from_slice(t.get(index as usize).ok_or("invalid tangent index")?);
+                }
+                if !attr.iter().all(|x| x.is_finite()) {
+                    return Err("non-finite surface attribute".into());
+                }
+                self.uv.push(attr);
             }
         }
         if let Some((last, previous)) = self.runs.last_mut()
@@ -236,13 +271,33 @@ impl Materials {
         base: Option<&Path>,
         buffers: &[gltf::buffer::Data],
     ) -> Result<()> {
-        let used: std::collections::HashSet<_> =
-            self.entries.values().filter_map(|m| m.image).collect();
-        for image in doc.images().filter(|img| used.contains(&img.index())) {
-            let data = gltf::image::Data::from_source(image.source(), base, buffers)?;
-            self.images.insert(image.index(), Image::decode(data)?);
+        let used: std::collections::HashSet<_> = self.maps().map(|(key, _)| key).collect();
+        for image in doc.images() {
+            for srgb in [true, false] {
+                let key = (image.index(), srgb);
+                if used.contains(&key) {
+                    let data = gltf::image::Data::from_source(image.source(), base, buffers)?;
+                    self.images.insert(key, Image::decode(data)?);
+                }
+            }
         }
         Ok(())
+    }
+    fn maps(&self) -> impl Iterator<Item = ((usize, bool), &Map)> {
+        self.entries.values().flat_map(|m| {
+            m.maps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, map)| Some(((map.image?, i == 0), map)))
+        })
+    }
+    pub fn pbr(&self) -> bool {
+        self.entries.values().any(|b| {
+            b.metallic != 1.
+                || b.roughness != 1.
+                || b.maps[1].image.is_some()
+                || b.maps[2].image.is_some()
+        })
     }
     pub fn enabled(&self) -> bool {
         self.entries.keys().any(Option::is_some)
@@ -262,32 +317,34 @@ impl Materials {
         model: &crate::model::Scene,
     ) -> GpuMaterials {
         let mip_images: std::collections::HashSet<_> = self
-            .entries
-            .values()
-            .filter(|m| m.sampler.lod_max_clamp > 0.)
-            .filter_map(|m| m.image)
+            .maps()
+            .filter(|(_, m)| m.sampler.lod_max_clamp > 0.)
+            .map(|(id, _)| id)
             .collect();
-        let mut pyramid = None;
+        let mut pyramids = [None, None];
         let mut views = HashMap::new();
         for (id, img) in self.images.drain() {
             let generate = mip_images.contains(&id) && img.width.max(img.height) > 1;
-            views.insert(id, img.upload(d, q, generate, &mut pyramid));
+            views.insert(
+                id,
+                img.upload(d, q, generate, id.1, &mut pyramids[id.1 as usize]),
+            );
         }
-        if let Some(builder) = pyramid {
-            builder.submit(q);
+        for pyramid in pyramids.into_iter().flatten() {
+            pyramid.submit(q);
         }
         let white = Image {
             width: 1,
             height: 1,
             rgba: vec![255; 4],
         }
-        .upload(d, q, false, &mut None);
+        .upload(d, q, false, true, &mut None);
         let layout = pipeline.get_bind_group_layout(1);
         let blend_layout = blend.map(|p| p.get_bind_group_layout(1));
         let mut groups = HashMap::new();
         for (id, base) in self.entries {
             let transparent = base.mode == AlphaMode::Blend;
-            let mut params = [0f32; 8];
+            let mut params = [0f32; 12];
             params[..4].copy_from_slice(&base.factor);
             params[4] = if base.mode == AlphaMode::Mask {
                 base.cutoff
@@ -295,13 +352,33 @@ impl Materials {
                 -1.
             };
             params[5] = if transparent { 1. } else { 0. };
+            params[6] = base.metallic;
+            params[7] = base.roughness;
+            params[8] = base.strength;
             let factor = d.create_buffer_init(&util::BufferInitDescriptor {
                 label: Some("baseColorFactor"),
                 contents: bytemuck::cast_slice(&params),
                 usage: BufferUsages::UNIFORM,
             });
-            let sampler = d.create_sampler(&base.sampler);
-            let view = base.image.map_or(&white, |i| &views[&i]);
+            let samplers = base
+                .maps
+                .each_ref()
+                .map(|map| d.create_sampler(&map.sampler));
+            let mut bindings = vec![BindGroupEntry {
+                binding: 0,
+                resource: factor.as_entire_binding(),
+            }];
+            for (i, map) in base.maps.iter().enumerate() {
+                let view = map.image.map_or(&white, |id| &views[&(id, i == 0)]);
+                bindings.push(BindGroupEntry {
+                    binding: (2 * i + 1) as u32,
+                    resource: BindingResource::TextureView(view),
+                });
+                bindings.push(BindGroupEntry {
+                    binding: (2 * i + 2) as u32,
+                    resource: BindingResource::Sampler(&samplers[i]),
+                });
+            }
             groups.insert(
                 id,
                 (
@@ -313,26 +390,13 @@ impl Materials {
                         } else {
                             &layout
                         },
-                        entries: &[
-                            BindGroupEntry {
-                                binding: 0,
-                                resource: factor.as_entire_binding(),
-                            },
-                            BindGroupEntry {
-                                binding: 1,
-                                resource: BindingResource::TextureView(view),
-                            },
-                            BindGroupEntry {
-                                binding: 2,
-                                resource: BindingResource::Sampler(&sampler),
-                            },
-                        ],
+                        entries: &bindings,
                     }),
                 ),
             );
         }
         self.uv
-            .resize(self.runs.last().unwrap().0.end as usize, [0.; 2]);
+            .resize(self.runs.last().unwrap().0.end as usize, [0.; 10]);
         let uv = d.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("glTF UV"),
             contents: bytemuck::cast_slice(&self.uv),
@@ -420,15 +484,18 @@ mod tests {
         let m = scene.materials;
         assert_eq!(m.runs, [(0..6, Some(0)), (6..12, Some(1))]);
         assert_eq!(
-            m.uv,
+            m.uv.iter().map(|a| [a[0], a[1]]).collect::<Vec<_>>(),
             [[0., 1.], [1., 1.], [1., 0.], [0., 1.], [1., 0.], [0., 0.]]
         );
         assert_eq!(m.images.len(), 1);
         assert_eq!(
-            m.entries[&Some(0)].sampler.address_mode_u,
+            m.entries[&Some(0)].maps[0].sampler.address_mode_u,
             AddressMode::ClampToEdge
         );
-        assert_eq!(m.entries[&Some(0)].sampler.mag_filter, FilterMode::Nearest);
+        assert_eq!(
+            m.entries[&Some(0)].maps[0].sampler.mag_filter,
+            FilterMode::Nearest
+        );
         let unpainted = crate::model::load(Path::new("assembly.gltf")).unwrap();
         assert!(!unpainted.materials.enabled());
         assert!(unpainted.materials.uv.is_empty());
@@ -486,5 +553,84 @@ fn minification_preserves_texel_and_mip_filters_independently() {
             linear_mips
         );
         assert_eq!(sampler.lod_max_clamp > 0., enabled);
+    }
+}
+
+#[test]
+fn data_channels_use_linear_light_and_their_own_uv_sets() {
+    let scene = crate::model::load(Path::new("finishes.glb")).unwrap();
+    assert_eq!(scene.normals.len(), scene.faces.len() * 3);
+    assert!(
+        scene
+            .normals
+            .iter()
+            .all(|n| (n.length() - 1.).abs() < 0.0001)
+    );
+    let m = &scene.materials;
+    assert!(m.pbr());
+    assert!(m.images.contains_key(&(0, false)) && m.images.contains_key(&(1, false)));
+    assert_eq!(m.entries[&Some(4)].strength, 0.65);
+    let sample = m.uv[scene.nodes[5].faces.start * 3..]
+        .iter()
+        .find(|v| v[2] > 1.5)
+        .unwrap();
+    assert_eq!(&sample[..2], &[0., 0.]);
+    assert_eq!(&sample[4..6], &[0., 0.]);
+    let mut ramp = vec![0, 0, 0, 0, 255, 255, 255, 255];
+    mips::append_small(&mut ramp, 2, 1, false);
+    assert_eq!(&ramp[8..], &[128, 128, 128, 128]);
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn roughness_and_normal_maps_change_only_their_own_surfaces() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let target = Viewport3D::new(&g, &mut canvas, "finishes", [960, 540]).unwrap();
+    let mut render = |disable: Option<usize>| {
+        let mut scene = crate::model::load(Path::new("finishes.glb")).unwrap();
+        if let Some(i) = disable {
+            let m = scene.materials.entries.get_mut(&Some(i)).unwrap();
+            match i {
+                0 => m.roughness = 0.95,
+                4 => m.strength = 0.,
+                5 => m.maps[1].image = None,
+                _ => unreachable!(),
+            }
+        }
+        let mut viewer = crate::viewer::Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
+        assert!(viewer.pbr);
+        viewer.yaw = 0.;
+        viewer.pitch = 0.;
+        viewer.distance = 1.65;
+        canvas.frame(&g, target.texture(), 1., |_, _| {});
+        let mut encoder = g.device.create_command_encoder(&Default::default());
+        viewer.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+        g.queue.submit([encoder.finish()]);
+        target.read_rgba(&g).unwrap()
+    };
+    let baseline = render(None);
+    for node in [0, 4, 5] {
+        let changed = render(Some(node));
+        let mut counts = [0; 6];
+        for (i, (a, b)) in baseline
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(changed.as_chunks::<4>().0)
+            .enumerate()
+        {
+            if a != b {
+                let x = i % 960;
+                let y = i / 960;
+                counts
+                    [usize::from(y >= 270) * 3 + usize::from(x >= 360) + usize::from(x >= 600)] +=
+                    1;
+            }
+        }
+        assert!(counts[node] > 1000, "{node} {counts:?}");
+        counts[node] = 0;
+        assert_eq!(counts, [0; 6]);
     }
 }
