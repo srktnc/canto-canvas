@@ -264,6 +264,11 @@ impl Viewer {
             .parent
             .map_or(Mat4::IDENTITY, |p| self.transforms[p])
     }
+    pub fn seek_export(&mut self, time: f32) {
+        if let Some(rig) = &mut self.model.rig {
+            rig.seek(time);
+        }
+    }
     pub fn step_clip(&mut self, frames: i32) {
         if let Some(rig) = self.model.rig.as_mut()
             && let Some((_, time, _)) = rig.current()

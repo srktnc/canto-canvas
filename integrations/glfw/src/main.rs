@@ -1,3 +1,4 @@
+mod export;
 mod gizmo;
 use gizmo::Mode;
 mod material;
@@ -8,6 +9,9 @@ use canto_host::{Host, Pointer, Result};
 use glfw::{Action, Key, MouseButton, WindowEvent};
 
 fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--export")) {
+        return export::run(std::env::args_os().skip(2).collect());
+    }
     glfw::init_hint(glfw::InitHint::CocoaChdirResources(false));
     let mut glfw = glfw::init(glfw::fail_on_errors)?;
     glfw.window_hint(glfw::WindowHint::ClientApi(glfw::ClientApiHint::NoApi));

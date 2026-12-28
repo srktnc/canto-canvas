@@ -510,6 +510,16 @@ impl Rig {
             }
         }
     }
+    pub fn select_clip(&mut self, index: usize) -> Result<f32> {
+        let duration = self
+            .clips
+            .get(index)
+            .ok_or("clip index out of range")?
+            .duration;
+        self.clip = index;
+        self.seek(0.);
+        Ok(duration)
+    }
     pub fn current(&self) -> Option<(&str, f32, f32)> {
         self.clips
             .get(self.clip)
