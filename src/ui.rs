@@ -304,7 +304,7 @@ impl Ui {
     }
     pub fn try_layout(&mut self, w: f32, h: f32) -> Result<(), String> {
         self.match_changes();
-        let restyle = self.cascade.dirty.is_some();
+        let restyle = !self.cascade.dirty.is_empty();
         if !restyle && self.size == Some((w, h)) {
             return Ok(());
         }
@@ -323,7 +323,7 @@ impl Ui {
             if text_only || changes.measure {
                 self.measure_layout(w, h, true);
             }
-            self.cascade.dirty = None;
+            self.cascade.dirty.clear();
             self.refresh_dynamic();
             self.size = Some((w, h));
             let mut start = 0;
@@ -348,7 +348,7 @@ impl Ui {
                 self.measure_layout(w, h, false);
             }
         }
-        if self.cascade.dirty.is_some()
+        if !self.cascade.dirty.is_empty()
             || self.size.is_none()
             || self.sheet.responsive
             || self.sheet.parent_dependent
@@ -360,7 +360,7 @@ impl Ui {
                     .sort_by_key(|j| (rest[*j - i - 1].style.z, rest[*j - i - 1].style.order, *j));
             }
         }
-        self.cascade.dirty = None;
+        self.cascade.dirty.clear();
         self.refresh_dynamic();
         self.size = Some((w, h));
         self.update_transforms();
@@ -372,7 +372,7 @@ impl Ui {
                 p.invalidate();
             }
             // Keep tree indices stable for DOM selectors. Only reorder Taffy's layout inputs.
-            if self.cascade.dirty.is_some()
+            if !self.cascade.dirty.is_empty()
                 || self.size.is_none()
                 || self.sheet.responsive
                 || self.sheet.parent_dependent

@@ -23,18 +23,28 @@ pub(super) struct Cascade {
     inline: HashMap<usize, Vec<Decl>>,
     states: (Option<usize>, Option<usize>, Option<usize>, bool),
     pub(super) hovered: Option<usize>,
-    rematch: Option<Range<usize>>,
-    pub(super) dirty: Option<Range<usize>>,
+    rematch: Vec<Range<usize>>,
+    pub(super) dirty: Vec<Range<usize>>,
 }
 impl Cascade {
     pub(super) fn inline(&self, i: usize) -> &[Decl] {
         self.inline.get(&i).map_or(&[], Vec::as_slice)
     }
     fn mark(&mut self, i: usize, end: usize) {
-        let range = self.dirty.get_or_insert(i..end);
-        range.start = range.start.min(i);
-        range.end = range.end.max(end);
+        self.dirty.push(i..end);
     }
+}
+// DOM preorder makes every inherited subtree contiguous. Coalesce only
+// overlapping or adjacent subtrees, preserving gaps between unrelated edits.
+fn coalesce(ranges: &mut Vec<Range<usize>>) {
+    ranges.sort_unstable_by_key(|r| r.start);
+    ranges.dedup_by(|next, prev| {
+        if next.start > prev.end {
+            return false;
+        }
+        prev.end = prev.end.max(next.end);
+        true
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -294,12 +304,7 @@ impl Ui {
         true
     }
     pub(super) fn request_rematch(&mut self, i: usize) {
-        let range = self
-            .cascade
-            .rematch
-            .get_or_insert(i..self.elements[i].subtree_end);
-        range.start = range.start.min(i);
-        range.end = range.end.max(self.elements[i].subtree_end);
+        self.cascade.rematch.push(i..self.elements[i].subtree_end);
     }
     pub(super) fn match_changes(&mut self) {
         let states = (
@@ -312,16 +317,21 @@ impl Ui {
             self.cascade.states = states;
             self.request_rematch(0);
         }
-        let Some(mut range) = self.cascade.rematch.take() else {
+        if self.cascade.rematch.is_empty() {
             return;
-        };
+        }
         if !self.cascade.xml {
+            self.cascade.rematch.clear();
             return;
         }
+        let mut ranges = std::mem::take(&mut self.cascade.rematch);
         if self.sheet.nonlocal {
-            range = 0..self.elements.len();
+            ranges.clear();
+            ranges.push(0..self.elements.len());
+        } else {
+            coalesce(&mut ranges)
         }
-        for i in range {
+        for i in ranges.drain(..).flatten() {
             let node = Live(self, i);
             if !node.real() {
                 continue;
@@ -332,6 +342,7 @@ impl Ui {
                 self.elements[i].rules = rules;
             }
         }
+        self.cascade.rematch = ranges;
     }
     pub(super) fn sync_cascade(&mut self) {
         if let Some((w, h)) = self.size {
@@ -344,13 +355,17 @@ impl Ui {
         h: f32,
         pass: usize,
     ) -> Result<Changes, String> {
-        let range = if self.size == Some((w, h)) && !self.sheet.parent_dependent {
-            self.cascade.dirty.clone().unwrap_or(0..self.elements.len())
+        let all = 0..self.elements.len();
+        let ranges = if self.size == Some((w, h))
+            && !self.sheet.parent_dependent
+            && !self.cascade.dirty.is_empty()
+        {
+            coalesce(&mut self.cascade.dirty);
+            self.cascade.dirty.as_slice()
         } else {
-            0..self.elements.len()
+            std::slice::from_ref(&all)
         };
-        let start = range.start;
-        let mut next = Vec::with_capacity(range.len());
+        let mut next = Vec::with_capacity(ranges.iter().map(Range::len).sum());
         let mut ctx = crate::values::Context {
             viewport: (w, h),
             parent: (w, h),
@@ -358,34 +373,39 @@ impl Ui {
             root: self.elements[0].style.size,
             ..Default::default()
         };
-        for i in range {
-            let el = &self.elements[i];
-            if pass > 0
-                && let Some(j) = el.parent
-            {
-                let r = self.elements[j].content;
-                ctx.parent = (r.w, r.h);
-            }
-            let parent = el.parent.map(|j| {
-                if j < start {
-                    &self.elements[j].style
-                } else {
-                    &next[j - start]
+        // Stage every range before mutating any element so errors remain atomic.
+        for range in ranges {
+            let start = range.start;
+            let offset = next.len();
+            for i in range.clone() {
+                let el = &self.elements[i];
+                if pass > 0
+                    && let Some(j) = el.parent
+                {
+                    let r = self.elements[j].content;
+                    ctx.parent = (r.w, r.h);
                 }
-            });
-            let style =
-                self.sheet
-                    .resolve_inline(&el.rules, parent, ctx, self.cascade.inline(i))?;
-            style.validate_projection(el.parent.is_none() && el.tag == "ProjectedScene")?;
-            if i == 0 {
-                ctx.root = style.size;
+                let parent = el.parent.map(|j| {
+                    if j < start {
+                        &self.elements[j].style
+                    } else {
+                        &next[offset + (j - start)]
+                    }
+                });
+                let style =
+                    self.sheet
+                        .resolve_inline(&el.rules, parent, ctx, self.cascade.inline(i))?;
+                style.validate_projection(el.parent.is_none() && el.tag == "ProjectedScene")?;
+                if i == 0 {
+                    ctx.root = style.size;
+                }
+                next.push(style);
             }
-            next.push(style);
         }
         let mut changes = Changes::default();
         self.cascade.stats.styles_resolved += next.len();
-        for (i, (el, style)) in self.elements[start..].iter_mut().zip(next).enumerate() {
-            let index = start + i;
+        for (index, style) in ranges.iter().cloned().flatten().zip(next) {
+            let el = &mut self.elements[index];
             let layout = style.layout != el.style.layout || style.flow != el.style.flow;
             changes.reorder |= style.order != el.style.order || style.z != el.style.z;
             let text = (!el.text.is_empty() || self.paragraphs.contains_key(&index))

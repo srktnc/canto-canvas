@@ -69,3 +69,21 @@ fn mutation_rechecks_empty_and_keeps_neighboring_declarations() {
     let r = ui.get("msg").unwrap().bounds;
     assert_eq!([r.w, r.h], [80., 20.]);
 }
+
+#[test]
+fn distant_edits_preserve_inheritance_and_retry_atomically() {
+    let xml = "<Window><A id='a'><Box id='child'/></A><Gap/><B id='b'><Box id='end'/></B></Window>";
+    let mut ui = Ui::parse(xml, "Box{width:var(--w,10px);height:4px}.wide{--w:30px}").unwrap();
+    ui.try_layout(200., 200.).unwrap();
+    ui.set_class("b", "wide");
+    ui.set_variable("a", "--w", "20px").unwrap();
+    ui.set_property("child", "background", "red").unwrap();
+    ui.set_property("end", "width", "invalid").unwrap();
+    assert!(ui.try_layout(200., 200.).is_err());
+    assert_eq!(ui.get("child").unwrap().bounds.w, 10.);
+    ui.set_inline_style("end", "").unwrap();
+    ui.try_layout(200., 200.).unwrap();
+    assert_eq!(ui.layout_stats().styles_resolved, 4);
+    assert_eq!(ui.get("child").unwrap().bounds.w, 20.);
+    assert_eq!(ui.get("end").unwrap().bounds.w, 30.);
+}
