@@ -30,10 +30,17 @@ fn main() {
             canto_canvas::paint::Align::Left,
         )
     }
+    let phases = std::env::args().any(|s| s == "--phases");
     let traffic = std::env::args().any(|s| s == "--traffic");
     println!(
         "case,cpu_p50_us,total_p50_us,total_p95_us,box_draws,uploaded,reused,instance_bytes{}",
-        if traffic { ",upload_bytes" } else { "" }
+        if phases {
+            ",cpu_p95_us,wait_p50_us,wait_p95_us,upload_bytes"
+        } else if traffic {
+            ",upload_bytes"
+        } else {
+            ""
+        }
     );
     for case in if traffic {
         ["rounded", "sparse", "moving", "opposite", "paint", "mixed"]
@@ -71,6 +78,7 @@ fn main() {
         .unwrap();
         ui.layout(1280., 800.);
         let mut cpu = Vec::with_capacity(120);
+        let mut wait = Vec::with_capacity(120);
         let mut total = Vec::with_capacity(120);
         for i in 0..140 {
             let start = Instant::now();
@@ -84,12 +92,15 @@ fn main() {
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
             if i >= 20 {
+                let elapsed = start.elapsed();
                 cpu.push(encoded.as_nanos());
-                total.push(start.elapsed().as_nanos());
+                total.push(elapsed.as_nanos());
+                wait.push((elapsed - encoded).as_nanos());
             }
         }
         cpu.sort_unstable();
         total.sort_unstable();
+        wait.sort_unstable();
         let stats = c.batch_stats();
         println!(
             "{case},{:.1},{:.1},{:.1},{},{},{},{}{}",
@@ -100,7 +111,15 @@ fn main() {
             stats.uploaded_instances,
             stats.reused,
             c.instance_buffer_bytes(),
-            if traffic {
+            if phases {
+                format!(
+                    ",{:.1},{:.1},{:.1},{}",
+                    cpu[113] as f64 / 1000.,
+                    wait[59] as f64 / 1000.,
+                    wait[113] as f64 / 1000.,
+                    c.instance_upload_bytes()
+                )
+            } else if traffic {
                 format!(",{}", c.instance_upload_bytes())
             } else {
                 String::new()
