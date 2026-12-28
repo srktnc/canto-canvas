@@ -82,6 +82,8 @@ pub struct Canvas {
     stats: BatchStats,
     upload_bytes: u64,
     box_submissions: usize,
+    replays: Vec<wgpu::RenderBundle>,
+    replay_clear: bool,
     batch_enabled: bool,
     pub sans: FontId,
     pub serif: FontId,
@@ -118,6 +120,8 @@ impl Canvas {
             stats: Default::default(),
             upload_bytes: 0,
             box_submissions: 0,
+            replays: Vec::new(),
+            replay_clear: false,
             batch_enabled: true,
             sans,
             serif,
@@ -315,6 +319,7 @@ impl Canvas {
             scissor,
         });
         draw(self, Rect::new(0., 0., w as f32 / scale, h as f32 / scale));
+        self.finish_replays();
         self.frame = None;
         self.vg.restore();
         if let Some(commands) = self.vg.flush_to_output(target) {
@@ -423,7 +428,46 @@ impl Canvas {
         self.flush_group(count, offset, reused);
         true
     }
+    // A single UI traversal visits each retained key once. Submit before
+    // arbitrary callbacks, transient runs or misses that may reuse storage.
+    pub(crate) fn finish_replays(&mut self) {
+        if self.replays.is_empty() {
+            return;
+        }
+        let f = self.frame.as_ref().unwrap();
+        let commands = self.boxes.encode_replays(
+            &self.device,
+            &f.target,
+            f.scissor,
+            self.replay_clear,
+            &self.replays,
+        );
+        // Region and transparent frames may have a vector clear queued
+        // before the first box. It must precede the shared pass.
+        let vectors = self.vg.raw.flush_to_output(&f.target);
+        self.queue.submit(vectors.into_iter().chain([commands]));
+        self.box_submissions += 1;
+        self.replays.clear();
+    }
+
     fn flush_group(&mut self, count: usize, offset: [f32; 2], reused: bool) {
+        if reused && !self.vg.touched {
+            if self.replays.is_empty() {
+                self.replay_clear = self.vg.clear.take().is_some();
+            }
+            let f = self.frame.as_ref().unwrap();
+            let (uploaded, bundle) =
+                self.boxes
+                    .replay(&self.device, &self.queue, &f.target, offset);
+            self.replays.push(bundle);
+            self.stats.reused += count - uploaded;
+            self.stats.instances += count;
+            self.stats.draws += 1;
+            self.stats.uploaded_instances += uploaded;
+            self.upload_bytes += self.boxes.last_upload_bytes();
+            return;
+        }
+        self.finish_replays();
         let target = &self.frame.as_ref().unwrap().target;
         self.stats.instances += count;
         self.stats.draws += 1;
@@ -442,8 +486,7 @@ impl Canvas {
         }
         self.stats.uploaded_instances += uploaded;
         self.upload_bytes += self.boxes.last_upload_bytes();
-        // Preserve paint order with one submission per run. Empty vector tails
-        // do not need a second submit or a GPU wakeup.
+        // Preserve paint order across the preceding vector pass.
         self.queue.submit(vectors.into_iter().chain([boxes]));
         self.box_submissions += 1;
     }

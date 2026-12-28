@@ -96,6 +96,56 @@ mod gpu_tests {
 
     #[test]
     #[ignore = "requires a GPU"]
+    fn adjacent_panels_preserve_clears_scissors_and_callback_order() {
+        let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+        let target = surface(&gpu);
+        let mut c = Canvas::new(&gpu);
+        let row = format!("<Row>{}</Row>", "<Box/>".repeat(16));
+        let css = "Row{height:24px;flex-direction:row}Box{width:16px;height:24px;background:red}Canvas{height:4px}";
+        let mut ui = Ui::parse(&format!("<Window>{row}{row}</Window>"), css).unwrap();
+        ui.layout(256., 64.);
+        let mut draw = |c: &mut Canvas, _| ui.draw_at(c, Duration::ZERO, |_, _| {});
+        c.frame(&gpu, &target, 2., &mut draw);
+        let full = read_rgba(&gpu, &target).unwrap();
+        c.frame(&gpu, &target, 2., &mut draw);
+        assert_eq!((c.batch_stats().draws, c.box_submissions()), (2, 1));
+        assert!(full == read_rgba(&gpu, &target).unwrap());
+        c.transparent_frame(&gpu, &target, 2., &mut draw);
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&pixels, 20, 70), [255, 0, 0, 255]);
+        assert_eq!(pixel(&pixels, 20, 110), [0, 0, 0, 0]);
+        c.frame(&gpu, &target, 2., |c, r| {
+            c.rect(r, 0., &Paint::color(Color::rgb(0, 0, 255)))
+        });
+        c.frame_region(&gpu, &target, 2., Rect::new(0., 0., 16., 64.), &mut draw);
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        for y in [10, 70] {
+            assert_eq!(pixel(&pixels, 10, y), [255, 0, 0, 255]);
+            assert_eq!(pixel(&pixels, 40, y), [0, 0, 255, 255]);
+        }
+        assert_eq!(pixel(&pixels, 10, 110), [0, 0, 0, 255]);
+        let mut mixed =
+            Ui::parse(&format!("<Window>{row}{row}<Canvas/>{row}</Window>"), css).unwrap();
+        mixed.layout(256., 64.);
+        for _ in 0..2 {
+            c.frame(&gpu, &target, 2., |c, _| {
+                mixed.draw_at(c, Duration::ZERO, |c, _| {
+                    c.rect(
+                        Rect::new(0., 40., 256., 20.),
+                        0.,
+                        &Paint::color(Color::rgb(0, 255, 0)),
+                    );
+                })
+            });
+        }
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixel(&pixels, 20, 88), [0, 255, 0, 255]);
+        assert_eq!(pixel(&pixels, 20, 110), [255, 0, 0, 255]);
+        assert_eq!(c.box_submissions(), 2);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU"]
     fn split_streams_preserve_motion_picking_and_batch_resize() {
         let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
         let target = surface(&gpu);

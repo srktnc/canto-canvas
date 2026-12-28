@@ -290,6 +290,33 @@ impl Boxes {
         offset: [f32; 2],
         (reuse, clear): (bool, bool),
     ) -> (usize, wgpu::CommandBuffer) {
+        let (uploaded, bundle) = self.prepare(device, queue, target, offset, reuse);
+        (
+            uploaded,
+            self.encode(device, target, scissor, clear, bundle.as_slice()),
+        )
+    }
+
+    /// Prepare a keyed cache hit for a shared pass. Submit the bundle before
+    /// modifying the same run or recycling its buffers on a cache miss.
+    pub fn replay(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        target: &Texture,
+        offset: [f32; 2],
+    ) -> (usize, wgpu::RenderBundle) {
+        let (uploaded, bundle) = self.prepare(device, queue, target, offset, true);
+        (uploaded, bundle.unwrap())
+    }
+    fn prepare(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        target: &Texture,
+        offset: [f32; 2],
+        reuse: bool,
+    ) -> (usize, Option<wgpu::RenderBundle>) {
         let n = if reuse {
             self.pipeline.as_ref().unwrap().count
         } else {
@@ -432,6 +459,43 @@ impl Boxes {
             b.draw(0..4, 0..n as u32);
             p.bundle = Some((n, b.finish(&Default::default())));
         }
+        if !reuse {
+            p.count = n;
+            // A keyed hit replays the retained GPU buffer. Only transient
+            // runs need a CPU mirror for the next changed-range comparison.
+            if self.active.is_some() {
+                p.uploaded = Streams::default();
+            } else {
+                std::mem::swap(&mut p.uploaded, &mut self.data);
+            }
+        }
+        self.data.clear();
+        (
+            uploaded,
+            reuse.then(|| p.bundle.as_ref().unwrap().1.clone()),
+        )
+    }
+
+    /// Encode ordered retained runs for one target with a common scissor.
+    pub fn encode_replays(
+        &mut self,
+        device: &Device,
+        target: &Texture,
+        scissor: [u32; 4],
+        clear: bool,
+        bundles: &[wgpu::RenderBundle],
+    ) -> wgpu::CommandBuffer {
+        assert!(!bundles.is_empty());
+        self.encode(device, target, scissor, clear, bundles)
+    }
+    fn encode(
+        &mut self,
+        device: &Device,
+        target: &Texture,
+        scissor: [u32; 4],
+        clear: bool,
+        bundles: &[wgpu::RenderBundle],
+    ) -> wgpu::CommandBuffer {
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -461,9 +525,12 @@ impl Boxes {
             });
             let [x, y, w, h] = scissor;
             pass.set_scissor_rect(x, y, w, h);
-            if reuse && let Some((_, bundle)) = &p.bundle {
-                pass.execute_bundles(std::iter::once(bundle));
+            if !bundles.is_empty() {
+                pass.execute_bundles(bundles.iter());
             } else {
+                let p = self.pipeline.as_ref().unwrap();
+                let n = p.count;
+                let split = n.max(1) as u64 * APPEARANCE_BYTES;
                 pass.set_pipeline(&p.pipeline);
                 pass.set_bind_group(0, &p.group, &[]);
                 pass.set_vertex_buffer(0, p.buffer.slice(split..));
@@ -476,18 +543,7 @@ impl Boxes {
         if let Some((q, resolve)) = self.timestamps.take() {
             encoder.resolve_query_set(&q, 0..2, &resolve, 0);
         }
-        if !reuse {
-            p.count = n;
-            // A keyed hit replays the retained GPU buffer. Only transient
-            // runs need a CPU mirror for the next changed-range comparison.
-            if self.active.is_some() {
-                p.uploaded = Streams::default();
-            } else {
-                std::mem::swap(&mut p.uploaded, &mut self.data);
-            }
-        }
-        self.data.clear();
-        (uploaded, encoder.finish())
+        encoder.finish()
     }
 }
 

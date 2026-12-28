@@ -965,6 +965,7 @@ impl Ui {
     ) {
         self.update(elapsed.as_secs_f64());
         self.draw_node(0, c, &mut custom, c.can_batch());
+        c.finish_replays();
     }
     // Overflow may spill into the viewport. Only skip a subtree when
     // both axes are clipped and it has no ancestor-independent effects.
@@ -1102,6 +1103,7 @@ impl Ui {
             }
             return;
         }
+        c.finish_replays();
         c.vg.save();
         c.vg.set_transform(&el.local_matrix);
         s.decoration.begin(c, r);
