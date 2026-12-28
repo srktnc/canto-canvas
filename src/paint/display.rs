@@ -92,7 +92,45 @@ impl DisplayList {
         Ok(())
     }
     pub(super) fn paint(&self, c: &mut Canvas) {
-        for item in &self.items {
+        // Only enable at the frame root. Recursive clips mark the vector
+        // context touched. Never cross a label, image or clip in one draw.
+        let batch = c.can_batch();
+        let mut items = self.items.as_slice();
+        while let Some((item, tail)) = items.split_first() {
+            if batch && items.len() >= 16 && matches!(item, Op::Fill(..)) {
+                let count = items
+                    .iter()
+                    .take_while(|op| {
+                        let Op::Fill(rect, radius, fill) = **op else {
+                            return false;
+                        };
+                        radius >= 0.
+                            && radius <= rect.w.min(rect.h) * 0.5
+                            && c.push_box(
+                                super::SolidBox {
+                                    rect,
+                                    radius,
+                                    fill,
+                                    stroke: Color::rgba(0, 0, 0, 0),
+                                    width: 0.,
+                                },
+                                femtovg::Transform2D::identity(),
+                            )
+                    })
+                    .count();
+                if count > 0 {
+                    if !c.submit_boxes() {
+                        for op in &items[..count] {
+                            if let Op::Fill(r, radius, ink) = op {
+                                c.rect(*r, *radius, &Paint::color(*ink))
+                            }
+                        }
+                    }
+                    items = &items[count..];
+                    continue;
+                }
+            }
+            items = tail;
             match item {
                 Op::Fill(r, radius, color) => c.rect(*r, *radius, &Paint::color(*color)),
                 Op::Label(r, value, size, color, align) => {
@@ -154,5 +192,30 @@ fn occlusion_respects_rounding_opacity_and_edges() {
         );
         assert_eq!(list.prune_occluded(), expected);
         assert_eq!(list.prune_occluded(), 0);
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn batches_preserve_order_and_clip_boundaries() {
+    use crate::{snapshot::read_rgba, window::Gpu};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut c, "ordering", 64, 32).unwrap();
+    let mut list = DisplayList::default();
+    let mut clipped = DisplayList::default();
+    for _ in 0..16 {
+        list.fill(Rect::new(0., 0., 64., 32.), 0., Color::white());
+        clipped.fill(Rect::new(0., 0., 64., 32.), 0., Color::rgb(0, 255, 0));
+    }
+    list.clip(Rect::new(0., 0., 20., 32.), clipped);
+    for _ in 0..16 {
+        list.fill(Rect::new(10., 0., 20., 32.), 0., Color::rgb(255, 0, 0))
+    }
+    c.frame(&gpu, &target, 1., |c, _| list.replay(c).unwrap());
+    assert_eq!(c.batch_stats().draws, 2);
+    let bytes = read_rgba(&gpu, &target).unwrap();
+    for (x, col) in [(5, [0, 255, 0]), (15, [255, 0, 0]), (35, [255, 255, 255])] {
+        assert_eq!(bytes[4 * (64 * 8 + x)..4 * (64 * 8 + x) + 3], col)
     }
 }
