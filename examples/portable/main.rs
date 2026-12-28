@@ -43,6 +43,13 @@ impl Portable {
     fn step(&mut self, delta: i32) {
         self.count = self.count.saturating_add(delta);
         self.view.set_text("count", &self.count.to_string());
+        #[cfg(target_arch = "wasm32")]
+        if let Some(status) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("count"))
+        {
+            status.set_text_content(Some(&self.count.to_string()));
+        }
     }
     fn pointer(&mut self, x: f32, y: f32, phase: Pointer) {
         if let Some(Action::Click(k)) = self.view.pointer(x, y, phase) {

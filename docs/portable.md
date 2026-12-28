@@ -46,3 +46,7 @@ To build a VSIX and a JetBrains TextMate grammar locally, follow the [editor ins
 `canto_schema` returns the CLI catalog. Supply optional JSON props with an inline Component in `canto_set_view`. The server rejects includes and checks loop cardinality before rendering. `canto_validate` accepts the same arguments without replacing the active revision. `canto_snapshot` returns a PNG image block from the active layout at time zero. It needs a GPU adapter and accepts at most 4,194,304 pixels. No application callbacks or project files are run. The server is a local developer tool, not a sandbox for hostile templates.
 
 Use `canto_recipe` with a name such as mixer. Send its ui, css and props to `canto_set_view`, then send its steps array to `canto_interact`. The latter returns target IDs, named events, slider values and focus. The updated state remains in this session. Use `canto_snapshot` before and after interactions to compare frames. The revision identifies source replacements, not individual actions. [Interaction format](components.md#automated-interaction-and-visual-comparison).
+
+### Browser interaction smoke test
+
+After creating target/orbit-web, run `node tools/orbit-web.cjs` with Playwright and its Chromium headless shell installed. This serves only the three local Orbit files on an ephemeral loopback port. The probe checks the accessible count, keyboard and mouse interaction, output changes and canvas resize. Chromium uses software WebGPU. This test does not measure hardware GPU speed.
