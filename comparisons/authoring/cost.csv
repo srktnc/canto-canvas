@@ -1,0 +1,10 @@
+case,framework,bytes,o200k_tokens
+mixer,Canto,619,190
+mixer,React,782,241
+mixer,Qt Quick,923,239
+queue,Canto,421,127
+queue,React,405,122
+queue,Qt Quick,896,188
+settings,Canto,699,210
+settings,React,917,256
+settings,Qt Quick,1085,261

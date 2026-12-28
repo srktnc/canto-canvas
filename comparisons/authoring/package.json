@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "esbuild": "^0.27.7",
+    "jsdom": "^26.1.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  }
+}
