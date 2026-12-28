@@ -133,3 +133,58 @@ fn pointer_capture_tracks_a_moved_row_and_cancels_on_removal() -> Result<(), Str
     assert_eq!(view.events.pointer(&mut view.ui, x, y, Pointer::Up), None);
     Ok(())
 }
+
+#[test]
+fn runtime_and_generated_rows_match_after_reorder_and_removal() -> Result<(), String> {
+    use canto_canvas::compiler::Program;
+    use serde_json::json;
+    let program = Program::parse(include_str!("keyed/list.ui"), "")?;
+    let props = |visible, rows: Vec<String>| list::Props {
+        amount: 0.25,
+        visible,
+        rows,
+    };
+    let mut previous = None;
+    let id = row_id("pick", &["Ç:💡<A>"]);
+    for inputs in [
+        props(true, vec!["B".into(), "Ç:💡<A>".into()]),
+        props(true, vec!["Ç:💡<A>".into(), "B".into()]),
+        props(false, vec![]),
+    ] {
+        let mut data = json!({"visible":inputs.visible,"amount":inputs.amount,"rows":inputs.rows});
+        let mut runtime = program.render(&data, previous.as_ref())?;
+        let mut generated = list::reconcile(&inputs, previous.as_ref())?;
+        runtime.try_layout(300., 240.)?;
+        generated.try_layout(300., 240.)?;
+        assert_eq!(runtime.elements().len(), generated.elements().len());
+        for (a, b) in runtime.elements().iter().zip(generated.elements()) {
+            assert_eq!(
+                (&a.id, &a.text, a.value, a.checked, a.bounds.y),
+                (&b.id, &b.text, b.value, b.checked, b.bounds.y)
+            );
+        }
+        let action = Action::Click(id.clone());
+        assert_eq!(
+            program
+                .dispatch(&runtime, &mut data, &action)?
+                .event
+                .as_deref(),
+            inputs.visible.then_some("Pick")
+        );
+        if inputs.visible {
+            if previous.is_some() {
+                assert_eq!(runtime.focused_id(), Some(id.as_str()));
+                assert!(runtime.get(&id).unwrap().checked)
+            }
+            assert!(Events::default().focus(&mut runtime, &id));
+            runtime.set_checked(&id, true);
+        }
+        previous = Some(runtime);
+    }
+    assert!(
+        program
+            .render(&json!({"visible":true,"amount":0.5,"rows":["a","a"]}), None)
+            .is_err()
+    );
+    Ok(())
+}

@@ -80,24 +80,16 @@ impl Program {
         self.validate(data)?;
         let doc = Document::parse(&self.xml).map_err(|e| e.to_string())?;
         let sheet = Sheet::parse(&self.css)?;
-        let mut nodes = vec![];
-        for n in doc.descendants().filter(Node::is_element) {
-            if n.has_attribute("if") || n.has_attribute("each") {
-                return Err("dynamic directives require the generated view".into());
-            }
-            let depth = n.ancestors().filter(Node::is_element).count() - 1;
-            let text = self.interpolate(n.text().unwrap_or_default().trim(), data)?;
-            nodes.push(CompiledNode {
-                depth,
-                tag: n.tag_name().name(),
-                id: n.attribute("id").unwrap_or_default().into(),
-                src: n.attribute("src").unwrap_or_default(),
-                text,
-                disabled: n.has_attribute("disabled"),
-                rules: sheet.matching(n),
-            });
-        }
-        let mut ui = Ui::from_compiled(&self.css, nodes)?;
+        let mut snapshot = Snapshot {
+            program: self,
+            data,
+            sheet: &sheet,
+            nodes: vec![],
+            locals: vec![],
+            keys: vec![],
+        };
+        snapshot.walk(doc.root_element(), 0)?;
+        let mut ui = Ui::from_compiled(&self.css, snapshot.nodes)?;
         if let Some(old) = old {
             ui.inherit_state(old)
         }
@@ -156,14 +148,21 @@ impl Program {
         }
         Ok(Dispatch::default())
     }
-    fn interpolate(&self, mut rest: &str, data: &Value) -> Result<String, String> {
+    fn interpolate(
+        &self,
+        mut rest: &str,
+        data: &Value,
+        locals: &[(&str, &str)],
+    ) -> Result<String, String> {
         let mut out = String::new();
         while let Some((head, tail)) = rest.split_once('{') {
             out.push_str(head);
             let (key, after) = tail.split_once('}').ok_or("unclosed binding")?;
             let key = key.trim();
             let v = &data[key];
-            if let Some(s) = v.as_str() {
+            if let Some((_, value)) = locals.iter().rev().find(|(local, _)| *local == key) {
+                out.push_str(value)
+            } else if let Some(s) = v.as_str() {
                 out.push_str(s)
             } else if self.props.get(key).is_some_and(|t| t == "f32") {
                 write!(out, "{}", v.as_f64().ok_or("invalid float")? as f32).unwrap();
@@ -174,5 +173,105 @@ impl Program {
         }
         out.push_str(rest);
         Ok(out)
+    }
+}
+
+struct Snapshot<'a> {
+    program: &'a Program,
+    data: &'a Value,
+    sheet: &'a Sheet,
+    nodes: Vec<CompiledNode<'a>>,
+    locals: Vec<(&'a str, &'a str)>,
+    keys: Vec<&'a str>,
+}
+impl<'a> Snapshot<'a> {
+    fn walk(&mut self, node: Node<'a, '_>, depth: usize) -> Result<(), String> {
+        if node
+            .attribute("if")
+            .is_some_and(|key| self.data[key] == false)
+        {
+            return Ok(());
+        }
+        if let Some(expr) = node.attribute("each") {
+            let (local, list) = expr.split_once(" in ").ok_or("invalid loop")?;
+            let rows = self.data[list].as_array().ok_or("expected rows")?;
+            let keyed = node.has_attribute("key");
+            let mut seen = std::collections::HashSet::new();
+            for row in rows {
+                let value = row.as_str().ok_or("expected string row")?;
+                self.locals.push((local, value));
+                if keyed {
+                    if value.trim().is_empty() || !seen.insert(value) {
+                        return Err(format!("empty or duplicate row key {value:?}"));
+                    }
+                    self.keys.push(value);
+                }
+                self.emit(node, depth)?;
+                if keyed {
+                    self.keys.pop();
+                }
+                self.locals.pop();
+            }
+        } else {
+            self.emit(node, depth)?
+        }
+        Ok(())
+    }
+    fn synthetic(&mut self, depth: usize, tag: &'static str, (rules, text): (Vec<usize>, String)) {
+        self.nodes.push(CompiledNode {
+            depth,
+            tag,
+            id: "".into(),
+            src: "",
+            disabled: false,
+            text,
+            rules,
+        });
+    }
+    fn emit(&mut self, n: Node<'a, '_>, depth: usize) -> Result<(), String> {
+        if self.nodes.len() >= 100_000 {
+            return Err("runtime component exceeds 100,000 nodes".into());
+        }
+        let id = n.attribute("id").unwrap_or_default();
+        let text = self.program.interpolate(
+            n.text().unwrap_or_default().trim(),
+            self.data,
+            &self.locals,
+        )?;
+        let before = self.sheet.generated(n, true)?;
+        let after = self.sheet.generated(n, false)?;
+        let split = !n.text().unwrap_or_default().trim().is_empty()
+            && (before.is_some() || after.is_some());
+        let (text, inline) = if split {
+            (String::new(), Some(text))
+        } else {
+            (text, None)
+        };
+        self.nodes.push(CompiledNode {
+            depth,
+            tag: n.tag_name().name(),
+            id: if self.keys.is_empty() || id.is_empty() {
+                id.into()
+            } else {
+                row_id(id, &self.keys).into()
+            },
+            src: n.attribute("src").unwrap_or_default(),
+            disabled: n.has_attribute("disabled"),
+            text,
+            rules: self.sheet.matching(n),
+        });
+        if let Some(v) = before {
+            self.synthetic(depth + 1, "::before", v)
+        }
+        if let Some(text) = inline {
+            self.synthetic(depth + 1, "::text", (vec![], text))
+        }
+        for child in n.children().filter(Node::is_element) {
+            self.walk(child, depth + 1)?
+        }
+        if let Some(v) = after {
+            self.synthetic(depth + 1, "::after", v)
+        }
+        Ok(())
     }
 }
