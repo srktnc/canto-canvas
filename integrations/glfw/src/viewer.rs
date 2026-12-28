@@ -416,7 +416,9 @@ fn viewport_frames() {
     let mut c = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
     let variant = std::env::var("VIEW_SWATCHES").ok();
-    let path = if variant.as_deref() == Some("filtering") {
+    let path = if variant.as_deref() == Some("alpha") {
+        "transparency.gltf"
+    } else if variant.as_deref() == Some("filtering") {
         "filtering.gltf"
     } else if variant.is_some() {
         "swatches.gltf"
@@ -429,7 +431,7 @@ fn viewport_frames() {
     }
     let begin = Instant::now();
     let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
-    if variant.as_deref() == Some("filtering") {
+    if matches!(variant.as_deref(), Some("alpha" | "filtering")) {
         g.device.poll(PollType::wait_indefinitely()).unwrap();
         println!("setup,{:.3}", begin.elapsed().as_secs_f64() * 1e6);
     }
@@ -442,6 +444,20 @@ fn viewport_frames() {
             }
             let start = Instant::now();
             let mut encoder = g.device.create_command_encoder(&Default::default());
+            if variant.as_deref() == Some("alpha") {
+                encoder.begin_render_pass(&RenderPassDescriptor {
+                    color_attachments: &[Some(RenderPassColorAttachment {
+                        view: &target.texture().create_view(&Default::default()),
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: Operations {
+                            load: LoadOp::Clear(Color::BLACK),
+                            store: StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+            }
             viewer.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
             g.queue.submit([encoder.finish()]);
             let encoded = start.elapsed();
