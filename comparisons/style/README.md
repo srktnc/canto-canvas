@@ -12,3 +12,7 @@ Build the release example style_sweep on 2bf48df and the current commit. Run the
 | Distant inline | 670.92 | 50.94 |
 
 Distant paint edits now resolve two styles instead of 1,000. Neither version performed layout passes in these cases. Nonlocal rules still require rematching the view. Responsive or parent-dependent changes can require full resolution. This is a CPU benchmark of style invalidation, not frame rate.
+
+## Repeated siblings
+
+[Memory and setup benchmarks](../render/README.md#memory-and-setup-costs-for-repeated-siblings) cover sharing resolved styles for nearby siblings with identical matched rule lists in one cascade pass. This applies to XML and compiled views. Inline declarations, nonempty text and tolerant parsing bypass the lookup. The styles_resolved counter continues to count elements participating in resolution, including a reused result.

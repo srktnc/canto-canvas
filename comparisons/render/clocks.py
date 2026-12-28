@@ -5,7 +5,9 @@ import statistics
 import subprocess
 import sys
 
-versions = ("independent", sys.argv[1])
+versions = ("independent", sys.argv[1]) if len(sys.argv) == 2 else tuple(sys.argv[1:])
+if len(versions) != 2:
+    raise SystemExit("pass one candidate prefix or a baseline and candidate")
 cases = ("rounded", "sparse", "moving", "opposite", "paint", "mixed")
 results = []
 for i in range(8):

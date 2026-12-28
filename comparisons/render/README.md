@@ -125,3 +125,46 @@ python3 comparisons/render/animation.py independent multi
 python3 comparisons/render/clocks.py multi
 python3 comparisons/lead/pressure.py independent multi
 ```
+
+## Memory and setup costs for repeated siblings
+
+Release builds on one Apple M4 Max. All numbers in this table compare the initial and final binaries directly. The two processes alternate order each round. MB means 1,000,000 bytes. Peak RSS is the maximum resident set size for a whole process from macOS /usr/bin/time -l. It includes allocator and library costs and is not a sum of the rows.
+
+| Operation or resource | Pairs | 92754c8 | 143ae3b |
+| --- | ---: | ---: | ---: |
+| Inline Rust Element size | — | 3,152 B | 704 B |
+| [Responsive view](compact-memory.csv), peak RSS | 4 | 817.82 MB | 277.36 MB |
+| Parse 100,000 boxes | 4 | 171.38 ms | 54.66 ms |
+| First layout at 1,100 px | 4 | 208.22 ms | 72.47 ms |
+| Change width to 1,280 px | 4 | 204.64 ms | 57.82 ms |
+| [Pressure process](compact-pressure.csv), peak RSS | 3 | 1,018.05 MB | 352.65 MB |
+| 100,000 UI color animations, p50 | 3 | 14.932 ms | 7.881 ms |
+| 100,000 UI color animations, p95 | 3 | 18.252 ms | 8.481 ms |
+| 10,000 UI color animations, p50 | 3 | 0.928 ms | 0.537 ms |
+
+The responsive test alternates two CSS rule lists under the same parent. It verifies computed backgrounds at both widths and checks every box position and size after resize. Each size runs in a fresh process. The inline size excludes allocations reached by pointers. Labels with different text, inline styles, different parents and unique CSS rules should see less sharing. Resolution checks up to four previous preorder entries within the same pass. Dynamic values, interaction state, geometry and Taffy nodes stay independent.
+
+The pressure process includes retained and animated scenes, precompiled GPU keyframes, CPU sampling and GPU completion. The table uses medians of the ordinary UI path's per-run percentiles after 20 warmups and 120 measured frames per case, offscreen at 1280 × 800. The [eight-pair traffic sweep](compact-frames.csv) records smaller scenes. For two moving ends among 1,000 boxes the median of p50 values dropped from 214.10 to 211.20 µs but p95 rose from 228.75 to 272.10 µs. This tail regression remains unresolved.
+
+### Reproduction
+
+Build `cargo build --release --locked --example style_memory --example render_sweep --example pressure` separately at each revision and copy the executables into target/sprint under the reporting checkout as PREFIX-memory, PREFIX-render and PREFIX-pressure. Run the comparisons serially after compilation. Prefixes and isolated results follow.
+
+| Prefix | Revision | Change and evidence |
+| --- | --- | --- |
+| owned | 92754c8 | Initial implementation with the measurement example |
+| peers | 937c9d9 | Resolved sibling style sharing, [responsive](peers-memory.csv) and [pressure](peers-pressure.csv) |
+| reserved | 201498e | Preallocate UI and Taffy stores, [responsive](reserved-memory.csv) and [pressure](reserved-pressure.csv) |
+| slots | 143ae3b | Shared animation names and exact slot reservation, [pressure](slots-pressure.csv) |
+| compact | 143ae3b | Same final build for direct comparison against owned |
+
+```sh
+python3 comparisons/render/style_memory.py owned peers
+python3 comparisons/lead/pressure.py owned peers
+python3 comparisons/render/style_memory.py peers reserved
+python3 comparisons/lead/pressure.py peers reserved
+python3 comparisons/lead/pressure.py reserved slots
+python3 comparisons/render/style_memory.py owned compact
+python3 comparisons/render/clocks.py owned compact
+python3 comparisons/lead/pressure.py owned compact
+```
