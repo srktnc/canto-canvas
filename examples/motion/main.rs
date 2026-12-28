@@ -49,6 +49,7 @@ struct Study {
     cursor: [f32; 2],
     drag: Option<Drag>,
     gliding: bool,
+    touch: Option<u64>,
 }
 #[derive(Clone, Copy)]
 enum Drag {
@@ -100,6 +101,7 @@ impl Study {
             cursor: [0., 0.],
             drag: None,
             gliding: false,
+            touch: None,
         }
     }
     fn drag_to(&mut self) {
@@ -261,11 +263,8 @@ impl Scene for Study {
         if self.playing {
             self.time = (self.time + dt).rem_euclid(LOOP)
         }
-        self.spring.advance(dt, Some([0., 0.]));
+        self.gliding = self.spring.advance_bounded(dt, [0.; 2], [0.; 2]).unwrap();
         let delta = self.spring.position();
-        if delta[0].abs() + delta[1].abs() < 0.02 {
-            self.gliding = false
-        }
         self.shader
             .render(
                 gpu,
@@ -314,11 +313,39 @@ impl Scene for Study {
                 ..
             }
             | WindowEvent::Focused(false) => {
+                self.touch = None;
                 if matches!(self.drag, Some(Drag::Flower(_))) {
                     self.spring.release();
                     self.gliding = true
                 }
                 self.drag = None;
+            }
+            WindowEvent::Touch(touch) => {
+                use winit::event::TouchPhase;
+                if touch.phase == TouchPhase::Started && self.touch.is_none() {
+                    self.touch = Some(touch.id);
+                }
+                if self.touch != Some(touch.id) {
+                    return;
+                }
+                let p = touch.location.to_logical::<f32>(w.scale_factor());
+                self.cursor = [p.x, p.y];
+                match touch.phase {
+                    TouchPhase::Started => self.press(),
+                    TouchPhase::Moved => self.drag_to(),
+                    TouchPhase::Ended | TouchPhase::Cancelled => {
+                        if matches!(self.drag, Some(Drag::Flower(_))) {
+                            if touch.phase == TouchPhase::Cancelled {
+                                self.spring.stop()
+                            } else {
+                                self.spring.release()
+                            }
+                            self.gliding = true;
+                        }
+                        self.touch = None;
+                        self.drag = None;
+                    }
+                }
             }
             WindowEvent::KeyboardInput { event, .. }
                 if !event.repeat

@@ -129,6 +129,76 @@ impl DragSpring {
     pub fn release(&mut self) {
         self.last = None
     }
+    /// Coast with friction inside the supplied limits. Beyond either edge
+    /// use the existing damped spring to return, retaining release velocity.
+    /// True requests another animation frame. Active drags are event driven.
+    pub fn advance_bounded(
+        &mut self,
+        dt: f32,
+        min: [f32; 2],
+        max: [f32; 2],
+    ) -> Result<bool, String> {
+        if !dt.is_finite()
+            || dt < 0.
+            || (0..2).any(|i| !min[i].is_finite() || !max[i].is_finite() || min[i] > max[i])
+        {
+            return Err("expected finite ordered drag bounds and a nonnegative timestep".into());
+        }
+        if self.last.is_some() {
+            return Ok(false);
+        }
+        let mut moving = false;
+        for i in 0..2 {
+            let (x, v) = (self.position[i] as f64, self.velocity[i] as f64);
+            let (lo, hi) = (min[i] as f64, max[i] as f64);
+            let damping = self.damping as f64;
+            let dt = dt as f64;
+            let edge = if x < lo || (x == lo && v < 0.) {
+                Some(lo)
+            } else if x > hi || (x == hi && v > 0.) {
+                Some(hi)
+            } else {
+                None
+            };
+            let exponent = -damping * dt;
+            let free = x - v * exponent.exp_m1() / damping;
+            let (position, speed) = if let Some(goal) =
+                edge.or_else(|| (free < lo || free > hi).then(|| free.clamp(lo, hi)))
+            {
+                // Integrate the friction segment up to first contact exactly.
+                let hit = if edge.is_some() {
+                    0.
+                } else {
+                    (-(-damping * (goal - x) / v).ln_1p() / damping).clamp(0., dt)
+                };
+                let (offset, speed) = spring_step(
+                    if edge.is_some() { x - goal } else { 0. },
+                    v * (-damping * hit).exp(),
+                    self.stiffness as f64,
+                    damping,
+                    dt - hit,
+                );
+                (goal + offset, speed)
+            } else {
+                (free, v * exponent.exp())
+            };
+            let rest = position.clamp(lo, hi);
+            if (rest - position).abs() < 0.01 && speed.abs() < 0.05 {
+                self.position[i] = rest as f32;
+                self.velocity[i] = 0.;
+            } else {
+                self.position[i] = position as f32;
+                self.velocity[i] = speed as f32;
+                moving = true;
+            }
+        }
+        Ok(moving)
+    }
+    /// Interrupt a drag or kinetic motion without carrying its velocity forward.
+    pub fn stop(&mut self) {
+        self.last = None;
+        self.velocity = [0.; 2];
+    }
     pub fn advance(&mut self, dt: f32, target: Option<[f32; 2]>) {
         if self.last.is_some() || dt <= 0. || !dt.is_finite() {
             return;
@@ -293,4 +363,22 @@ mod tests {
         assert!(Morph::new("M0 0L20 0Z", "M0 0Q0 10 20 0Z").is_err());
         Morph::new("M0 0L2 0Z", "M0 0L5 0Z").unwrap().sample(0.5);
     }
+}
+
+#[test]
+fn spring_handles_bounds_fling_and_interruption() {
+    let mut spring = DragSpring::new([0., 0.], 100., 20.).unwrap();
+    spring.drag([0., 0.], 0.);
+    spring.drag([9., 2.], 0.01);
+    assert!(!spring.advance_bounded(0.1, [0.; 2], [10.; 2]).unwrap());
+    spring.release();
+    assert!(spring.advance_bounded(0.05, [0.; 2], [10.; 2]).unwrap());
+    assert!(spring.position()[0] > 10.);
+    assert!(spring.position()[1] > 2. && spring.position()[1] < 10.);
+    assert!(!spring.advance_bounded(3., [0.; 2], [10.; 2]).unwrap());
+    assert_eq!(spring.position()[0], 10.);
+    spring.drag([2., 4.], 2.);
+    spring.stop();
+    assert_eq!(spring.velocity(), [0.; 2]);
+    assert!(spring.advance_bounded(1., [10.; 2], [0.; 2]).is_err());
 }
