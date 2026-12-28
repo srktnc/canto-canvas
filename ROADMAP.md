@@ -211,3 +211,20 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 148 | SDL3, GLFW and Bevy presented real macOS HUD frames with injected input checks | Bevy renderer texture sharing and other platforms |
 | 149 | [Local versioned registry](docs/components.md#local-component-registry) with install and interaction replay | No public hosted registry |
 | 150 | [Workspace package audit](docs/release.md#package-audit) and downstream consumer | Stable API review, supported device matrix and maintainer publication |
+
+## Renderer comparisons and backend decisions
+
+See the [measurements and reproduction commands](comparisons/lead/README.md). All hardware timings here are from one Apple M4 Max.
+
+| Phase | Evidence | Limits |
+| --- | --- | --- |
+| 151 | Vello GPU and Skia Graphite with rotated Canto and egui paths | Rounded tile cases |
+| 152 | GPUI and Rasterizer Metal comparisons | Renderer scope |
+| 153 | Qt Quick, Slint and separate Flutter readback | Separate process runs and copy costs |
+| 154 | Workbench, list and Studio traces | Canto applications only |
+| 155 | 100,000 visible boxes and two animation paths | GPU keyframes cover a subset |
+| 156 | Reduced retained CPU capacity and redundant filtered frames | Process counters on macOS |
+| 157 | Standalone wgpu primitive probe | Offscreen completion |
+| 158 | Direct Metal experiment with byte comparisons | Production stays on wgpu |
+| 159 | Explicit Vulkan and DX12 selection and Linux CI probe | Hardware runs pending, direct implementations deferred |
+| 160 | Validated local comparison tables and backend decision | Further devices and mixed application measurements needed |
