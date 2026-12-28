@@ -141,3 +141,33 @@ disables range clipping. Direct mutable access to a row restores individual
 transforms and disables this optimization until the next layout refresh.
 For lists that should avoid allocating every row, use the virtualized list
 example. See the [retained scrolling benchmark](../comparisons/render/README.md#scrolling-retained-lists).
+
+## Animated PNG export
+
+`AnimationExport` reuses one GPU texture for a fixed number of frames.
+The callback receives a complete RGBA8 target and an absolute time. Clear
+the target and render the entire frame using the supplied GPU. Use an
+explicit clock such as `Ui::draw_at`. Live wall clocks or live inputs can
+produce different exports. Use `Canvas::transparent_frame` for transparency.
+The encoder converts premultiplied RGBA to straight alpha.
+
+```rust
+use canto_canvas::{AnimationExport,paint::Canvas,ui::Ui,window::Gpu};
+fn render(gpu:&Gpu, ui:&mut Ui) -> Result<(),Box<dyn std::error::Error>> {
+    let mut canvas=Canvas::new(gpu);
+    ui.try_layout(640.,360.)?;
+    let clip=AnimationExport { width:640, height:360, frames:60, fps:30 };
+    clip.write_new(gpu,"motion.png",|target,time| {
+        canvas.frame(gpu,target,1.,|c,_|ui.draw_at(c,time,|_,_|{}));
+        Ok(())
+    })
+}
+```
+
+`write_new` refuses to overwrite existing files and attempts to remove
+partial output on returned errors. `write_to` accepts a caller-owned sink.
+The first frame is complete. Later frames replace the rectangle covering
+all changed pixels, including transparent ones. Identical frames reuse
+one pixel to preserve their exact delay. This saves encoding work while
+still reading back each full frame. Export blocks the calling thread.
+See the [paired measurements](../comparisons/render/README.md#animated-png-export).

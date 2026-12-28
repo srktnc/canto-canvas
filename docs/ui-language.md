@@ -70,3 +70,16 @@ Use [compact.rs](../examples/compact.rs) for a complete native example. Run `car
 - Interpretations check the 100,000-node expansion guard on entry to each template element. Generated Rust has no corresponding runtime quota. Structural CSS selectors remain restricted with if/each. Compiled and interpreted snapshots use static rule matches. Use plain runtime XML for live selector rematching.
 
 Run `canto check tests/inline/view.ui tests/inline/view.css --sizes 320x600,1440x900 --props tests/inline/data.json` to validate real data across custom sizes. See [paired measurements](../comparisons/components/README.md) for costs and tokenizer details.
+
+## Animated PNG export
+
+```sh
+canto animate examples/export/view.ui examples/export/view.css target/motion.png --props examples/export/view.props.json --size 640x360 --frames 60 --fps 30
+```
+
+The CLI uses the same component loader as snapshot. Frame zero is at time
+zero and frame i uses i/fps seconds. The example loops every two seconds.
+Choose a new .png or .apng path. The CLI requires 1–36,000 frames and
+1–240 fps. Application callbacks are omitted. Use an APNG-capable viewer
+to see motion. See [the rendering API](rendering.md#animated-png-export)
+for application-owned rendering.

@@ -62,7 +62,7 @@ Each row records a working deliverable and its remaining limitations. These are 
 | 44. CSS | [Nested cascade layers and nine math functions](CSS_SUPPORT.md) | 343 standard names, 42 draft names and an extension. The 500-name stretch target and broader conformance remain open |
 | 45. Animation | [Springs, inertia, repeat and blend](src/choreography.rs), fractional animation iterations | Hardware frame pacing checks at 120–240 Hz |
 | 46–47. Widgets and workspace | [Tab stacks, splits, floating panels and persistent Forge layouts](docs/widgets.md) | Cross-window tab transfer, extended controls and full keyboard accessibility |
-| 48. Media | [glTF and GLB meshes, metallic-roughness shading, normal maps, mipmaps, alpha modes, per-node pose editing, GPU skinning, morph targets, clip crossfades, orbit and picking](integrations/README.md), FFmpeg frames and GPU upload | Shared Bevy render textures, animation export and synchronized media playback |
+| 48. Media | [glTF and GLB meshes, metallic-roughness shading, normal maps, mipmaps, alpha modes, per-node pose editing, GPU skinning, morph targets, clip crossfades, APNG export, orbit and picking](integrations/README.md), FFmpeg frames and GPU upload | Shared Bevy render textures, editable track export and synchronized media playback |
 | 49. Desktop | Window placement restoration, lifecycle hooks and native services | Mixed-DPI hardware, compositor and assistive technology checks |
 | 50. DevTools | [Frame counters, styles, event categories and JSON trace](docs/engine.md) | GPU captures, heap profiling and dependency graph |
 | 51. Studio | [Linked appearances, independent windows, material graph and WGSL export](docs/studio.md) | Independent scenes per board, component variants, arbitrary graph serialization |
@@ -172,7 +172,7 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 119 | JSON tree inspection with real props and viewport dimensions | Layout bounds, no transformed pixel coverage |
 | 120 | Shared editor vocabulary and per-component JSON Schema | Built-in vocabulary, application extensions are host-specific |
 | 121 | Machine-readable validation and non-overwriting CSS typo repair | Only unambiguous candidate property names that pass validation |
-| 122 | [Direct native preview and PNG rendering](docs/components.md) | No application Rust callbacks or automatic refresh in these commands |
+| 122 | [Direct native preview, PNG and APNG rendering](docs/components.md) | No application Rust callbacks or automatic refresh in these commands |
 | 123 | Schema, isolated validation, typed components and PNG results over MCP | In-memory inputs only. No includes or project callbacks. |
 | 124 | LSP buffer-aware completion, hover and prop definitions | Local XML only. |
 | 125 | Preview and layout commands in a locally packaged VSIX | Extension host testing on VS Code and Cursor remains open. |

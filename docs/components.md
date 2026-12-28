@@ -178,6 +178,8 @@ Tree output contains the expanded preorder index, parent index, tag, final ID, t
 
 JSON check reports errors on stdout and exits unsuccessfully on invalid input. Use `canto fix app.ui style.css --out repaired.css` to write a separate candidate. Automatic correction handles a unique one-character edit or adjacent transposition in a CSS declaration name. It skips custom properties, never edits the source file, and validates the candidate with the original component before writing. Inspect the diff before adopting a correction. The check does not guarantee that every unmatched CSS rule is valid.
 
+For a fixed-rate [animated PNG](ui-language.md#animated-png-export), use `canto animate` with `--frames` and `--fps`.
+
 ## Automated interaction and visual comparison
 
 Use `canto recipe` to list built-in examples. `canto recipe mixer` emits XML, CSS, props and a replay script as JSON. For the checked-in mixer run:

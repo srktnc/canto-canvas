@@ -490,3 +490,26 @@ Build the release GLFW test executables at c180e91, 1d1cee5, 6a8245e and
 indexed-view and packed-view respectively. Run `python3 comparisons/render/viewport.py bloom`
 from the reporting checkout and repeat with `morph-control`, `morph-index`
 and `morph-packed`.
+
+## Animated PNG export
+
+Release builds on Apple M4 Max, Metal, 640 × 360. Six alternating pairs of
+fresh command-line processes. Wall time includes startup, loading, rendering,
+GPU readback, encoding and file output. The runner decodes every frame with
+Pillow after timing and compares composited RGBA, count, loop and delay.
+The [raw results](export.csv) cover 936 paired frame comparisons.
+
+| Source | Frames | Full bytes | Changed rectangle bytes | Full wall ms | Changed rectangle wall ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CSS marker | 60 at 30 fps | 1,119,948 | 59,069 | 186.94 | 186.69 |
+| Bloom clip 1 | 96 at 24 fps | 3,696,240 | 3,334,999 | 292.53 | 267.56 |
+
+The marker's small changed area explains the size reduction. Its wall time
+was effectively unchanged. Dense motion can cover the entire frame and the
+encoder retains an extra RGBA frame for comparison. This is an offline export
+test, not a playback or presentation rate.
+
+At c21c529 and 38ddb7e build the release canto binary and the release GLFW
+integration. Copy each pair to target/sprint under the reporting checkout as
+full-animate, full-3d and delta-animate, delta-3d respectively. Run
+`python3 comparisons/render/export.py` with no other builds in progress.

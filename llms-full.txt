@@ -43,6 +43,7 @@ Canto Canvas
   canto recipe [mixer|queue|settings|library]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
+  canto animate VIEW.ui STYLE.css NEW.png --frames 120 --fps 30 [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
@@ -126,6 +127,19 @@ Use [compact.rs](../examples/compact.rs) for a complete native example. Run `car
 - Interpretations check the 100,000-node expansion guard on entry to each template element. Generated Rust has no corresponding runtime quota. Structural CSS selectors remain restricted with if/each. Compiled and interpreted snapshots use static rule matches. Use plain runtime XML for live selector rematching.
 
 Run `canto check tests/inline/view.ui tests/inline/view.css --sizes 320x600,1440x900 --props tests/inline/data.json` to validate real data across custom sizes. See [paired measurements](../comparisons/components/README.md) for costs and tokenizer details.
+
+## Animated PNG export
+
+```sh
+canto animate examples/export/view.ui examples/export/view.css target/motion.png --props examples/export/view.props.json --size 640x360 --frames 60 --fps 30
+```
+
+The CLI uses the same component loader as snapshot. Frame zero is at time
+zero and frame i uses i/fps seconds. The example loops every two seconds.
+Choose a new .png or .apng path. The CLI requires 1–36,000 frames and
+1–240 fps. Application callbacks are omitted. Use an APNG-capable viewer
+to see motion. See [the rendering API](rendering.md#animated-png-export)
+for application-owned rendering.
 
 ## Supported vocabulary
 

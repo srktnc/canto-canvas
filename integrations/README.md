@@ -84,10 +84,34 @@ Transitions interpolate local translations and scales linearly and rotations
 along the shortest quaternion arc, with a smoothstep weight. Missing channels
 use the imported rest pose. Manual offsets apply after blending. See the
 [transition measurements](../comparisons/render/README.md#clip-transitions).
-Animation export and layered blending are not
-available. Joints must belong to the selected scene.
+Layered blending is not available. Joints must belong to the selected scene.
 Transparent sorting uses the primitive's original centroid and can be
 inaccurate during large deformations. See [measurements](../comparisons/render/README.md#glfw-skeletal-animation).
+
+### Export a clip
+
+```sh
+cargo run --release --locked --manifest-path integrations/glfw/Cargo.toml -- --export integrations/glfw/bloom.glb target/bloom.png --clip 0 --camera 0.18,0.1,2.4 --fps 30 --size 960x540
+```
+
+This writes a looping animated PNG using the viewer renderer without a window
+or HUD. Supply a new output path. The zero-based clip index defaults to 0
+and counts supported clips in file order. The default camera is 0.4,0.25,3
+(yaw and pitch in radians, distance in normalized scene units). Pitch must
+be in [-1.5,1.5] and distance in [1.2,12]. Output defaults to 960 × 540
+at 30 fps. The frame count is the clip duration times fps rounded up.
+The endpoint is excluded. Choose 1–240 fps and up to 36,000 frames.
+This is a rendered preview of the selected file clip. It does not serialize
+in-memory edits or author new glTF animation tracks.
+
+To verify the CLI on the same device, generate a fresh preview and check
+it against the exact corresponding frame of a 25 fps export. The Python
+check requires Pillow and takes the built executable and reference paths.
+
+```sh
+CANTO_BLOOM_PREVIEW="$PWD/target/check.png" cargo test --release --manifest-path integrations/glfw/Cargo.toml bloom_preview -- --ignored
+python3 tools/check-clip-export.py "$CARGO_TARGET_DIR/release/canto-glfw" target/check.png
+```
 
 ### Morph targets
 
