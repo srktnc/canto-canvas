@@ -113,6 +113,16 @@ time-driven animations use their final fill state. Infinite, paused and
 scroll-driven keyframes are suppressed. Restoring motion replays keyframes
 unless explicitly cancelled.
 
+For views with at least 16 active elements, the runtime can share samples of
+identical time-driven animation lists. The first frame initializes each local
+clock independently. Later frames can reuse a sample when base values,
+resolved keyframes, timing and local start times match. The implementation
+tracks up to eight distinct groups. Scroll timelines, interactive style
+patches, nonzero transitions and motion paths use independent sampling.
+A phase change on any track still delivers events in element and slot order.
+Each element keeps its own layout, transform origin in local coordinates and
+hit region. No API changes are needed. See the [paired measurements](../comparisons/render/README.md#sharing-css-animation-samples).
+
 ## Gesture limits and local easing
 
 Run `cargo run --example motion` to drag the flower with a pointer or a single touch. Call `DragSpring::drag` with a logical position and monotonic seconds, then `release` when the contact ends. On cancellation call `stop` to discard momentum. For each subsequent frame, `advance_bounded(dt, min, max)?` returns whether to schedule another frame. Equal endpoints anchor a spring. Wider limits permit free motion with damping until edge contact. The method resolves the first contact in the timestep. Use regular frame intervals for oscillations that may cross multiple edges.

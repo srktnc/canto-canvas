@@ -96,3 +96,32 @@ The [first split](traffic.csv) reduced position traffic but raised the mixed wor
 Apple M4 Max, Metal, 1280 × 800, 20 warmups and 120 forced frames per case, eight alternating pairs. Each timing is the median of eight run percentiles. CPU includes submission and fenced time includes completion. Bytes are the last measured frame's instance writes, excluding uniforms. Moving together still samples individual CSS animations. For a parent-only translation the existing retained group path avoids instance writes entirely. The large reduction in position traffic did not produce a comparable frame-time change. Nine RHI probe captures (frames 0, 13 and 19 for three workloads) matched the original RGBA bytes on this device.
 
 Build `cargo build --release --locked --example render_sweep --example rhi_probe` separately at c2c8ae1, 1ba66c2 and 81c125f. Copy the render_sweep binaries into the reporting checkout under target/sprint as interleaved, streams and joined respectively. From the reporting root run `python3 comparisons/render/traffic.py` and `python3 comparisons/render/traffic.py joined`. The scripts check all six cases, draw counts and transferred bytes before writing the CSVs. To compare pixels, run each rhi_probe with argument metal and save target/sprint/wgpu-*.rgba before launching the next binary.
+
+## Sharing CSS animation samples
+
+Compared with 7e3b6ec, the [single-track implementation](shared.csv) reduced the median CPU clock update for 1,000 alternating tiles from 59.04 to 16.96 µs. Its [mixed workload](shared-frames.csv) still sampled the two CSS tracks separately. The next revision covers lists of local time-driven animations. It compares every track's phase before reusing the sample. Element-specific matrices, picking and event delivery remain independent. See [runtime semantics](../../docs/text-motion.md#drive-and-interrupt-keyframes).
+
+Apple M4 Max, Metal, release builds, alternating process order, 20 warmups then 120 frames per case. The table compares 7e3b6ec and 318e075. Times are milliseconds, median of each run's p50 or p95. Fenced frames include CPU work and GPU completion without presentation. The frame tests use 1280 × 800 offscreen at 1×.
+
+| Workload | Pairs | p50 before | p50 after | p95 before | p95 after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [CPU clock only](multi.csv), 1,000 flat tiles | 6 | 0.0590 | 0.0169 | 0.0596 | 0.0178 |
+| CPU clock only, 1,000 depth-sorted tiles | 6 | 0.0706 | 0.0260 | 0.0738 | 0.0289 |
+| [Fenced](multi-frames.csv), 1,000 moving in opposite directions | 8 | 0.2733 | 0.2272 | 0.2847 | 0.2447 |
+| Fenced, 1,000 moving and changing color | 8 | 0.2771 | 0.2270 | 0.2923 | 0.2452 |
+| [Fenced UI keyframes](multi-pressure.csv), 10,000 visible boxes | 3 | 1.821 | 0.845 | 2.564 | 1.041 |
+| Fenced UI keyframes, 100,000 visible boxes | 3 | 25.848 | 15.003 | 26.664 | 16.371 |
+
+The last two cases animate color through ordinary Ui::draw_at. The separate precompiled 100,000-box GPU path stayed around 0.38 ms. The entire pressure process still peaked around 1 GB RSS. Construction, grouping after a restyle and first-frame costs fall outside these steady-state results.
+
+With just two moving tiles the sharing threshold is never reached. The six-pair sweep's sparse p50 rose from 207.2 to 222.2 µs. The eight-pair traffic sweep showed 222.7 to 216.05 µs, with p95 rising from 233.7 to 247.95 µs. These runs differ in case order and CSS setup. The direction of the sparse p50 change is unresolved.
+
+For each revision build `cargo build --release --locked --example animation_sweep --example render_sweep --example pressure` in a separate checkout. Copy the executables into target/sprint in the reporting checkout using the suffixes -clock, -render and -pressure respectively. Prefixes are independent (7e3b6ec), shared (9a76a62) and multi (318e075). Run from the reporting checkout after builds finish.
+
+```sh
+python3 comparisons/render/animation.py independent shared
+python3 comparisons/render/clocks.py shared
+python3 comparisons/render/animation.py independent multi
+python3 comparisons/render/clocks.py multi
+python3 comparisons/lead/pressure.py independent multi
+```
