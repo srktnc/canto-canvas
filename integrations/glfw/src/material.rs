@@ -1,4 +1,5 @@
 //! Per-primitive base color and texture coordinates for opaque glTF triangles.
+mod mips;
 use canto_host::Result;
 use gltf::texture::{MagFilter, MinFilter, WrappingMode};
 use std::{collections::HashMap, ops::Range, path::Path};
@@ -29,6 +30,23 @@ fn address(wrap: WrappingMode) -> AddressMode {
         WrappingMode::MirroredRepeat => AddressMode::MirrorRepeat,
     }
 }
+fn configure_minification(s: &mut SamplerDescriptor<'_>, filter: Option<MinFilter>) {
+    use MinFilter::*;
+    // Keep the original single-level linear behavior for an omitted filter.
+    let filter = filter.unwrap_or(Linear);
+    s.min_filter = match filter {
+        Nearest | NearestMipmapLinear | NearestMipmapNearest => FilterMode::Nearest,
+        _ => FilterMode::Linear,
+    };
+    s.mipmap_filter = match filter {
+        NearestMipmapLinear | LinearMipmapLinear => MipmapFilterMode::Linear,
+        _ => MipmapFilterMode::Nearest,
+    };
+    if matches!(filter, Nearest | Linear) {
+        s.lod_max_clamp = 0.;
+    }
+}
+
 impl Base {
     fn new(m: &gltf::Material<'_>) -> Self {
         let pbr = m.pbr_metallic_roughness();
@@ -43,14 +61,7 @@ impl Base {
             } else {
                 FilterMode::Linear
             };
-            sampler.min_filter = match s.min_filter() {
-                Some(
-                    MinFilter::Nearest
-                    | MinFilter::NearestMipmapLinear
-                    | MinFilter::NearestMipmapNearest,
-                ) => FilterMode::Nearest,
-                _ => FilterMode::Linear,
-            };
+            configure_minification(&mut sampler, s.min_filter());
             texture.source().index()
         });
         // Negative alpha marks missing materials for the original height tint.
@@ -109,27 +120,50 @@ impl Image {
             rgba,
         })
     }
-    fn upload(&self, device: &Device, queue: &Queue) -> TextureView {
-        let tex = device.create_texture_with_data(
-            queue,
-            &TextureDescriptor {
-                label: Some("glTF base color"),
-                size: Extent3d {
-                    width: self.width,
-                    height: self.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba8UnormSrgb,
-                usage: TextureUsages::TEXTURE_BINDING,
-                texture_binding_view_dimension: None,
-                view_formats: &[],
-            },
-            util::TextureDataOrder::LayerMajor,
+    fn upload(
+        &self,
+        device: &Device,
+        queue: &Queue,
+        pyramid: Option<&mut mips::Pyramid>,
+    ) -> TextureView {
+        let size = Extent3d {
+            width: self.width,
+            height: self.height,
+            depth_or_array_layers: 1,
+        };
+        let levels = if pyramid.is_some() {
+            size.max_mips(TextureDimension::D2)
+        } else {
+            1
+        };
+        let mut usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
+        if levels > 1 {
+            usage |= TextureUsages::RENDER_ATTACHMENT;
+        }
+        let tex = device.create_texture(&TextureDescriptor {
+            label: Some("glTF base color"),
+            size,
+            mip_level_count: levels,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8UnormSrgb,
+            usage,
+            texture_binding_view_dimension: None,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            tex.as_image_copy(),
             &self.rgba,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(self.width * 4),
+                rows_per_image: Some(self.height),
+            },
+            size,
         );
+        if let Some(builder) = pyramid {
+            builder.generate(device, &tex);
+        }
         tex.create_view(&Default::default())
     }
 }
@@ -189,17 +223,28 @@ impl Materials {
         self.entries.keys().any(Option::is_some)
     }
     pub fn upload(mut self, d: &Device, q: &Queue, pipeline: &RenderPipeline) -> GpuMaterials {
-        let views: HashMap<_, _> = self
-            .images
-            .drain()
-            .map(|(i, img)| (i, img.upload(d, q)))
+        let mip_images: std::collections::HashSet<_> = self
+            .entries
+            .values()
+            .filter(|m| m.sampler.lod_max_clamp > 0.)
+            .filter_map(|m| m.image)
             .collect();
+        let mut pyramid = None;
+        let mut views = HashMap::new();
+        for (id, img) in self.images.drain() {
+            let generate = mip_images.contains(&id) && img.width.max(img.height) > 1;
+            let builder = generate.then(|| pyramid.get_or_insert_with(|| mips::Pyramid::new(d)));
+            views.insert(id, img.upload(d, q, builder));
+        }
+        if let Some(builder) = pyramid {
+            builder.submit(q);
+        }
         let white = Image {
             width: 1,
             height: 1,
             rgba: vec![255; 4],
         }
-        .upload(d, q);
+        .upload(d, q, None);
         let layout = pipeline.get_bind_group_layout(1);
         let mut groups = HashMap::new();
         for (id, base) in self.entries {
@@ -316,5 +361,28 @@ mod tests {
             })
             .is_err()
         );
+    }
+}
+
+#[test]
+fn minification_preserves_texel_and_mip_filters_independently() {
+    use MinFilter::*;
+    for (filter, nearest, linear_mips, enabled) in [
+        (None, false, false, false),
+        (Some(Nearest), true, false, false),
+        (Some(Linear), false, false, false),
+        (Some(NearestMipmapNearest), true, false, true),
+        (Some(LinearMipmapNearest), false, false, true),
+        (Some(NearestMipmapLinear), true, true, true),
+        (Some(LinearMipmapLinear), false, true, true),
+    ] {
+        let mut sampler = SamplerDescriptor::default();
+        configure_minification(&mut sampler, filter);
+        assert_eq!(sampler.min_filter == FilterMode::Nearest, nearest);
+        assert_eq!(
+            sampler.mipmap_filter == MipmapFilterMode::Linear,
+            linear_mips
+        );
+        assert_eq!(sampler.lod_max_clamp > 0., enabled);
     }
 }

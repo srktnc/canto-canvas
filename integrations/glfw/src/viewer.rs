@@ -329,6 +329,7 @@ mod tests {
         window::{Gpu, Scene},
     };
     struct Preview {
+        select: bool,
         viewer: Viewer,
         canvas: Canvas,
     }
@@ -342,6 +343,9 @@ mod tests {
             self.viewer
                 .draw(&g.device, &g.queue, &mut encoder, target, false);
             g.queue.submit([encoder.finish()]);
+            if !self.select {
+                return;
+            }
             let size = Vec2::new(target.width() as f32, target.height() as f32) / scale;
             let cursor = if self.viewer.model.nodes.len() > 1 {
                 let triangle = self.viewer.model.faces[if self.viewer.materials.is_some() {
@@ -381,6 +385,11 @@ mod tests {
     fn selected_material_preview() {
         preview("swatches.gltf", "CANTO_MATERIAL_PREVIEW")
     }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn filtering_preview() {
+        preview("filtering.gltf", "CANTO_FILTER_PREVIEW")
+    }
     fn preview(name: &str, variable: &str) {
         let faces = crate::model::load(std::path::Path::new(name)).unwrap();
         let output = std::env::var_os(variable).map(std::path::PathBuf::from);
@@ -388,6 +397,7 @@ mod tests {
             std::env::temp_dir().join(format!("canto-preview-{name}-{}.png", std::process::id()))
         });
         canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
+            select: name != "filtering.gltf",
             viewer: Viewer::new(&g.device, &g.queue, TextureFormat::Rgba8Unorm, faces),
             canvas: Canvas::new(g),
         })
