@@ -1,0 +1,12 @@
+Apple M4 Max (GPU wait included, 10 warmups, 100 samples)
+mixed text (512 emoji, requires a system color font): p50 1.536 ms p95 1.852 ms
+SVG atlas (32 entries, 32 unique): p50 0.405 ms p95 0.482 ms
+SVG atlas (256 entries, 32 unique): p50 1.442 ms p95 1.536 ms
+Apple M4 Max (GPU wait included, 10 warmups, 100 samples)
+mixed text (512 emoji, requires a system color font): p50 1.104 ms p95 1.282 ms
+SVG atlas (32 entries, 32 unique): p50 0.406 ms p95 0.466 ms
+SVG atlas (256 entries, 32 unique): p50 1.448 ms p95 1.570 ms
+Apple M4 Max (GPU wait included, 10 warmups, 100 samples)
+mixed text (512 emoji, requires a system color font): p50 1.077 ms p95 1.504 ms
+SVG atlas (32 entries, 32 unique): p50 0.410 ms p95 0.472 ms
+SVG atlas (256 entries, 32 unique): p50 1.463 ms p95 1.555 ms
