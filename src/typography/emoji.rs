@@ -310,7 +310,9 @@ mod tests {
             });
             let data = crate::snapshot::read_rgba(&gpu, &target).unwrap();
             let cell = |n: usize| {
-                data.chunks_exact(96 * 4)
+                data.as_chunks::<384>()
+                    .0
+                    .iter()
                     .flat_map(|row| row[n * 128..(n + 1) * 128].iter().copied())
                     .collect::<Vec<_>>()
             };

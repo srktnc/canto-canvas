@@ -16,3 +16,38 @@ These are design references, not head-to-head measurements. The reference run in
 Run `sh comparisons/render/run.sh 74` from the workspace, replacing 74 with the phase number. Read three consecutive blocks of six cases per file. Each case uses 20 warmups and 120 measured frames on a 1280×800 Metal target. Values are microseconds. CPU includes submission, total includes the completion fence. No presentation. The last frame supplies box counters only. Sparse moves the first and last of 1,000 boxes. Display replays 1,000 fills. Labels draws 180 text runs. Total percentiles cannot be subtracted from CPU percentiles to obtain GPU time.
 
 The separate `profile --timestamps` probe returned only one valid pair on this machine (profile.txt). Do not report GPU-only timings. Background builds can affect these runs, especially p95. Treat the rows as regression probes, not isolated speedup claims.
+
+## Reading the measurements
+
+Phases 75–78 use the same sweep as 74, with a final check at 85. The phase 74 run overlapped other builds. Use the paired run below for the overall comparison. Phase 75 moves code and does not itself claim a speedup. Phase 76 changes the sparse workload from 1,000 uploaded instances to 2 (72,000 to 144 bytes), without reducing dense uploads. Phase 77 takes display-list fills from the vector path to one instanced box draw. Phase 78 avoids computing radial distances on straight edges and reuses the outer distance for concentric inset strokes. Neither the timings nor the edge antialiasing are guaranteed identical across backends.
+
+For the following examples run `cargo run --release --locked --example NAME` three times. Each reported value is a median of three p50 values, never a comparison between unrelated scenes.
+
+| Phase | NAME and matching files | Workload | Before | After |
+| --- | --- | --- | ---: | ---: |
+| 79 | layers_bench, layers78–79 | Cached graph traversal, CPU µs | 0.557 | 0.073 |
+| 80 | layers_bench, layers79–80 | Cached traversal after visibility pruning, CPU µs | 0.073 | 0.044 |
+| 81 | layers_bench, layers80–81 | One changed tile, synchronized µs | 353.750 | 192.708 |
+| 82 | atlas_bench, atlas81–82 | 512 system color glyphs, ms | 1.104 | 0.330 |
+| 83 | atlas_bench, vector83 | 512 sprites, separate vs batched, ms | 0.876 | 0.188 |
+| 83 | atlas_bench, vector83 | 512 circles, vector vs SDF, ms | 1.089 | 0.142 |
+| 84 | tracks, tracks83–84 | 10,000 GPU tracks, ms | 0.318 | 0.242 |
+| 85 | [bench-alpha](../../tools/bench-alpha.rs), alpha85 | 4K RGBA conversion, scalar vs automatic, ms | 3.5706 | 0.3652 |
+
+The layer workload uses 256 unrelated nodes and 128 layers of which 64 are visible. Removing offscreen work did not measurably improve the synchronized tile median in phase 80. Partial damage in 81 did. The atlas files also report cold sheet construction for unique and repeated SVGs. See [the rendering guide](../../docs/rendering.md) for the isolated conversion command. This excludes decode, source restoration and upload. The benchmark compares output bytes before timing.
+
+## Alternating comparison
+
+Run `git worktree add --detach /tmp/canto-compare 3f4a8ae` and `sh comparisons/render/paired.sh /tmp/canto-compare` from the final checkout. Remove that test checkout with `git worktree remove /tmp/canto-compare` afterward. Both binaries are built first. Six rounds alternate execution order between the pre-extraction code and phase 85. [Raw measurements](paired.csv) include the mixed header + 1,000 tiles from bench (paused/running). Each column is a median of the corresponding six run percentiles, in microseconds, including GPU completion.
+
+| Case | Before p50 | After p50 | Before p95 | After p95 |
+| --- | ---: | ---: | ---: | ---: |
+| square | 212.75 | 218.40 | 258.10 | 282.65 |
+| rounded | 138.60 | 182.55 | 171.25 | 249.05 |
+| sparse | 207.35 | 253.60 | 242.30 | 326.10 |
+| moving | 270.15 | 275.05 | 299.15 | 317.75 |
+| display | 1729.55 | 153.50 | 1793.30 | 164.70 |
+| labels | 624.15 | 707.10 | 675.75 | 850.00 |
+| tracks | 230.50 | 239.00 | 517.00 | 393.50 |
+| (paused) | 367.50 | 342.50 | 435.00 | 490.00 |
+| (running) | 255.00 | 258.50 | 287.50 | 348.00 |

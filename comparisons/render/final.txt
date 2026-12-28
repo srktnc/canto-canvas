@@ -1,0 +1,17 @@
+Apple M4 Max / Metal, 1280x800 RGBA8, 1x scale
+10 warmups, 60 samples per row. Wall time in ms, nearest rank.
+Frames include CPU draw, queue submission and GPU wait. No present, vsync or readback.
+
+100 tiles, 106 total nodes
+Operation                                  p50       p95
+Ui::parse (XML + CSS + tree)             0.174     0.186
+Ui::layout (1px width changes)           0.028     0.028
+Forced offscreen frame (paused)          0.357     0.401
+Forced offscreen frame (running)         0.366     0.440
+
+1000 tiles, 1006 total nodes
+Operation                                  p50       p95
+Ui::parse (XML + CSS + tree)             1.076     1.092
+Ui::layout (1px width changes)           0.217     0.221
+Forced offscreen frame (paused)          0.406     0.434
+Forced offscreen frame (running)         0.293     0.326

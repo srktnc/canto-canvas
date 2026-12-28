@@ -94,3 +94,23 @@ These are scoped implementation and validation results on the development branch
 | 70. Portability | Fallible adapter and window initialization, surface restoration and CI | Native recovery through repeatable initializers. Physical loss and browser recovery still require testing. |
 | 71. Conformance | [Computed outcomes and incremental versus fresh layout](tests/css_conformance.rs) | A focused regression suite, with no browser-wide conformance claim. |
 | 72. Production checks | [Public API pipeline](tests/runtime_pipeline.rs), GPU readbacks, doctests and package verification | A stable release requires API review, sustained device tests and distribution signing. |
+
+## Renderer milestones 73–85
+
+See [measurements, commands and caveats](comparisons/render/README.md). Results are local Metal observations. Performance targets remain distinct from shipped functionality.
+
+| Phase | Implementation | Scope |
+| --- | --- | --- |
+| 73 | Architecture review | Rasterizer, Vello, Graphite, GPUI. No cross-engine ranking. |
+| 74 | CPU encoding, fenced frame and resource profiling | GPU timestamps need valid samples from the driver. |
+| 75 | [canto-render](crates/canto-render/src/lib.rs) | Independent instanced wgpu primitive backend. Canvas, graph, font and platform adapters stay in canto-canvas. |
+| 76 | Sparse instance writes | Split a large dirty span around a stable center, at most two writes. |
+| 77 | Batching across UI and display lists | Ordered runs of 16+ compatible fills. Clips and unsupported paints retain vector fallback. |
+| 78 | SDF edge and stroke specialization | Circular radii, isotropic transforms. |
+| 79 | Cached graph schedules and revisions | Retain the latest output schedule. |
+| 80 | Layer visibility and occlusion | Conservative visibility and eight opaque covers per clip. |
+| 81 | Partial GPU compositing | One damage rectangle per retained composite. |
+| 82 | Color glyph atlas | Texture pages for color glyphs alongside FemtoVG's standard text path. |
+| 83 | Vector geometry and sprite batching | Eligible circles, equal-axis ellipses and rounded rects use GPU SDF. SVG files use CPU decode, shared cells and GPU quads. |
+| 84 | Instanced animation strips and CSS step easing | Opt-in endpoint animation. |
+| 85 | In-place alpha conversion | NEON on AArch64, bounded native parallelism for large images, scalar fallback. |

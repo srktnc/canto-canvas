@@ -172,13 +172,15 @@ mod tests {
     fn gutters_copy_corners_and_preserve_neighbors() {
         let mut page = Pixmap::new(7, 6).unwrap();
         let mut map = Pixmap::new(2, 2).unwrap();
-        for (i, p) in map.data_mut().chunks_exact_mut(4).enumerate() {
+        for (i, p) in map.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
             p[3] = i as u8 + 1
         }
         copy_gutter(&mut page, &map, 1, 1);
         let rows: Vec<Vec<_>> = page
             .pixels()
-            .chunks_exact(7)
+            .as_chunks::<7>()
+            .0
+            .iter()
             .map(|row| row.iter().map(|p| p.alpha()).collect())
             .collect();
         assert_eq!(rows[0], [0; 7]);
