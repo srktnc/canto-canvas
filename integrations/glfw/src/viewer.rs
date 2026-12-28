@@ -637,7 +637,7 @@ fn viewport_frames() {
     let mut c = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
     let variant = std::env::var("VIEW_SWATCHES").ok();
-    let path = if matches!(variant.as_deref(), Some("reed" | "playing")) {
+    let path = if matches!(variant.as_deref(), Some("reed" | "playing" | "transition")) {
         "reed.glb"
     } else if variant.as_deref() == Some("finishes") {
         "finishes.glb"
@@ -669,12 +669,15 @@ fn viewport_frames() {
             }
             let start = Instant::now();
             let mut encoder = g.device.create_command_encoder(&Default::default());
-            if variant.as_deref() == Some("playing") {
+            if variant.as_deref() == Some("transition") && i % 30 == 15 {
+                viewer.next_clip();
+            }
+            if matches!(variant.as_deref(), Some("playing" | "transition")) {
                 viewer.model.rig.as_mut().unwrap().advance(1. / 60.);
             }
             if matches!(
                 variant.as_deref(),
-                Some("alpha" | "finishes" | "reed" | "playing")
+                Some("alpha" | "finishes" | "reed" | "playing" | "transition")
             ) {
                 encoder.begin_render_pass(&RenderPassDescriptor {
                     color_attachments: &[Some(RenderPassColorAttachment {
