@@ -52,7 +52,35 @@ See the [paired rendering results](../comparisons/render/README.md#glfw-scene-no
 
 The toolbar also selects the active tool. Camera movement pauses during a drag. An axis nearly aligned with the camera can be hidden. Orbit to separate the handles. Focus loss and framebuffer changes cancel a drag.
 
-The viewer centers the default scene, applies node transforms, and draws static triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient. Materials, textures, animation, skinning and other primitive modes are outside this sample. Picking tests each triangle on the CPU. External buffer references are resolved from the model's directory.
+The viewer centers the default scene, applies node transforms, and draws static triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient for primitives without a material. Animation, skinning and other primitive modes remain outside this sample. Picking tests each triangle on the CPU. External buffer references are resolved from the model's directory.
+
+### Opaque base colors and textures
+
+![UV quadrants on the left, selected coral triangle on the right](glfw/swatches.png)
+
+Run `cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/swatches.gltf`.
+The left panel uses TEXCOORD_1 to sample an embedded image. The right
+panel uses a solid baseColorFactor. Orange marks the selected face.
+The macOS bundle contains this fixture in Contents/Resources.
+
+The loader accepts 8-bit base-color images supported by the glTF importer
+including PNG and JPEG, via data URIs, relative files or GLB buffer views.
+Use trusted files. The size check runs after decoding and allows up to
+8,192 pixels per axis and 16,777,216 pixels in total per image.
+Repeated image references share a GPU texture. Each material uses its
+chosen UV set, S/T wrapping and nearest or linear filtering at level zero.
+Color sampling decodes sRGB before multiplication by the linear factor
+and flat lighting. The result is encoded for the host's UNORM target.
+
+This preview treats all materials as opaque. Alpha masking, blending,
+metallic and roughness maps, normal maps, vertex colors, texture transform
+extensions and mipmaps are not implemented. Missing requested UV sets
+fail the load. Drop failures keep the previous scene. See [measurements](../comparisons/render/README.md#glfw-materials).
+
+Run `python3 tools/check-viewport-materials.py` after building the macOS
+bundle to exercise the three file variants and the missing UV case.
+On other native desktops, supply the GLFW executable path as the first argument.
+
 
 ## Checks
 

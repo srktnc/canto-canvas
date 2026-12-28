@@ -324,3 +324,18 @@ The [viewport probe](viewport.csv) compares 1852c23 and e0e0c6f using the same t
 The new vertex stream adds a four-byte node index per vertex. One storage buffer holds 144 bytes per node. The renderer sends the span from the first to the last changed record in one write and skips unchanged data. The original renderer sent three uniform updates every frame. This tiny fixture measures submission overhead. Large scenes, input latency and picking throughput are outside its scope.
 
 At each revision run `cargo test --manifest-path integrations/glfw/Cargo.toml --release --locked --no-run`. Copy the reported test executable to target/sprint/baked-view and target/sprint/nodes-view respectively in the reporting checkout. Run `python3 comparisons/render/viewport.py` from there. Run `cargo test --manifest-path integrations/glfw/Cargo.toml --release --locked -- --include-ignored --test-threads=1` for the hierarchy, GPU and selection cases.
+
+## GLFW materials
+
+Eight alternating process pairs on Apple M4 Max, Metal, 960 × 540. Release builds use 20 warmups and 120 frames per camera mode. Values below are medians of run percentiles in microseconds including GPU completion. Import, image decoding, uploads at construction, HUD and presentation are excluded.
+
+| Scene | Camera | p50 before / after | p95 before / after |
+| --- | --- | ---: | ---: |
+| [Assembly without materials](fallback.csv) | Static | 177.77 / 170.73 | 238.29 / 210.29 |
+| Assembly without materials | Orbit | 213.69 / 214.94 | 239.46 / 235.50 |
+| [Swatches](swatches.csv) | Static | 183.02 / 176.71 | 225.67 / 213.15 |
+| Swatches | Orbit | 210.75 / 216.90 | 237.90 / 255.69 |
+
+The assembly comparison checks complete RGBA equality at frame 19 in both cases before timing. Swatches compares one mesh rendered with the original height tint against the same geometry with two material runs, a 32 × 32 texture and a solid color. That comparison expects different images. A separate GPU test checks all four quadrants, solid shading and picking across runs. These small scenes do not predict performance on large textured models.
+
+Build the release GLFW test executables as in [the node test](#glfw-scene-nodes), using e0e0c6f for nodes-view and the current checkout for materials-view. Run `python3 comparisons/render/viewport.py fallback` and `python3 comparisons/render/viewport.py swatches` separately.
