@@ -1,0 +1,7 @@
+case,styles,layout_passes,p50_us,p95_us
+single_class,1,0,64.92,95.67
+single_inline,1,0,70.46,80.33
+adjacent_class,2,0,65.46,67.75
+adjacent_inline,2,0,63.17,71.50
+distant_class,1000,0,691.83,767.54
+distant_inline,1000,0,666.96,716.12
