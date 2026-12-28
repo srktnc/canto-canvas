@@ -27,7 +27,7 @@ The default octahedron requires no assets. To inspect a trusted local glTF or GL
 cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/tetrahedron.gltf
 ```
 
-Right-drag to orbit, scroll to zoom, and left-click to highlight the nearest triangle. Click empty space to clear the selection. **Play** also spins the camera. Select a face to reveal local X, Y and Z handles. Each mesh node has an independent pose. Moving, rotating or scaling a parent also transforms its descendants. Changes last for the session and never rewrite the original glTF file.
+Right-drag to orbit, scroll to zoom, and left-click to highlight the nearest triangle. Click empty space to clear the selection. **Play** advances the selected clip or spins the camera when no clip is available. Select a face to reveal local X, Y and Z handles. Each mesh node has an independent pose. Moving, rotating or scaling a parent also transforms its descendants. Changes last for the session and never rewrite the original glTF file.
 
 | Tool | Gesture |
 | --- | --- |
@@ -36,7 +36,7 @@ Right-drag to orbit, scroll to zoom, and left-click to highlight the nearest tri
 | **E** Rotate | Drag across the axis. The top readout shows XYZ Euler angles in degrees. |
 | **R** Scale | Drag along an axis to resize it between 0.05× and 20×. |
 | **Z** / **Y** | Undo or redo a completed gesture. Each node keeps up to 100 changes. |
-| **F** | Reset the active node to its imported pose. |
+| **F** | Reset the active node’s manual offset. |
 | **Esc** | Cancel a drag, or exit when idle. |
 
 ![Two instances of the same mesh with the left node selected](glfw/assembly.png)
@@ -52,7 +52,34 @@ See the [paired rendering results](../comparisons/render/README.md#glfw-scene-no
 
 The toolbar also selects the active tool. Camera movement pauses during a drag. An axis nearly aligned with the camera can be hidden. Orbit to separate the handles. Focus loss and framebuffer changes cancel a drag.
 
-The viewer centers the default scene, applies node transforms, and draws static triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient for primitives without a material. Animation, skinning and other primitive modes remain outside this sample. Opaque-only scenes use CPU ray picking. Scenes with transparency use visible triangle IDs. External buffer references are resolved from the model's directory.
+The viewer centers the default scene, applies node transforms, and draws triangle meshes in a depth-tested WGSL pass. It uses flat shading and a height gradient for primitives without a material. Unskinned opaque scenes use CPU ray picking. Scenes with skinning or transparency use visible triangle IDs. External buffer references are resolved from the model's directory.
+
+### Skinning and local animation
+
+![Reed one second into the Breeze clip](glfw/reed.png)
+
+Run `cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/reed.glb`.
+The generated [Reed fixture](glfw/reed.py) contains 3,840 triangles, three
+joints, smooth vertex weights and two four-second clips. Play and pause
+with the HUD button. Press **N** to switch clips and return to the start.
+Click the time bar to seek. When paused, **comma** and **period** step by
+1/60 second. Use **[** and **]** to select joints and edit them with the
+ordinary handles. Dragging pauses advancement. Manual offsets persist across
+clip changes. The mesh node's own edit acts on the final skinned surface.
+
+The importer reads translation, rotation and scale tracks with STEP, LINEAR
+and CUBICSPLINE interpolation. It supports up to eight influences per vertex
+in JOINTS_0/WEIGHTS_0 and JOINTS_1/WEIGHTS_1. Weights are normalized.
+The viewer samples local poses on the CPU, combines them in scene order and
+applies inverse bind matrices. The GPU blends the resulting joint transforms.
+An unchanged pose skips the palette upload. The skin vertex stream uses
+64 bytes per expanded vertex, including rigid vertices in a mixed scene.
+Both the influence stream and the joint palette are limited to 128 MiB each.
+
+The viewer plays one clip at a time. Morph channels are skipped. It has no
+clip blending or animation export. Joints must belong to the selected scene.
+Transparent sorting uses the primitive's original centroid and can be
+inaccurate during large deformations. See [measurements](../comparisons/render/README.md#glfw-skeletal-animation).
 
 ### Base colors and textures
 

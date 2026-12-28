@@ -396,3 +396,20 @@ Apple M4 Max, Metal, release builds, 960 × 540 without presentation or HUD. Val
 The material attribute stream uses 40 bytes per vertex instead of eight, and the per-node GPU record grows from 144 to 224 bytes. The [conditional sampling experiment](skip-missing.csv) skipped the packed texture lookup for plain factors. Its orbit median increased from 336.02 to 379.67 µs. The final renderer restores the previous uniform sampling path.
 
 Build the release test executables as described under GLFW scene nodes at c2eef7e, 9bd66d6 and fa74dfa. Copy them to target/sprint/flat-view, target/sprint/pbr-view and target/sprint/pbrfast-view. Run `python3 comparisons/render/viewport.py finishes`, then repeat with `swatch-control` and `skip-missing`. To reproduce the front-facing PNG, set CANTO_FINISHES_PREVIEW to an absolute new path and run the ignored finishes_preview test.
+
+## GLFW skeletal animation
+
+The [rest-pose comparison](rig.csv) uses the same Reed GLB in 992187d and 4c93d9a. The original renderer ignores skin data. The second renderer uses the GPU joint palette and visible triangle IDs. The two camera captures at frame 19 matched byte for byte. The [playback comparison](playback.csv) uses 4c93d9a on both sides, advancing the clip by 1/60 second per frame only in the playing variant. Captures must differ. GPU tests separately verify picks against the moving silhouette, joint manipulation and reset, clip changes and seeking.
+
+Apple M4 Max, Metal, release builds, 960 × 540 offscreen. Eight alternating pairs with 20 warmups and 120 forced frames each. Values are medians across run percentiles in microseconds including the completion wait. The test clears color and depth, excludes HUD and presentation, and loads the GLB before timing.
+
+| Comparison | Camera | CPU p50 | Fenced p50 | Fenced p95 |
+| --- | --- | ---: | ---: | ---: |
+| Rigid / skinned | Static | 27.50 / 29.08 | 309.50 / 201.17 | 346.19 / 404.04 |
+| Rigid / skinned | Orbit | 45.65 / 46.77 | 250.21 / 254.44 | 265.38 / 272.79 |
+| Paused / playing | Static | 28.83 / 47.94 | 218.75 / 260.65 | 403.46 / 444.96 |
+| Paused / playing | Orbit | 47.38 / 49.38 | 254.15 / 253.29 | 282.83 / 279.44 |
+
+The fixed-camera times varied widely and the silhouette changes during playback. These measurements do not establish a general speedup. The fixture has three joints, writing 192 bytes per changed palette. It does not represent a crowd or a large rig.
+
+Build the release test executables as in the GLFW scene nodes section, using the two revisions above. Copy them to target/sprint/rigid-view and target/sprint/skinned-view. Run `python3 comparisons/render/viewport.py rig` and `python3 comparisons/render/viewport.py playback`.
