@@ -114,3 +114,12 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 83 | Vector geometry and sprite batching | Eligible circles, equal-axis ellipses and rounded rects use GPU SDF. SVG files use CPU decode, shared cells and GPU quads. |
 | 84 | Instanced animation strips and CSS step easing | Opt-in endpoint animation. |
 | 85 | In-place alpha conversion | NEON on AArch64, bounded native parallelism for large images, scalar fallback. |
+
+## CSS and projection work
+
+| Phase | Verified change | Remaining scope |
+| --- | --- | --- |
+| 86 | Filtered nth-child selectors, specificity and rematching tests | [CSS subset](CSS_SUPPORT.md), no browser-wide parity claim |
+| 87 | Sparse subtree invalidation and transactional local style updates | [CPU measurements](comparisons/style/README.md). Dynamic group discovery can still scan all nodes. |
+| 88 | Inverse root plane projection and GPU UV readback | Nested planes remain affine. Arbitrary 4×4 transforms and intersecting depth surfaces remain open. |
+| 89 | Radial size keywords, explicit axes and four relief borders | Circular border corners. Zero gradient radii simplify to the last stop. |

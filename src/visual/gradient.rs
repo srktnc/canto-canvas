@@ -4,8 +4,76 @@ use std::f32::consts::{FRAC_PI_2, PI, SQRT_2, TAU};
 enum Kind {
     Linear(f32),
     Corner(f32, f32),
-    Radial(bool),
+    Radial(Radial),
     Conic(f32),
+}
+enum Radial {
+    Extent {
+        circle: bool,
+        closest: bool,
+        corner: bool,
+    },
+    Explicit(Length, Length),
+}
+impl Radial {
+    fn parse(raw: &str) -> Result<Self, String> {
+        let mut shape = None;
+        let mut values = vec![];
+        for token in raw.split_ascii_whitespace() {
+            if matches!(token, "circle" | "ellipse") {
+                if shape.replace(token).is_some() {
+                    return Err("duplicate radial shape".into());
+                }
+            } else {
+                values.push(token)
+            }
+        }
+        let size = |v: &str| -> Result<Length, String> {
+            let n = Length::parse(v)?;
+            if n.resolve(1.) < 0. {
+                return Err("negative gradient radius".into());
+            }
+            Ok(n)
+        };
+        match values.as_slice() {
+            [] | ["closest-side" | "closest-corner" | "farthest-side" | "farthest-corner"] => {
+                let extent = values.first().copied().unwrap_or("farthest-corner");
+                Ok(Self::Extent {
+                    circle: shape == Some("circle"),
+                    closest: extent.starts_with("closest"),
+                    corner: extent.ends_with("corner"),
+                })
+            }
+            [v] if shape != Some("ellipse") && !v.ends_with('%') => {
+                let d = size(v)?;
+                Ok(Self::Explicit(d, d))
+            }
+            [x, y] if shape != Some("circle") => Ok(Self::Explicit(size(x)?, size(y)?)),
+            _ => Err(format!("invalid radial dimensions {raw}")),
+        }
+    }
+    fn radii(&self, r: Rect, x: f32, y: f32) -> (f32, f32) {
+        match *self {
+            Self::Explicit(rx, ry) => (rx.resolve(r.w), ry.resolve(r.h)),
+            Self::Extent {
+                circle,
+                closest,
+                corner,
+            } => {
+                let side = if closest { f32::min } else { f32::max };
+                let dx = side(x.abs(), (r.w - x).abs());
+                let dy = side(y.abs(), (r.h - y).abs());
+                match (circle, corner) {
+                    (true, _) => {
+                        let d = if corner { dx.hypot(dy) } else { side(dx, dy) };
+                        (d, d)
+                    }
+                    (false, true) => (dx * SQRT_2, dy * SQRT_2),
+                    (false, false) => (dx, dy),
+                }
+            }
+        }
+    }
 }
 pub(super) struct Gradient {
     kind: Kind,
@@ -55,12 +123,23 @@ impl Gradient {
                 dir
             }
             "radial-gradient" => {
-                if matches!(first, "circle" | "ellipse") {
+                // A color in the first field is already the first stop.
+                let prelude = stops.len() < fields.len()
+                    || first.split_ascii_whitespace().next().is_some_and(|t| {
+                        matches!(
+                            t,
+                            "circle"
+                                | "ellipse"
+                                | "closest-side"
+                                | "closest-corner"
+                                | "farthest-side"
+                                | "farthest-corner"
+                        ) || Length::parse(t).is_ok()
+                    });
+                if prelude {
                     stops = &fields[1..]
-                } else if !first.is_empty() && stops.len() < fields.len() {
-                    return Err(format!("unsupported radial gradient {first}"));
                 }
-                Kind::Radial(first == "circle")
+                Kind::Radial(Radial::parse(if prelude { first } else { "" })?)
             }
             "conic-gradient" => {
                 let mut start = -FRAC_PI_2;
@@ -159,14 +238,11 @@ impl Gradient {
                 let d = r.w.hypot(r.h);
                 linear(x * r.h / d, y * r.w / d)
             }
-            Kind::Radial(circle) => {
-                let (rx, ry) = (x.max(r.w - x), y.max(r.h - y));
-                let (rx, ry) = if circle {
-                    let d = rx.hypot(ry);
-                    (d, d)
-                } else {
-                    (rx * SQRT_2, ry * SQRT_2)
-                };
+            Kind::Radial(ref size) => {
+                let (rx, ry) = size.radii(r, x, y);
+                if rx == 0. || ry == 0. {
+                    return Paint::color(self.stops.last().unwrap().0);
+                }
                 Paint::elliptical_gradient_stops(cx, cy, 0., 0., rx, ry, self.resolve(rx))
             }
             Kind::Conic(a) => Paint::conic_gradient_stops_with_angle(cx, cy, a, self.resolve(1.)),
@@ -197,5 +273,32 @@ mod tests {
         d.set("background","radial-gradient(circle at 20% 30%, #ffffff, #00000000), conic-gradient(from 30deg, #ff0000, #00ff00 90deg, #0000ff)").unwrap();
         assert_eq!(d.backgrounds.len(), 2);
         assert!(d.set("background", "linear-gradient(#ff0000)").is_err());
+    }
+}
+
+#[test]
+fn radial_sizes_resolve_per_axis() {
+    let r = Rect::new(0., 0., 200., 100.);
+    for (name, expected) in [
+        ("circle closest-side", (10., 10.)),
+        ("farthest-side circle", (160., 160.)),
+        ("closest-side", (40., 10.)),
+        ("ellipse farthest-side", (160., 90.)),
+        ("25% 40px", (50., 40.)),
+        ("circle 36px", (36., 36.)),
+    ] {
+        let g = Gradient::parse(&format!("radial-gradient({name} at 20% 10%, red, blue)")).unwrap();
+        let Kind::Radial(size) = g.kind else { panic!() };
+        assert_eq!(size.radii(r, 40., 10.), expected);
+    }
+    for name in [
+        "circle 25%",
+        "circle 20px 40px",
+        "ellipse 10px",
+        "-2px",
+        "ellipse ellipse",
+        "circle closest-side 2px",
+    ] {
+        assert!(Gradient::parse(&format!("radial-gradient({name}, red, blue)")).is_err());
     }
 }

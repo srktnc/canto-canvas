@@ -20,8 +20,19 @@ enum Stroke {
     Dashed,
     Dotted,
     Double,
+    Inset,
+    Outset,
+    Groove,
+    Ridge,
 }
 impl Stroke {
+    fn relief(self) -> bool {
+        matches!(
+            self,
+            Self::Inset | Self::Outset | Self::Groove | Self::Ridge
+        )
+    }
+
     fn parse(v: &str) -> Result<Self, String> {
         match v {
             "solid" => Ok(Self::Solid),
@@ -29,6 +40,10 @@ impl Stroke {
             "dashed" => Ok(Self::Dashed),
             "dotted" => Ok(Self::Dotted),
             "double" => Ok(Self::Double),
+            "inset" => Ok(Self::Inset),
+            "outset" => Ok(Self::Outset),
+            "groove" => Ok(Self::Groove),
+            "ridge" => Ok(Self::Ridge),
             _ => Err(format!("unknown border style {v}")),
         }
     }
@@ -74,7 +89,7 @@ impl Side {
             self.width.unwrap_or(0.)
         }
     }
-    fn draw(self, c: &mut Canvas, r: Rect, radii: [f32; 4], shapes: [Shape; 4]) {
+    fn draw(self, c: &mut Canvas, r: Rect, radii: [f32; 4], shapes: [Shape; 4], side: usize) {
         // Preserve the original one-pixel paint-only border when only a color is set.
         let w = if self.width.is_none() && self.color.is_some() && self.style != Stroke::None {
             1.
@@ -93,6 +108,35 @@ impl Side {
             c.vg.stroke_path(&p, ink)
         };
         match self.style {
+            style if style.relief() => {
+                let base = self.color.unwrap_or_else(Color::white);
+                let upper = matches!(side, 0 | 3);
+                let dark = upper == matches!(style, Stroke::Inset | Stroke::Groove);
+                let bands = if matches!(style, Stroke::Groove | Stroke::Ridge) {
+                    2
+                } else {
+                    1
+                };
+                let thickness = w / bands as f32;
+                for i in 0..bands {
+                    let tint = |v: f32| {
+                        if dark == (i == 0) {
+                            v * 0.65
+                        } else {
+                            v + (1. - v) * 0.35
+                        }
+                    };
+                    let mut band = Paint::color(Color::rgbaf(
+                        tint(base.r),
+                        tint(base.g),
+                        tint(base.b),
+                        base.a,
+                    ));
+                    band.set_line_width(thickness);
+                    line(c, (i as f32 + 0.5) * thickness, &band);
+                }
+                return;
+            }
             Stroke::Dotted => {
                 ink.set_line_dash(&[0.01, w * 2.]);
                 ink.set_line_cap(LineCap::Round);
@@ -249,8 +293,8 @@ impl Border {
     }
     pub fn draw(&self, c: &mut Canvas, r: Rect) {
         let radii = self.radii(r);
-        if self.sides.iter().all(|s| *s == self.sides[0]) {
-            self.sides[0].draw(c, r, radii, self.shapes);
+        if !self.sides[0].style.relief() && self.sides.iter().all(|s| *s == self.sides[0]) {
+            self.sides[0].draw(c, r, radii, self.shapes, 0);
             return;
         }
         let points = [
@@ -270,7 +314,7 @@ impl Border {
             wedge.close();
             c.vg.save();
             c.vg.clip_path(&wedge, FillRule::NonZero);
-            side.draw(c, r, radii, self.shapes);
+            side.draw(c, r, radii, self.shapes, i);
             c.vg.restore();
         }
     }
@@ -288,5 +332,31 @@ mod tests {
         b.set("border-radius", "4px 50%").unwrap();
         assert_eq!(b.widths(), [1., 2., 0., 2.]);
         assert_eq!(b.radii(Rect::new(0., 0., 100., 60.)), [4., 30., 4., 30.]);
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn relief_shading_and_radial_extent_reach_pixels() {
+    use crate::{shader::viewport, snapshot::read_rgba, ui::Ui, window::Gpu};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = viewport(&gpu, &mut c, "relief", 100, 100).unwrap();
+    for style in ["inset", "outset", "groove", "ridge"] {
+        let mut ui=Ui::parse("<Window/>",&format!("Window{{border:12px {style} #888888;background:radial-gradient(circle 20px at center,red,blue)}}")).unwrap();
+        ui.try_layout(100., 100.).unwrap();
+        c.frame(&gpu, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+        let bytes = read_rgba(&gpu, &target).unwrap();
+        let red = |y: usize| bytes[(y * 100 + 50) * 4];
+        assert_eq!(
+            red(2) < red(97),
+            matches!(style, "inset" | "groove"),
+            "{style}"
+        );
+        assert_eq!(
+            red(2).abs_diff(red(9)) > 20,
+            matches!(style, "ridge" | "groove")
+        );
+        assert!(red(50) > 200 && red(75) < 20);
     }
 }
