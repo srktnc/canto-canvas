@@ -8,7 +8,7 @@ use crate::{
     style::Style,
 };
 use femtovg::{FontId, TextContext, TextDecoration};
-use std::{borrow::Cow, cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 use std::{
     collections::HashMap,
     ops::Range,
@@ -177,21 +177,30 @@ enum Case {
 }
 /// Keep source boundaries when uppercasing expands a grapheme (e.g. ß)
 /// or a tab spans several display spaces.
-struct DisplayText<'a> {
-    value: Cow<'a, str>,
+enum DisplayText<'a> {
+    Original(&'a str),
+    Converted(Rc<Conversion>),
+}
+struct Conversion {
+    source: String,
+    value: String,
     offsets: Vec<(usize, usize)>,
 }
 impl DisplayText<'_> {
-    fn source(&self, pos: usize) -> usize {
-        if self.offsets.is_empty() {
-            return pos;
+    fn text(&self) -> &str {
+        match self {
+            Self::Original(text) => text,
+            Self::Converted(c) => &c.value,
         }
-        let i = self
+    }
+    fn source(&self, pos: usize) -> usize {
+        let Self::Converted(c) = self else { return pos };
+        let i = c
             .offsets
             .partition_point(|&(visible, _)| visible <= pos)
             .saturating_sub(1);
-        let (left, start) = self.offsets[i];
-        if let Some(&(right, end)) = self.offsets.get(i + 1)
+        let (left, start) = c.offsets[i];
+        if let Some(&(right, end)) = c.offsets.get(i + 1)
             && pos - left >= right - pos
         {
             return end;
@@ -199,10 +208,8 @@ impl DisplayText<'_> {
         start
     }
     fn visible(&self, pos: usize) -> usize {
-        if self.offsets.is_empty() {
-            return pos;
-        }
-        self.offsets[self
+        let Self::Converted(c) = self else { return pos };
+        c.offsets[c
             .offsets
             .partition_point(|&(_, src)| src <= pos)
             .saturating_sub(1)]
@@ -296,6 +303,7 @@ pub(crate) struct TextStyle {
     ellipsis: bool,
     pub selectable: bool,
     wrap_cache: RefCell<Option<Rc<Wrap>>>,
+    conversion: RefCell<Option<Rc<Conversion>>>,
 }
 
 impl Default for TextStyle {
@@ -322,6 +330,7 @@ impl Default for TextStyle {
             ellipsis: false,
             selectable: true,
             wrap_cache: Default::default(),
+            conversion: Default::default(),
         }
     }
 }
@@ -367,12 +376,14 @@ impl TextStyle {
             max_lines: None,
             block_ellipsis: false,
             wrap_cache: Default::default(),
+            conversion: Default::default(),
             ..self.clone()
         }
     }
 
     pub fn set(&mut self, key: &str, v: &str) -> Result<bool, String> {
         self.wrap_cache.get_mut().take();
+        self.conversion.get_mut().take();
         let invalid = || format!("invalid {key}: {v}");
         match key {
             "font-width" | "font-stretch" => {
@@ -633,10 +644,12 @@ impl TextStyle {
 
     fn display<'a>(&self, source: &'a str) -> DisplayText<'a> {
         if self.case == Case::Original && (self.tabs.is_none() || !source.contains('\t')) {
-            return DisplayText {
-                value: Cow::Borrowed(source),
-                offsets: vec![],
-            };
+            return DisplayText::Original(source);
+        }
+        if let Some(c) = self.conversion.borrow().as_ref()
+            && c.source == source
+        {
+            return DisplayText::Converted(Rc::clone(c));
         }
         let mut value = String::new();
         let mut offsets = vec![];
@@ -658,10 +671,22 @@ impl TextStyle {
             start = g.chars().all(char::is_whitespace);
         }
         offsets.push((value.len(), source.len()));
-        DisplayText {
-            value: Cow::Owned(value),
+        // Bound the source copy and offset storage independently. Different
+        // sources can produce the same display text but distinct byte maps.
+        let retain = source.len() <= 8192 && value.len() <= 8192 && offsets.len() <= 513;
+        let converted = Rc::new(Conversion {
+            source: if retain {
+                source.to_owned()
+            } else {
+                String::new()
+            },
+            value,
             offsets,
+        });
+        if retain {
+            self.conversion.replace(Some(Rc::clone(&converted)));
         }
+        DisplayText::Converted(converted)
     }
     fn leading(&self, size: f32) -> f32 {
         match self.height {
@@ -772,7 +797,7 @@ impl TextStyle {
             return (0., 0.);
         }
         let display = self.display(text);
-        let text = display.value.as_ref();
+        let text = display.text();
         let p = self.paint(fonts, None, size, weight, Color::white());
         let lines = self.lines(fonts, text, &p, max_width);
         let w = lines
@@ -926,7 +951,7 @@ impl TextStyle {
     /// Return the nearest grapheme boundary for selection in logical coordinates.
     pub fn index_at(&self, fonts: &Fonts, r: Rect, text: &str, s: &Style, x: f32, y: f32) -> usize {
         let display = self.display(text);
-        let text = display.value.as_ref();
+        let text = display.text();
         let p = self.paint(fonts, None, s.size, s.weight, s.color);
         let lines = self.positioned(fonts, r, text, &p, s.align);
         let Some(line) = lines
@@ -952,7 +977,7 @@ impl TextStyle {
         selection: Option<Range<usize>>,
     ) {
         let display = self.display(text);
-        let text = display.value.as_ref();
+        let text = display.text();
         let selection = selection.map(|r| display.visible(r.start)..display.visible(r.end));
         let metrics = self.paint(fonts, None, s.size, s.weight, s.color);
         let paint = self.paint(fonts, Some(c), s.size, s.weight, s.color);
@@ -1157,6 +1182,22 @@ mod tests {
         assert_eq!(t.index_at(&fonts, r, text, &s, 999., 0.), 3);
     }
 
+    #[test]
+    fn conversion_keeps_source_boundaries_when_display_text_matches() {
+        let mut style = TextStyle::default();
+        style.set("text-transform", "uppercase").unwrap();
+        let a = style.display("ß");
+        let b = style.display("ss");
+        assert_eq!(a.text(), b.text());
+        assert_eq!((a.source(1), b.source(1)), (2, 1));
+        let again = style.display("ss");
+        assert!(std::ptr::eq(b.text(), again.text()));
+        style.set("text-transform", "lowercase").unwrap();
+        assert_eq!(style.display("ss").text(), "ss");
+        let long = "a".repeat(513);
+        style.display(&long);
+        assert_eq!(style.conversion.borrow().as_ref().unwrap().source, "ss");
+    }
     #[test]
     fn placement_tracks_text_metrics_font_revision_and_bounds() {
         let mut fonts = Fonts::default();
