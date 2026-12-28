@@ -78,12 +78,17 @@ impl Element {
         if !self.children.is_empty()
             || !self.text.is_empty()
             || self.visual.opacity != 1.
-            || self.style.vector.is_some()
             || self.style.hidden
             || self.style.layout.display == taffy::Display::None
             || matches!(self.tag.as_str(), "Canvas" | "Image" | "Slider")
         {
             return None;
+        }
+        if let Some(vector) = &self.style.vector {
+            if self.visual.bg.a != 0. || !self.style.decoration.empty(self.bounds) {
+                return None;
+            }
+            return vector.analytic(self.bounds, &self.tag);
         }
         self.style.decoration.solid_box(self.bounds, self.visual.bg)
     }

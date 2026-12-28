@@ -328,3 +328,30 @@ fn thin_and_thick_sdf_borders_preserve_fill() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn vector_primitive_batch_respects_geometry_and_fallback() {
+    use crate::{paint::Canvas, snapshot::read_rgba, ui::Ui, window::Gpu};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut c, "vectors", 320, 20).unwrap();
+    for (tag, shape, count) in [
+        ("Circle", "cx:50%;cy:50%;r:8px", 16),
+        ("Rect", "rx:5px;ry:5px", 16),
+        ("Ellipse", "cx:50%;cy:50%;rx:8px;ry:6px", 0),
+        ("Circle", "cx:50%;cy:50%;r:8px;stroke:blue", 0),
+    ] {
+        let mut ui = Ui::parse(
+            &format!("<Row>{}</Row>", format!("<{tag}/>").repeat(16)),
+            &format!("Row{{flex-direction:row}}{tag}{{width:20px;height:20px;fill:red;{shape}}}"),
+        )
+        .unwrap();
+        ui.layout(320., 20.);
+        c.frame(&gpu, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+        assert_eq!(c.batch_stats().instances, count);
+        let pixels = read_rgba(&gpu, &target).unwrap();
+        assert_eq!(pixels[(320 * 10 + 10) * 4], 255);
+        assert_eq!(pixels[0], 0);
+    }
+}

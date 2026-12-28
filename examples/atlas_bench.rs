@@ -77,4 +77,23 @@ fn main() {
         });
     });
     atlas.release(&mut c);
+
+    let mut circles=Ui::parse(&format!("<Grid>{}</Grid>","<Circle/>".repeat(512)),
+    "Grid{display:grid;grid-template-columns:repeat(32,32px);grid-auto-rows:32px} Circle{cx:50%;cy:50%;r:14px;fill:#ae99ff}").unwrap();
+    circles.try_layout(1024., 512.).unwrap();
+    for batch in [false, true] {
+        c.set_batching(batch);
+        measure(
+            &gpu,
+            if batch {
+                "512 circles (GPU SDF)"
+            } else {
+                "512 circles (vector path)"
+            },
+            || {
+                c.frame(&gpu, &target, 1., |c, _| circles.draw(c, |_, _| {}));
+            },
+        );
+        assert_eq!(c.batch_stats().instances, if batch { 512 } else { 0 });
+    }
 }

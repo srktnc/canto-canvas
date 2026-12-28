@@ -264,6 +264,48 @@ impl Vector {
             ..self.clone()
         })
     }
+    // Restrict analytic geometry to shapes inside their layout box so damage
+    // tracking and the vector backend agree on the maximum painted bounds.
+    pub(crate) fn analytic(&self, r: Rect, tag: &str) -> Option<crate::paint::SolidBox> {
+        if self.aliased || self.stroke.is_some() || self.markers.iter().any(Option::is_some) {
+            return None;
+        }
+        let mut fill = self.fill?;
+        fill.a *= self.fill_alpha;
+        let g = &self.shape;
+        let rx = g.rx.or(g.ry).unwrap_or_default().resolve(r.w);
+        let ry = g.ry.or(g.rx).unwrap_or_default().resolve(r.h);
+        let (rect, radius) = match tag {
+            "Circle" | "Ellipse" => {
+                let radius = if tag == "Circle" {
+                    g.r.resolve(r.w.hypot(r.h) * std::f32::consts::FRAC_1_SQRT_2)
+                } else if rx == ry {
+                    rx
+                } else {
+                    return None;
+                };
+                let x = g.cx.resolve(r.w);
+                let y = g.cy.resolve(r.h);
+                if radius <= 0. || x < radius || y < radius || x + radius > r.w || y + radius > r.h
+                {
+                    return None;
+                }
+                (
+                    Rect::new(r.x + x - radius, r.y + y - radius, 2. * radius, 2. * radius),
+                    radius,
+                )
+            }
+            "Rect" if rx == ry && g.x.n == 0. && g.y.n == 0. => (r, rx),
+            _ => return None,
+        };
+        Some(crate::paint::SolidBox {
+            rect,
+            radius,
+            fill,
+            stroke: Color::rgba(0, 0, 0, 0),
+            width: 0.,
+        })
+    }
     fn path(&self, r: Rect, tag: &str) -> Option<Path> {
         let mut path = Path::new();
         let g = &self.shape;
