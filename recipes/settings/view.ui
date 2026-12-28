@@ -1,0 +1,10 @@
+<Component theme="dark" props="alerts:bool, sync:bool">
+  <Window>
+    <Text class="cc-heading">Preferences</Text>
+    <Box>
+      <Button id="alerts" role="checkbox" bind-checked="alerts">Notifications</Button>
+      <Button id="sync" role="checkbox" bind-checked="sync">Sync changes</Button>
+    </Box>
+    <Text id="info" if="sync" role="status">Sync enabled</Text>
+  </Window>
+</Component>

@@ -1,0 +1,6 @@
+<Component props="files:strings" theme="light">
+  <Window>
+    <Text class="cc-heading">Export queue</Text>
+    <Button each="file in files" key="file" id="open" on-click="Open">{file}</Button>
+  </Window>
+</Component>

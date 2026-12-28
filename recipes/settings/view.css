@@ -1,0 +1,9 @@
+Window { padding: 24px; gap: 12px }
+Text { height: 36px }
+Box { flex-direction: row; gap: 8px }
+Button { flex: 1; height: 44px; border-radius: 10px; background: var(--cc-panel) }
+Button:checked { background: #21534e }
+@media (max-width: 480px) {
+  Box { flex-direction: column }
+  Button { flex: none }
+}

@@ -1,0 +1,7 @@
+[
+  {"op":"click","id":"alerts"},
+  {"op":"expect","id":"alerts","checked":true},
+  {"op":"focus","id":"sync"},
+  {"op":"key","key":"Enter"},
+  {"op":"expect","id":"info","exists":false}
+]

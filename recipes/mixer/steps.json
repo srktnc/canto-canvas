@@ -1,0 +1,9 @@
+[
+  {"op":"expect","id":"status","exists":false},
+  {"op":"slide","id":"gain","value":0.75},
+  {"op":"expect","id":"reading","text":"Gain 0.75"},
+  {"op":"click","id":"mute"},
+  {"op":"expect","id":"status","text":"Muted"},
+  {"op":"key","key":"Space"},
+  {"op":"expect","id":"status","exists":false}
+]

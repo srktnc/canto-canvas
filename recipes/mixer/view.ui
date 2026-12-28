@@ -1,0 +1,10 @@
+<Component props="gain:f32, muted:bool" theme="dark">
+  <Window>
+    <Text class="cc-heading">Studio output</Text>
+    <Text class="cc-subtle">Monitor level</Text>
+    <Slider id="gain" aria-label="Level" bind-value="gain"/>
+    <Text id="reading">Gain {gain}</Text>
+    <Button id="mute" role="switch" bind-checked="muted">Mute</Button>
+    <Text id="status" if="muted" role="status">Muted</Text>
+  </Window>
+</Component>

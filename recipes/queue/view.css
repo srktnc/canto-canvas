@@ -1,0 +1,4 @@
+Window { padding: 24px; gap: 10px }
+Text { height: 42px }
+Button { height: 44px; background: var(--cc-panel); border: 1px solid var(--cc-edge); border-radius: 8px }
+Button:focus { background: #bed9ff }

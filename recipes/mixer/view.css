@@ -1,0 +1,5 @@
+Window { padding: 28px; gap: 12px }
+Text { height: 30px }
+Slider { height: 32px }
+Button { height: 40px; border-radius: 10px; background: var(--cc-raised) }
+Button:checked { background: #ba435b }

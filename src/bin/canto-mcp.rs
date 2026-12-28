@@ -25,6 +25,7 @@ fn tools() -> Value {
     input["css"] = json!({"type":"string"});
     input["props"] = json!({"type":"object"});
     json!({"tools":[
+        {"name":"canto_recipe","description":"Get a packaged project example with props and replay steps.","inputSchema":{"type":"object","required":["name"],"properties":{"name":{"enum":canto_canvas::compiler::recipes::NAMES}},"additionalProperties":false}},
         {"name":"canto_schema","description":"List Canto elements, control bindings and CSS names.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_validate","description":"Validate inline UI, CSS and optional component props without replacing the current view.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_interact","description":"Drive click, slide, focus, key and expect steps on the current view. Stop at the first failure. Earlier steps persist.","inputSchema":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object","required":["op"],"properties":{"op":{"enum":["click","slide","key","focus","expect"]}}}}},"additionalProperties":false}},
@@ -64,6 +65,10 @@ impl Session {
                     .as_mut()
                     .map(|(program, data)| (&*program, data));
                 return ui.drive(&args["steps"], model);
+            }
+            Some("canto_recipe") => {
+                return canto_canvas::compiler::recipes::recipe(value("name")?)
+                    .ok_or_else(|| "unknown recipe".into());
             }
             Some("canto_schema") => return Ok(schema::catalog()),
             Some("canto_snapshot") => {

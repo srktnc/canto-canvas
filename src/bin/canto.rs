@@ -26,6 +26,7 @@ const HELP: &str = "Canto Canvas
   canto interact VIEW.ui STYLE.css STEPS.json [--props data.json] [--size 960x640]
   canto compare REFERENCE.png ACTUAL.png [--tolerance N] [--max-changed N] [--diff NEW.png]
   canto docs [quick|ui|css|runtime|all|Button|Slider]
+  canto recipe [mixer|queue|settings]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
@@ -307,6 +308,11 @@ fn cli() -> Result<()> {
             println!("{}", tools::View::load(view, css, args)?.interact(steps)?)
         }
         ["compare", reference, actual, args @ ..] => compare::run(reference, actual, args)?,
+        ["recipe"] => println!("{}", serde_json::json!(compiler::recipes::NAMES)),
+        ["recipe", name] => println!(
+            "{}",
+            compiler::recipes::recipe(name).ok_or("unknown recipe")?
+        ),
         ["schema"] => println!("{}", compiler::schema::catalog()),
         ["schema", view, css] => println!(
             "{}",

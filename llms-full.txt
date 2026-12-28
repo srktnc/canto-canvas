@@ -31,6 +31,7 @@ Canto Canvas
   canto interact VIEW.ui STYLE.css STEPS.json [--props data.json] [--size 960x640]
   canto compare REFERENCE.png ACTUAL.png [--tolerance N] [--max-changed N] [--diff NEW.png]
   canto docs [quick|ui|css|runtime|all|Button|Slider]
+  canto recipe [mixer|queue|settings]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]

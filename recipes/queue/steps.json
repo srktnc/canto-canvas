@@ -1,0 +1,6 @@
+[
+  {"op":"key","key":"Tab"},
+  {"op":"key","key":"Tab"},
+  {"op":"expect","id":"@4:open11:Artwork.png","text":"Artwork.png","focused":true},
+  {"op":"key","key":"Enter"}
+]
