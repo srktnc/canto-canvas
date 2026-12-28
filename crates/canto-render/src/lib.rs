@@ -117,6 +117,28 @@ fn changed_range(previous: &[Instance], next: &[Instance]) -> std::ops::Range<us
     first..end
 }
 
+// Avoid a full upload when only opposite ends change. At most two writes,
+// and a single contiguous comparison for the common dense update.
+fn upload_ranges(previous: &[Instance], next: &[Instance]) -> [std::ops::Range<usize>; 2] {
+    let span = changed_range(previous, next);
+    if span.len() >= 128 && span.end <= previous.len() {
+        let mid = span.start + span.len() / 2;
+        let center = mid - 32..mid + 32;
+        if previous[center.clone()] == next[center] {
+            let mut left = mid - 32;
+            let mut right = mid + 32;
+            while left > span.start && previous[left - 1] == next[left - 1] {
+                left -= 1
+            }
+            while right < span.end && previous[right] == next[right] {
+                right += 1
+            }
+            return [span.start..left, right..span.end];
+        }
+    }
+    [span, 0..0]
+}
+
 pub type RunKey = (u64, usize, u32, u32, u32, TextureFormat);
 #[derive(Default)]
 pub struct Boxes {
@@ -227,18 +249,19 @@ impl Boxes {
             queue.write_buffer(&p.uniform, 0, offset.map(f32::to_ne_bytes).as_flattened());
             p.offset = offset;
         }
-        let dirty = if reuse {
-            0..0
-        } else {
-            changed_range(&p.uploaded, &self.data)
-        };
-        let uploaded = dirty.len();
-        if !dirty.is_empty() {
-            queue.write_buffer(
-                &p.buffer,
-                dirty.start as u64 * STRIDE,
-                self.data[dirty].as_flattened().as_flattened(),
-            );
+        let mut uploaded = 0;
+        if !reuse {
+            for dirty in upload_ranges(&p.uploaded, &self.data) {
+                if dirty.is_empty() {
+                    continue;
+                }
+                uploaded += dirty.len();
+                queue.write_buffer(
+                    &p.buffer,
+                    dirty.start as u64 * STRIDE,
+                    self.data[dirty].as_flattened().as_flattened(),
+                );
+            }
         }
         // A retained run uses the same buffer and pipeline even when its
         // parent moves. Record once per instance count, never per frame.
@@ -310,6 +333,29 @@ impl Boxes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sparse_and_dense_writes_reconstruct_instances() {
+        let a = [[0; 4]; WORDS];
+        let b = [[1; 4]; WORDS];
+        let prev = [a; 1000];
+        let mut next = prev;
+        next[0] = b;
+        next[999] = b;
+        assert_eq!(upload_ranges(&prev, &next), [0..1, 999..1000]);
+        for len in [0, 10, 127, 128, 999, 1000] {
+            for stride in [1, 2, 100, 500, 999] {
+                let mut updated = prev;
+                for i in (0..len).step_by(stride) {
+                    updated[i] = b;
+                }
+                let mut replay = prev;
+                for span in upload_ranges(&prev, &updated[..len]) {
+                    replay[span.clone()].copy_from_slice(&updated[span])
+                }
+                assert_eq!(replay, updated)
+            }
+        }
+    }
     #[test]
     fn uploads_only_a_changed_span() {
         let a = [[0; 4]; WORDS];
