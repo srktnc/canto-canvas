@@ -6,6 +6,7 @@ use canto_canvas::editor::Span;
 pub struct Draft {
     pub editors: [Editor; 2],
     pub tab: usize,
+    selected_id: Option<String>,
     pub preview: Ui,
     pub error: Option<String>,
     candidate: Option<Project>,
@@ -59,6 +60,7 @@ impl Draft {
         Ok(Self {
             editors,
             tab: 1,
+            selected_id: None,
             preview: project.view()?,
             candidate: Some(project.clone()),
             boards: project.boards.clone(),
@@ -66,6 +68,33 @@ impl Draft {
         })
     }
 
+    fn reveal(&mut self, id: &str) {
+        if id.is_empty() {
+            return;
+        }
+        self.selected_id = Some(id.into());
+        let xml = self.editors[0].document.text();
+        let range = roxmltree::Document::parse(xml).ok().and_then(|doc| {
+            doc.descendants()
+                .find(|n| n.attribute("id") == Some(id))
+                .map(|n| n.range())
+        });
+        if let Some(range) = range {
+            self.editors[0].document.select(range);
+            self.editors[0].reveal_caret();
+        }
+        let css = self.editors[1].document.text();
+        let selector = format!("#{id}");
+        if let Some((start, _)) = css
+            .match_indices(&selector)
+            .find(|(at, _)| css[at + selector.len()..].trim_start().starts_with('{'))
+        {
+            self.editors[1]
+                .document
+                .select(start..start + selector.len());
+            self.editors[1].reveal_caret();
+        }
+    }
     fn refresh(&mut self, available_assets: usize) {
         let result = Project::from_sources(
             self.editors[0].document.text(),
@@ -102,7 +131,12 @@ impl Studio {
         self.playing = None;
         self.drag = None;
         match Draft::new(&self.project) {
-            Ok(draft) => self.draft = Some(draft),
+            Ok(mut draft) => {
+                if let Some(el) = self.view.elements().get(self.selected + 1) {
+                    draft.selected_id = Some(el.id.clone());
+                }
+                self.draft = Some(draft)
+            }
             Err(e) => self.message = e,
         }
     }
@@ -114,16 +148,48 @@ impl Studio {
             };
             self.playing = None;
             self.checkpoint();
+            let selected = draft.selected_id.as_ref().and_then(|id| {
+                draft
+                    .preview
+                    .elements()
+                    .iter()
+                    .skip(1)
+                    .position(|e| &e.id == id)
+            });
             self.project = project;
+            self.collapsed.clear();
             self.view = draft.preview;
             self.board_index %= self.project.boards.len();
-            self.select(self.selected.min(self.project.layers.len() - 1));
+            self.select(selected.unwrap_or(self.selected.min(self.project.layers.len() - 1)));
             self.scroll = 0;
             self.message = "Applied source changes. Undo restores the previous document.".into();
         }
     }
     pub fn draft_event(&mut self, c: &Canvas, w: &Window, event: &WindowEvent) {
         let Some(draft) = &mut self.draft else { return };
+        if let WindowEvent::CursorMoved { position, .. } = event {
+            let p = position.to_logical::<f32>(w.scale_factor());
+            self.pointer = (p.x, p.y);
+        }
+        if let WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            button: MouseButton::Left,
+            ..
+        } = event
+            && draft.error.is_none()
+            && inside(self.board, self.pointer)
+            && inside(self.viewport, self.pointer)
+            && let Some(i) = draft.preview.inspect_at(
+                (self.pointer.0 - self.board.x) / self.zoom,
+                (self.pointer.1 - self.board.y) / self.zoom,
+            )
+            && i > 0
+        {
+            let id = draft.preview.elements()[i].id.clone();
+            draft.reveal(&id);
+            draft.editors[draft.tab].focus(w, true);
+            return;
+        }
         let active = &mut draft.editors[draft.tab];
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state.is_pressed()
@@ -232,4 +298,28 @@ mod tests {
         s.restore(true);
         assert_eq!(s.project.layers[0].opacity, 1.);
     }
+}
+
+#[test]
+fn source_reordering_keeps_selection_by_id() {
+    let mut studio = Studio::new();
+    studio.begin_source();
+    let draft = studio.draft.as_mut().unwrap();
+    draft.reveal("layer1");
+    assert_eq!(draft.editors[1].document.selected_text(), "#layer1");
+    assert!(
+        draft.editors[0]
+            .document
+            .selected_text()
+            .contains("id=\"layer1\"")
+    );
+    let mut lines: Vec<_> = draft.editors[0].document.text().lines().collect();
+    lines.swap(1, 2);
+    let xml = lines.join("\n");
+    draft.editors[0].document = canto_canvas::editor::Document::new(&xml, true);
+    draft.refresh(0);
+    assert!(draft.error.is_none(), "{:?}", draft.error);
+    studio.apply_source();
+    assert_eq!(studio.selected, 0);
+    assert_eq!(studio.project.layers[0].id.as_deref(), Some("layer1"));
 }
