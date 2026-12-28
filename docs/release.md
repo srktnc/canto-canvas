@@ -32,8 +32,13 @@ Use the [benchmark instructions](../comparisons/README.md) to reproduce the meas
 
 ## Local applications and profiling
 
-On macOS, `python3 tools/macos-bundles.py` builds eighteen applications and places ad-hoc signed bundles under `target/`. The bundles are for the build machine and have no Developer ID signature or Apple notarization. Widget Gallery's workspace tab lists files in the source checkout.
+On macOS, `python3 tools/macos-bundles.py` builds twenty-two applications and places ad-hoc signed bundles under `target/`. The bundles are for the build machine and have no Developer ID signature or Apple notarization. Widget Gallery's workspace tab lists files in the source checkout.
 
 Use `cargo run --release --features profiling --example profile` for synchronized frame timing and the wgpu resource counters available on this adapter. Run `/usr/bin/time -l target/release/examples/profile` on macOS to record peak resident memory for the process. The optional `--timestamps` mode requests two device timestamps around the box render pass. Invalid or missing timestamp pairs prevent GPU-only percentiles from being reported. Metal on the test machine did not return reliable pairs, and HAL byte counters were unavailable. Only synchronized end-to-end CPU plus GPU frame times were used in the comparison.
 
 The archive is prepared with `cargo package --workspace --all-features --locked`. For registry publication, publish canto-core and canto-render first and wait for both exact versions to resolve before publishing canto-canvas. A release candidate is intended for evaluation and API feedback. The 1.0 stable milestone is open pending cross-platform runs and a public API compatibility review.
+
+
+### Targeted Apple bundle checks
+
+Run `python3 tools/macos-bundles.py --only canto-studio examples/curve_studio examples/viewport3d examples/compact examples/dock_windows` to build five locally signed bundles. The script verifies each signature. Run the Studio executable with `--snapshot target/studio-test.png` or pass a PNG path as the first argument to the Curve Studio and Basalt executables. Compare these against docs/studio.png, docs/curve-studio.png and docs/basalt.png respectively. The reference machine had zero changed pixels in all three at native size. Local signing does not provide notarization.

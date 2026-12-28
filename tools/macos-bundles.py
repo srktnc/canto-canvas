@@ -26,6 +26,10 @@ APPS = {
     "examples/materials": "Canto Liquid Light",
     "examples/portable": "Canto Orbit",
     "examples/lab": "Canto Lab",
+    "examples/viewport3d": "Canto Basalt",
+    "examples/curve_studio": "Canto Curve Studio",
+    "examples/compact": "Canto Output",
+    "examples/dock_windows": "Canto Dock",
 }
 
 
@@ -36,12 +40,22 @@ def main():
         subprocess.run(["cargo", "build", "--locked", "--release", "--manifest-path",
                         "integrations/glfw/Cargo.toml", "--target-dir", str(TARGET)], cwd=ROOT, check=True)
         apps = {"canto-glfw": "Canto Viewport"}
+    elif sys.argv[1:2] == ["--only"] and len(sys.argv) > 2:
+        keys = sys.argv[2:]
+        if any(key not in APPS for key in keys):
+            raise SystemExit("Choose from " + ", ".join(APPS))
+        apps = {key: APPS[key] for key in keys}
+        command = ["cargo", "build", "--locked", "--release", "--features",
+                   "desktop,code,audio", "--target-dir", str(TARGET)]
+        for key in apps:
+            command.extend(["--example" if key.startswith("examples/") else "--bin", Path(key).name])
+        subprocess.run(command, cwd=ROOT, check=True)
     elif len(sys.argv) == 1:
         apps = APPS
         subprocess.run(["cargo", "build", "--locked", "--release", "--bins", "--examples",
                     "--features", "desktop,code,audio", "--target-dir", str(TARGET)], cwd=ROOT, check=True)
     else:
-        raise SystemExit("Usage: python3 tools/macos-bundles.py [--viewport]")
+        raise SystemExit("Usage: python3 tools/macos-bundles.py [--viewport | --only canto-studio examples/viewport3d ...]")
     for binary, name in apps.items():
         app = TARGET / (name + ".app")
         contents = app / "Contents"
