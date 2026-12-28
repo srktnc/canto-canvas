@@ -80,6 +80,7 @@ pub struct Canvas {
     queue: wgpu::Queue,
     boxes: boxes::Boxes,
     stats: BatchStats,
+    upload_bytes: u64,
     batch_enabled: bool,
     pub sans: FontId,
     pub serif: FontId,
@@ -114,6 +115,7 @@ impl Canvas {
             queue: queue.clone(),
             boxes: Default::default(),
             stats: Default::default(),
+            upload_bytes: 0,
             batch_enabled: true,
             sans,
             serif,
@@ -260,6 +262,7 @@ impl Canvas {
         let bottom = (((damage.y + damage.h) * scale).ceil() as u32).min(target.height());
         if damage.w <= 0. || damage.h <= 0. || right <= x || bottom <= y {
             self.stats = BatchStats::default();
+            self.upload_bytes = 0;
             return;
         }
         self.render_region(
@@ -297,6 +300,7 @@ impl Canvas {
         }
         self.vg.scale(scale, scale);
         self.stats = BatchStats::default();
+        self.upload_bytes = 0;
         // Give the first real render pass ownership of the clear. This skips
         // an empty vector pass in scenes drawn entirely by instancing.
         self.vg.clear = defer_black.then_some((w, h));
@@ -334,6 +338,10 @@ impl Canvas {
     /// CPU heap capacity of the box renderer's staging and comparison arrays.
     pub fn host_instance_bytes(&self) -> u64 {
         self.boxes.host_instance_bytes()
+    }
+    /// Instance data transferred this frame, excluding uniforms and vector passes.
+    pub fn instance_upload_bytes(&self) -> u64 {
+        self.upload_bytes
     }
     pub fn batch_stats(&self) -> BatchStats {
         self.stats
@@ -412,6 +420,7 @@ impl Canvas {
             (reused, clear),
         );
         self.stats.uploaded_instances += uploaded;
+        self.upload_bytes += self.boxes.last_upload_bytes();
         // Preserve paint order with one submission per run. Empty vector tails
         // do not need a second submit or a GPU wakeup.
         self.queue.submit(vectors.into_iter().chain([boxes]));

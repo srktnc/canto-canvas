@@ -30,13 +30,33 @@ fn main() {
             canto_canvas::paint::Align::Left,
         )
     }
-    println!("case,cpu_p50_us,total_p50_us,total_p95_us,box_draws,uploaded,reused,instance_bytes");
-    for case in ["square", "rounded", "sparse", "moving", "display", "labels"] {
+    let traffic = std::env::args().any(|s| s == "--traffic");
+    println!(
+        "case,cpu_p50_us,total_p50_us,total_p95_us,box_draws,uploaded,reused,instance_bytes{}",
+        if traffic { ",upload_bytes" } else { "" }
+    );
+    for case in if traffic {
+        ["rounded", "sparse", "moving", "opposite", "paint", "mixed"]
+    } else {
+        ["square", "rounded", "sparse", "moving", "display", "labels"]
+    } {
         let motion = "animation:slide 2s linear infinite alternate";
+        let extra = match case {
+            "opposite" => "Box:nth-child(even){animation-direction:alternate-reverse}",
+            "paint" => "Box{animation:tint 1s linear infinite alternate}",
+            "mixed" => {
+                "Box{animation:slide 2s linear infinite alternate,tint 1s linear infinite alternate}"
+            }
+            _ => "",
+        };
         let css = format!(
             "Grid{{display:grid;grid-template-columns:repeat(40,26px);grid-auto-rows:23px;gap:4px}} Box{{background:#ae99ff;border-radius:{}px;{}}} .end{{{}}} @keyframes slide{{from{{transform:translateY(0px)}}to{{transform:translateY(12px)}}}}",
             if case == "square" { 0 } else { 5 },
-            if case == "moving" { motion } else { "" },
+            if matches!(case, "moving" | "opposite") {
+                motion
+            } else {
+                ""
+            },
             if case == "sparse" { motion } else { "" }
         );
         let mut ui = Ui::parse(
@@ -44,7 +64,9 @@ fn main() {
                 "<Grid><Box class='end'/>{}<Box class='end'/></Grid>",
                 "<Box/>".repeat(998)
             ),
-            &css,
+            &format!(
+                "{css} @keyframes tint{{from{{background:red}}to{{background:blue}}}} {extra}"
+            ),
         )
         .unwrap();
         ui.layout(1280., 800.);
@@ -70,14 +92,19 @@ fn main() {
         total.sort_unstable();
         let stats = c.batch_stats();
         println!(
-            "{case},{:.1},{:.1},{:.1},{},{},{},{}",
+            "{case},{:.1},{:.1},{:.1},{},{},{},{}{}",
             cpu[59] as f64 / 1000.,
             total[59] as f64 / 1000.,
             total[113] as f64 / 1000.,
             stats.draws,
             stats.uploaded_instances,
             stats.reused,
-            c.instance_buffer_bytes()
+            c.instance_buffer_bytes(),
+            if traffic {
+                format!(",{}", c.instance_upload_bytes())
+            } else {
+                String::new()
+            }
         );
     }
 }

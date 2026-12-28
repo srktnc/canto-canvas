@@ -151,6 +151,7 @@ pub struct Boxes {
     program: Option<(TextureFormat, wgpu::RenderPipeline)>,
     pipeline: Option<Pipeline>,
     data: Vec<Instance>,
+    upload_bytes: u64,
     #[cfg(feature = "profiling")]
     pub timestamps: Option<(wgpu::QuerySet, wgpu::Buffer)>,
 }
@@ -168,6 +169,10 @@ impl Boxes {
             .map(|pipeline| pipeline.uploaded.capacity() as u64)
             .sum::<u64>();
         (self.data.capacity() as u64 + retained) * STRIDE
+    }
+    /// Instance buffer bytes written by the last draw, excluding uniforms.
+    pub fn last_upload_bytes(&self) -> u64 {
+        self.upload_bytes
     }
     pub fn resident_bytes(&self) -> u64 {
         self.idle_bytes() + self.pipeline.as_ref().map_or(0, |p| p.buffer.size())
@@ -346,6 +351,7 @@ impl Boxes {
             }
         }
         self.data.clear();
+        self.upload_bytes = uploaded as u64 * STRIDE;
         (uploaded, encoder.finish())
     }
 }
