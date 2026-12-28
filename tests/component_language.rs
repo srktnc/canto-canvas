@@ -71,3 +71,29 @@ fn runtime_program_tracks_signals_and_rejects_bad_snapshots() {
     assert!(view.try_sync().unwrap());
     assert_eq!(view.ui.get("msg").unwrap().text, "ready 2");
 }
+
+#[test]
+fn two_way_runtime_bindings_override_old_controls_and_keep_named_events() {
+    use canto_canvas::{compiler::Program, ui::Action};
+    use serde_json::json;
+    let program=Program::parse("<Component props='gain:f32,mute:bool'><Window><Slider id='level' bind-value='gain' on-slide='Adjust'/><Button id='toggle' bind-checked='mute'/></Window></Component>","").unwrap();
+    let mut data = json!({"gain":0.5,"mute":true});
+    let ui = program.render(&data, None).unwrap();
+    assert!(ui.get("toggle").unwrap().checked);
+    let event = program
+        .dispatch(&ui, &mut data, &Action::Slide("level".into(), 0.25))
+        .unwrap();
+    assert_eq!(event.event.as_deref(), Some("Adjust"));
+    assert!(event.changed);
+    program
+        .dispatch(&ui, &mut data, &Action::Click("toggle".into()))
+        .unwrap();
+    assert!(
+        program
+            .dispatch(&ui, &mut data, &Action::Slide("level".into(), f32::NAN))
+            .is_err()
+    );
+    let next = program.render(&data, Some(&ui)).unwrap();
+    assert!(!next.get("toggle").unwrap().checked);
+    assert_eq!(next.get("level").unwrap().value, 0.25);
+}

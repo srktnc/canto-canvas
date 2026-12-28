@@ -1,7 +1,14 @@
 //! Interpreted component snapshots for previews and live applications.
 use super::*;
+use crate::ui::Action;
 use crate::{application::Component, ui::events::Events};
 use serde_json::Value;
+
+#[derive(Default, Debug, PartialEq)]
+pub struct Dispatch {
+    pub changed: bool,
+    pub event: Option<String>,
+}
 
 /// Validated component source. Props are checked before replacing a mounted view.
 pub struct Program {
@@ -75,10 +82,7 @@ impl Program {
         let sheet = Sheet::parse(&self.css)?;
         let mut nodes = vec![];
         for n in doc.descendants().filter(Node::is_element) {
-            if n.has_attribute("if")
-                || n.has_attribute("each")
-                || n.attributes().any(|a| a.name().starts_with("bind-"))
-            {
+            if n.has_attribute("if") || n.has_attribute("each") {
                 return Err("dynamic directives require the generated view".into());
             }
             let depth = n.ancestors().filter(Node::is_element).count() - 1;
@@ -97,7 +101,60 @@ impl Program {
         if let Some(old) = old {
             ui.inherit_state(old)
         }
+        for n in doc.descendants().filter(Node::is_element) {
+            if let Some(el) = n.attribute("id").and_then(|id| ui.get_mut(id)) {
+                if let Some(key) = n.attribute("bind-value") {
+                    el.value = data[key].as_f64().ok_or("invalid slider prop")? as f32;
+                }
+                if let Some(key) = n.attribute("bind-checked") {
+                    el.checked = data[key].as_bool().ok_or("invalid button prop")?;
+                }
+            }
+        }
         Ok(ui)
+    }
+    /// Apply a routed action to the model. Ignore stale, disabled and wrong-kind targets.
+    pub fn dispatch(&self, ui: &Ui, data: &mut Value, action: &Action) -> Result<Dispatch, String> {
+        self.validate(data)?;
+        let (id, tag, bind, event) = match action {
+            Action::Click(id) => (id, "Button", "bind-checked", "on-click"),
+            Action::Slide(id, n) if n.is_finite() => (id, "Slider", "bind-value", "on-slide"),
+            _ => return Err("non-finite slider value".into()),
+        };
+        let doc = Document::parse(&self.xml).map_err(|e| e.to_string())?;
+        if ui.get(id).is_none_or(|el| el.tag != tag) {
+            return Ok(Dispatch::default());
+        }
+        for node in doc
+            .descendants()
+            .filter(|n| n.has_tag_name(tag) && !n.has_attribute("disabled"))
+        {
+            let Some(base) = node.attribute("id") else {
+                continue;
+            };
+            let depth = node.ancestors().filter(|n| n.has_attribute("key")).count();
+            if !(if depth == 0 {
+                id == base
+            } else {
+                row_keys(id, base).is_some_and(|k| k.len() == depth)
+            }) {
+                continue;
+            }
+            let mut result = Dispatch {
+                changed: false,
+                event: node.attribute(event).map(str::to_owned),
+            };
+            if let Some(key) = node.attribute(bind) {
+                let next = match action {
+                    Action::Click(_) => Value::Bool(!data[key].as_bool().ok_or("expected bool")?),
+                    Action::Slide(_, n) => Value::from(*n),
+                };
+                result.changed = data[key] != next;
+                data[key] = next;
+            }
+            return Ok(result);
+        }
+        Ok(Dispatch::default())
     }
     fn interpolate(&self, mut rest: &str, data: &Value) -> Result<String, String> {
         let mut out = String::new();

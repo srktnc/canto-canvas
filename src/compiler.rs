@@ -7,7 +7,7 @@ use crate::{
     ui::Ui,
 };
 use roxmltree::{Document, Node};
-pub use runtime::Program;
+pub use runtime::{Dispatch, Program};
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
