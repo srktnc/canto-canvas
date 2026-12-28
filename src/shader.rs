@@ -360,7 +360,7 @@ impl Shader {
 }
 
 /// A UI render target projected onto a single textured plane. This pass
-/// affects pixels only. Input routing remains in unprojected UI coordinates.
+/// affects pixels only. Use Camera::unproject to route input to the source.
 pub struct ProjectedPlane {
     pass: Shader,
     source: wgpu::Texture,
@@ -374,6 +374,48 @@ pub struct Camera {
     pub depth: f32,
     pub scale: f32,
     pub clear: wgpu::Color,
+}
+impl Camera {
+    /// Map output pixels to source pixels using the current plane projection.
+    /// Returns None outside either surface, behind the camera, or edge-on.
+    pub fn unproject(self, size: [u32; 2], point: [f32; 2]) -> Option<[f32; 2]> {
+        let [w, h] = size.map(|n| n as f32);
+        let [px, py] = point;
+        if !(0. <= px
+            && px < w
+            && 0. <= py
+            && py < h
+            && self.scale > 0.
+            && self.scale.is_finite()
+            && self.focal > 0.
+            && self.focal.is_finite())
+        {
+            return None;
+        }
+        let (sx, cx) = self.rotation[0].sin_cos();
+        let (sy, cy) = self.rotation[1].sin_cos();
+        if (cx * cy).abs() < 1e-6 {
+            return None;
+        }
+        let (u, v) = (px - w * 0.5, py - h * 0.5);
+        // Solve the two homogeneous plane equations from plane.wgsl.
+        let a = cy - u * sy / self.focal;
+        let b = sx * (sy + u * cy / self.focal);
+        let c = -v * sy / self.focal;
+        let d = cx + v * sx * cy / self.focal;
+        let det = a * d - b * c;
+        if det.abs() < 1e-6 {
+            return None;
+        }
+        let k = (1. - self.depth / self.focal) / det;
+        let x = (u * d - v * b) * k;
+        let y = (v * a - u * c) * k;
+        if 1. - (y * sx * cy - x * sy + self.depth) / self.focal <= 0. {
+            return None;
+        }
+        let (x, y) = (x / self.scale + w * 0.5, y / self.scale + h * 0.5);
+        (x >= 0. && x < w && y >= 0. && y < h).then_some([x, y])
+    }
 }
 impl ProjectedPlane {
     /// Recreate if the output texture changes dimensions or format.
@@ -469,3 +511,49 @@ mod tests {
 mod video;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub use video::Video;
+
+#[test]
+#[ignore = "requires a GPU"]
+fn inverse_projection_matches_shader_pixels() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut canvas = Canvas::new(&gpu);
+    let target = viewport(&gpu, &mut canvas, "mapped", 240, 160).unwrap();
+    let plane = ProjectedPlane::new(&gpu, &target).unwrap();
+    let shader = Shader::new(
+        &gpu,
+        "fn shade(uv:vec2f)->vec4f{return vec4f(uv,0.,1.);}",
+        plane.source().format(),
+    )
+    .unwrap();
+    shader
+        .render(&gpu, plane.source(), ShaderParams::default())
+        .unwrap();
+    let camera = Camera {
+        rotation: [0.41, -0.62],
+        focal: 380.,
+        depth: -40.,
+        scale: 0.85,
+        clear: wgpu::Color::TRANSPARENT,
+    };
+    plane.render(&gpu, &target, camera).unwrap();
+    let bytes = crate::snapshot::read_rgba(&gpu, &target).unwrap();
+    for (x, y) in [(80, 58), (118, 79), (159, 97)] {
+        let [u, v] = camera
+            .unproject([240, 160], [x as f32 + 0.5, y as f32 + 0.5])
+            .unwrap();
+        let j = 4 * (240 * y + x);
+        for (actual, expected) in [(bytes[j], u / 240.), (bytes[j + 1], v / 160.)] {
+            assert!(
+                (actual as f32 / 255. - expected).abs() < 0.01,
+                "{actual} vs {expected}"
+            );
+        }
+    }
+    assert_eq!(camera.unproject([240, 160], [0., 0.]), None);
+    for rotation in [[std::f32::consts::FRAC_PI_2, 0.], [0., f32::NAN]] {
+        assert_eq!(
+            Camera { rotation, ..camera }.unproject([240, 160], [120., 80.]),
+            None
+        );
+    }
+}

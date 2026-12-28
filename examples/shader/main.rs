@@ -116,9 +116,18 @@ impl Scene for Aurora {
         match e {
             WindowEvent::CursorMoved { position, .. } => {
                 let size = w.inner_size();
+                let mut point = [position.x as f32, position.y as f32];
+                if self.project
+                    && let Some(camera) = self.ui.projection(self.frame.scale)
+                {
+                    let Some(mapped) = camera.unproject([size.width, size.height], point) else {
+                        return;
+                    };
+                    point = mapped;
+                }
                 self.frame.pointer = [
-                    position.x as f32 / size.width.max(1) as f32,
-                    position.y as f32 / size.height.max(1) as f32,
+                    point[0] / size.width.max(1) as f32,
+                    point[1] / size.height.max(1) as f32,
                 ];
             }
             WindowEvent::KeyboardInput { event, .. }
