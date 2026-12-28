@@ -95,7 +95,114 @@ fn completions(css: bool) -> Vec<Value> {
     }
 }
 
+fn byte_at(text: &str, position: &Value) -> Option<usize> {
+    let row = usize::try_from(position["line"].as_u64()?).ok()?;
+    let col = usize::try_from(position["character"].as_u64()?).ok()?;
+    let line = text.split('\n').nth(row)?;
+    let mut units = 0;
+    let base = line.as_ptr() as usize - text.as_ptr() as usize;
+    for (i, c) in line.char_indices() {
+        if units == col {
+            return Some(base + i);
+        }
+        units += c.len_utf16();
+    }
+    (units == col).then_some(base + line.len())
+}
+fn position(text: &str, byte: usize) -> Value {
+    let prefix = &text[..byte];
+    json!({"line":prefix.bytes().filter(|b|*b==b'\n').count(),"character":prefix.rsplit('\n').next().unwrap_or("").encode_utf16().count()})
+}
+fn symbols(text: &str) -> Vec<(&str, &str, usize)> {
+    let Ok(doc) = roxmltree::Document::parse(text) else {
+        return vec![];
+    };
+    let mut result = vec![];
+    let root = doc.root_element();
+    if !root.has_tag_name("Component") {
+        return result;
+    }
+    if let Some(a) = root.attribute_node("props") {
+        let source = &text[a.range_value()];
+        for field in source.split(',') {
+            if let Some((name, ty)) = field.split_once(':') {
+                let key = name.trim();
+                if !key.is_empty() {
+                    result.push((
+                        key,
+                        ty.trim(),
+                        key.as_ptr() as usize - text.as_ptr() as usize,
+                    ))
+                }
+            }
+        }
+    }
+    for n in root.children().filter(|n| n.has_tag_name("Prop")) {
+        if let (Some(name), Some(ty)) = (n.attribute_node("name"), n.attribute_node("type")) {
+            let name = name.range_value();
+            result.push((&text[name.clone()], &text[ty.range_value()], name.start))
+        }
+    }
+    result
+}
+fn lookup(text: &str, params: &Value, hover: bool) -> Value {
+    let Some(i) = byte_at(text, &params["position"]) else {
+        return Value::Null;
+    };
+    let delimiter = |c: char| !c.is_ascii_alphanumeric() && c != '_';
+    let left = text[..i].rsplit(delimiter).next().unwrap_or("");
+    let right = text[i..].split(delimiter).next().unwrap_or("");
+    let word = &text[i - left.len()..i + right.len()];
+    for (name, ty, start) in symbols(text) {
+        if name == word {
+            if hover {
+                return json!({"contents":{"kind":"plaintext","value":format!("{name}: {ty}")}});
+            }
+            return json!({"uri":params["textDocument"]["uri"],"range":{"start":position(text,start),"end":position(text,start+name.len())}});
+        }
+    }
+    Value::Null
+}
+fn complete(text: &str, params: &Value, css: bool) -> Value {
+    if css {
+        return Value::Array(completions(true));
+    }
+    let Some(i) = byte_at(text, &params["position"]) else {
+        return Value::Array(completions(false));
+    };
+    let prefix = &text[..i];
+    if prefix.rfind("<Style>") > prefix.rfind("</Style>") {
+        return Value::Array(completions(true));
+    }
+    if prefix.rfind('{') > prefix.rfind('}')
+        || prefix
+            .rsplit(['<', '>'])
+            .next()
+            .is_some_and(|s| s.ends_with("=\"") || s.ends_with("='"))
+    {
+        // A partial binding is valid XML text. Attribute edits can temporarily
+        // break XML, so also try the complete opening component tag in isolation.
+        let mut props = symbols(text);
+        let fallback;
+        if props.is_empty()
+            && let Some((header, _)) = text.split_once('>')
+            && header.trim_start().starts_with("<Component")
+        {
+            fallback = format!("{header}/>");
+            props = symbols(&fallback);
+        }
+        return Value::Array(
+            props
+                .into_iter()
+                .map(|(name, ty, _)| json!({"label":name,"kind":6,"detail":ty}))
+                .collect(),
+        );
+    }
+    Value::Array(completions(false))
+}
+
 pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
+    let mut buffers = std::collections::HashMap::<String, String>::new();
     let mut shutting_down = false;
     while let Some(msg) = receive(&mut input)? {
         let method = msg["method"].as_str().unwrap_or_default();
@@ -105,8 +212,8 @@ pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
         let id = &msg["id"];
         let result = match method {
             "initialize" => json!({"capabilities":{
-                "textDocumentSync":{"openClose":true,"change":1},
-                "completionProvider":{"triggerCharacters":["<","-",":"]}
+                "textDocumentSync":{"openClose":true,"change":1},"hoverProvider":true,"definitionProvider":true,
+                "completionProvider":{"triggerCharacters":["<","-",":","{"]}
             },"serverInfo":{"name":"Canto Canvas","version":env!("CARGO_PKG_VERSION")}}),
             "shutdown" => {
                 shutting_down = true;
@@ -119,13 +226,27 @@ pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
                     Err("exit before shutdown".into())
                 };
             }
-            "textDocument/completion" => Value::Array(completions(uri.ends_with(".css"))),
+            "textDocument/completion" => complete(
+                buffers.get(uri).map_or("", String::as_str),
+                params,
+                uri.ends_with(".css"),
+            ),
+            "textDocument/definition" | "textDocument/hover" => {
+                buffers.get(uri).map_or(Value::Null, |text| {
+                    lookup(text, params, method.ends_with("hover"))
+                })
+            }
             "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose" => {
                 let text = if method.ends_with("Open") {
                     doc["text"].as_str()
                 } else {
                     params["contentChanges"][0]["text"].as_str()
                 };
+                if let Some(source) = text {
+                    buffers.insert(uri.into(), source.into());
+                } else {
+                    buffers.remove(uri);
+                }
                 let diagnostics = text.map(|s| diagnostics(uri, s)).unwrap_or_default();
                 send(
                     &mut out,
@@ -187,4 +308,27 @@ mod tests {
     fn rejects_invalid_content_length() {
         assert!(run("Content-Length: 9876543210\r\n\r\n".as_bytes(), vec![]).is_err());
     }
+}
+
+#[test]
+fn prop_locations_use_utf16_and_completion_uses_context() {
+    let text = "<Component props='gain:f32'><Prop name='title' type='String'/><Text>💡{gain}</Text></Component>";
+    let start = text.rfind("gain").unwrap();
+    let params = json!({"textDocument":{"uri":"file:///app.ui"},"position":position(text,start+1)});
+    assert_eq!(
+        lookup(text, &params, false)["range"]["start"],
+        position(text, text.find("gain").unwrap())
+    );
+    assert_eq!(
+        lookup(text, &params, true)["contents"]["value"],
+        "gain: f32"
+    );
+    assert_eq!(complete(text, &params, false)[1]["label"], "title");
+    assert_eq!(
+        byte_at(
+            text,
+            &json!({"line":0,"character":text.find('💡').unwrap()+1})
+        ),
+        None
+    );
 }
