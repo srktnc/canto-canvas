@@ -257,13 +257,16 @@ impl Transform {
         let (x, y) = origin.point(r);
         let [a, b, c, d] = self.linear;
         let [u, v, w, z] = self.relative;
+        let tx = x + self.x + u * r.w + w * r.h;
+        let ty = y + self.y + v * r.w + z * r.h;
+        // Preserve the origin-relative rounding of the general composition.
+        if self.angle == 0. && self.scale == 1. && self.linear == [1., 0., 0., 1.] {
+            return Transform2D::translation(tx - x, ty - y);
+        }
         let mut m = Transform2D::translation(-x, -y) * Transform2D::new(a, b, c, d, 0., 0.);
         m.scale(self.scale, self.scale);
         m.rotate(self.angle);
-        m.translate(
-            x + self.x + u * r.w + w * r.h,
-            y + self.y + v * r.w + z * r.h,
-        );
+        m.translate(tx, ty);
         m
     }
 }
@@ -337,5 +340,26 @@ mod tests {
         check(skew.matrix(r).transform_point(70., 60.), 72., 62.);
         let t = Transform::parse("scaleX(2) translateY(25%) rotateZ(1turn)").unwrap();
         check(t.matrix(r).transform_point(70., 60.), 70., 75.);
+    }
+}
+
+#[test]
+fn translation_preserves_origin_rounding_and_relative_offsets() {
+    let origin = Origin::parse("25% 75%").unwrap();
+    let t = Transform {
+        x: 1.33,
+        y: -0.3,
+        relative: [0.2, 0.125, 0.6, -0.7],
+        ..Default::default()
+    };
+    for x in [0., 1000., 1e7] {
+        let r = Rect::new(x, -x, 41., 73.);
+        let (a, b) = origin.point(r);
+        let mut expected = Transform2D::translation(-a, -b);
+        expected.translate(
+            a + t.x + 0.2 * r.w + 0.6 * r.h,
+            b + t.y + 0.125 * r.w - 0.7 * r.h,
+        );
+        assert_eq!(t.around(r, origin), expected);
     }
 }
