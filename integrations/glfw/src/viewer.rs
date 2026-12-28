@@ -248,3 +248,51 @@ mod tests {
         }
     }
 }
+
+#[test]
+#[ignore = "release benchmark on a GPU"]
+fn viewport_frames() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut c = Canvas::new(&g);
+    let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
+    let mut viewer = Viewer::new(
+        &g.device,
+        Viewport3D::FORMAT,
+        crate::model::load(std::path::Path::new("assembly.gltf")).unwrap(),
+    );
+    for orbit in [false, true] {
+        let mut cpu = Vec::new();
+        let mut total = Vec::new();
+        for i in 0..140 {
+            if orbit {
+                viewer.yaw = i as f32 * 0.01;
+            }
+            let start = Instant::now();
+            let mut encoder = g.device.create_command_encoder(&Default::default());
+            viewer.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+            g.queue.submit([encoder.finish()]);
+            let encoded = start.elapsed();
+            g.device.poll(PollType::wait_indefinitely()).unwrap();
+            if i >= 20 {
+                total.push(start.elapsed().as_secs_f64() * 1e6);
+                cpu.push(encoded.as_secs_f64() * 1e6);
+            }
+            if i == 19
+                && let Some(prefix) = std::env::var_os("VIEW_CAPTURE")
+            {
+                std::fs::write(
+                    format!("{}-{orbit}.rgba", prefix.to_string_lossy()),
+                    target.read_rgba(&g).unwrap(),
+                )
+                .unwrap();
+            }
+        }
+        cpu.sort_by(f64::total_cmp);
+        total.sort_by(f64::total_cmp);
+        println!(
+            "frames,{orbit},{:.3},{:.3},{:.3}",
+            cpu[59], total[59], total[113]
+        );
+    }
+}
