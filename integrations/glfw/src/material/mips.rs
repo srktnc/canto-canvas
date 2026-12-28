@@ -80,6 +80,67 @@ impl Pyramid {
     }
 }
 
+// For small power-of-two base colors the upload is cheaper than creating
+// an extra pipeline. A one-texel axis repeats its only sample.
+pub(super) fn append_small(data: &mut Vec<u8>, mut w: usize, mut h: usize) {
+    debug_assert!(w.is_power_of_two() && h.is_power_of_two());
+    static DECODE: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let s = i as f32 / 255.;
+            if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    let lut = &*DECODE;
+    let mut offset = 0;
+    data.reserve(data.len());
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let dx = if w > 1 { 4 } else { 0 };
+        let dy = if h > 1 { 4 * w } else { 0 };
+        for y in 0..nh {
+            for x in 0..nw {
+                let a = offset + 8 * (y * w + x);
+                let samples = [a, a + dx, a + dy, a + dx + dy];
+                for channel in 0..3 {
+                    let v = samples
+                        .iter()
+                        .map(|&i| lut[data[i + channel] as usize])
+                        .sum::<f32>()
+                        * 0.25;
+                    let s = if v <= 0.0031308 {
+                        12.92 * v
+                    } else {
+                        1.055 * v.powf(1. / 2.4) - 0.055
+                    };
+                    data.push((s * 255.).round() as u8);
+                }
+                let alpha = samples.iter().map(|&i| u16::from(data[i + 3])).sum::<u16>();
+                data.push(((alpha + 2) / 4) as u8);
+            }
+        }
+        offset += 4 * w * h;
+        (w, h) = (nw, nh);
+    }
+}
+
+#[test]
+fn small_chains_keep_linear_color_alpha_and_thin_axes() {
+    for (w, h) in [(1, 8), (8, 1), (4, 8), (16, 2), (2, 2)] {
+        let mut data = [0, 0, 0, 0, 255, 255, 255, 255].repeat(w * h / 2);
+        append_small(&mut data, w, h);
+        assert_eq!(&data[data.len() - 4..], &[188, 188, 188, 128]);
+        assert!(
+            data[w * h * 4..]
+                .chunks_exact(4)
+                .all(|p| p == [188, 188, 188, 128])
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

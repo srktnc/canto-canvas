@@ -6,9 +6,11 @@ from pathlib import Path
 from statistics import median
 import subprocess
 import tempfile
+import sys
 
 root = Path(__file__).resolve().parents[2]
-versions = ("baselevel", "pyramid")
+versions = tuple(sys.argv[1:]) or ("baselevel", "pyramid")
+if len(versions)!=2: raise SystemExit("pass two executable prefixes")
 
 def run(version, prefix=None):
     env = dict(os.environ, VIEW_SWATCHES="filtering")
@@ -42,15 +44,18 @@ with tempfile.TemporaryDirectory() as tmp:
             if min(max(b[p:p+3]) for p in offsets)<30:
                 raise ValueError("sample outside panel")
             changed = sum(a[p:p+4]!=b[p:p+4] for p in offsets)
-            if (left==350 and changed) or (left==525 and changed<len(offsets)//2):
+            max_delta=max(abs(a[p+c]-b[p+c]) for p in offsets for c in range(4))
+            if (left==350 and changed) or (left==525 and
+                (changed<len(offsets)//2 if versions[0]=="baselevel" else max_delta>4)):
                 raise ValueError((orbit,left,changed))
-            print("orbit",orbit,"x",left,"changed",changed)
+            print("orbit",orbit,"x",left,"changed",changed,"max delta",max_delta)
 
 results=[]
 for i in range(8):
     for version in versions if i%2==0 else versions[::-1]:
         results.extend([i+1,version,*r] for r in run(version))
-with Path(__file__).with_suffix(".csv").open("w") as dst:
+name="filtering" if len(sys.argv)==1 else versions[1]+"-filtering"
+with Path(__file__).with_name(name+".csv").open("w") as dst:
     out=csv.writer(dst,lineterminator="\n")
     out.writerow(["round","version","setup_us","orbit","cpu_p50_us","total_p50_us","total_p95_us"])
     out.writerows(results)

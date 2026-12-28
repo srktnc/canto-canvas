@@ -121,26 +121,31 @@ impl Image {
         })
     }
     fn upload(
-        &self,
+        mut self,
         device: &Device,
         queue: &Queue,
-        pyramid: Option<&mut mips::Pyramid>,
+        mipmapped: bool,
+        pyramid: &mut Option<mips::Pyramid>,
     ) -> TextureView {
         let size = Extent3d {
             width: self.width,
             height: self.height,
             depth_or_array_layers: 1,
         };
-        let levels = if pyramid.is_some() {
+        let levels = if mipmapped {
             size.max_mips(TextureDimension::D2)
         } else {
             1
         };
         let mut usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
-        if levels > 1 {
+        let small = levels > 1
+            && self.width.max(self.height) <= 128
+            && self.width.is_power_of_two()
+            && self.height.is_power_of_two();
+        if levels > 1 && !small {
             usage |= TextureUsages::RENDER_ATTACHMENT;
         }
-        let tex = device.create_texture(&TextureDescriptor {
+        let desc = TextureDescriptor {
             label: Some("glTF base color"),
             size,
             mip_level_count: levels,
@@ -150,7 +155,21 @@ impl Image {
             usage,
             texture_binding_view_dimension: None,
             view_formats: &[],
-        });
+        };
+        if levels == 1 || small {
+            if small {
+                mips::append_small(&mut self.rgba, self.width as usize, self.height as usize);
+            }
+            return device
+                .create_texture_with_data(
+                    queue,
+                    &desc,
+                    util::TextureDataOrder::LayerMajor,
+                    &self.rgba,
+                )
+                .create_view(&Default::default());
+        }
+        let tex = device.create_texture(&desc);
         queue.write_texture(
             tex.as_image_copy(),
             &self.rgba,
@@ -161,9 +180,9 @@ impl Image {
             },
             size,
         );
-        if let Some(builder) = pyramid {
-            builder.generate(device, &tex);
-        }
+        pyramid
+            .get_or_insert_with(|| mips::Pyramid::new(device))
+            .generate(device, &tex);
         tex.create_view(&Default::default())
     }
 }
@@ -233,8 +252,7 @@ impl Materials {
         let mut views = HashMap::new();
         for (id, img) in self.images.drain() {
             let generate = mip_images.contains(&id) && img.width.max(img.height) > 1;
-            let builder = generate.then(|| pyramid.get_or_insert_with(|| mips::Pyramid::new(d)));
-            views.insert(id, img.upload(d, q, builder));
+            views.insert(id, img.upload(d, q, generate, &mut pyramid));
         }
         if let Some(builder) = pyramid {
             builder.submit(q);
@@ -244,7 +262,7 @@ impl Materials {
             height: 1,
             rgba: vec![255; 4],
         }
-        .upload(d, q, None);
+        .upload(d, q, false, &mut None);
         let layout = pipeline.get_bind_group_layout(1);
         let mut groups = HashMap::new();
         for (id, base) in self.entries {
