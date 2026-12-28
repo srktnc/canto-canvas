@@ -323,7 +323,15 @@ mod tests {
                 .draw(&g.device, &g.queue, &mut encoder, target, false);
             g.queue.submit([encoder.finish()]);
             let size = Vec2::new(target.width() as f32, target.height() as f32) / scale;
-            self.viewer.press(size * 0.5, size);
+            let cursor = if self.viewer.model.nodes.len() > 1 {
+                let triangle = self.viewer.model.faces[0];
+                let center = triangle.into_iter().sum::<Vec3>() / 3.;
+                let ndc = self.viewer.camera.project_point3(center).truncate();
+                (ndc * Vec2::new(0.5, -0.5) + Vec2::splat(0.5)) * size
+            } else {
+                size * 0.5
+            };
+            self.viewer.press(cursor, size);
             assert!(self.viewer.selected.is_some());
             let mut encoder = g.device.create_command_encoder(&Default::default());
             self.viewer
@@ -337,10 +345,18 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU"]
     fn selected_mesh_preview() {
-        let faces = crate::model::load(std::path::Path::new("tetrahedron.gltf")).unwrap();
-        let output = std::env::var_os("CANTO_PREVIEW").map(std::path::PathBuf::from);
+        preview("tetrahedron.gltf", "CANTO_PREVIEW")
+    }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn selected_assembly_preview() {
+        preview("assembly.gltf", "CANTO_ASSEMBLY_PREVIEW")
+    }
+    fn preview(name: &str, variable: &str) {
+        let faces = crate::model::load(std::path::Path::new(name)).unwrap();
+        let output = std::env::var_os(variable).map(std::path::PathBuf::from);
         let file = output.clone().unwrap_or_else(|| {
-            std::env::temp_dir().join(format!("canto-preview-{}.png", std::process::id()))
+            std::env::temp_dir().join(format!("canto-preview-{name}-{}.png", std::process::id()))
         });
         canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
             viewer: Viewer::new(&g.device, TextureFormat::Rgba8Unorm, faces),

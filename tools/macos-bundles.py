@@ -78,7 +78,8 @@ def main():
         resources = contents / "Resources"
         resources.mkdir(exist_ok=True)
         if binary == "canto-glfw":
-            shutil.copy2(ROOT / "integrations/glfw/tetrahedron.gltf", resources)
+            for scene in ("tetrahedron.gltf", "assembly.gltf"):
+                shutil.copy2(ROOT / "integrations/glfw" / scene, resources)
         for license_path in ["LICENSE-MIT", "LICENSE-APACHE", "fonts/inter.txt", "fonts/dmserifdisplay.txt"]:
             shutil.copy2(ROOT / license_path, resources)
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)

@@ -311,3 +311,16 @@ python3 comparisons/render/scroll.py culled lazy
 python3 comparisons/render/scroll.py all rows
 cargo test --lib ui::rows -- --include-ignored --test-threads=1
 ```
+
+## GLFW scene nodes
+
+The [viewport probe](viewport.csv) compares 1852c23 and e0e0c6f using the same two-instance assembly, eight faces in total. Before the timed runs, the script checks complete RGBA equality at frame 19 of the stationary and orbit cases with no edits. Each test runs on a 960 × 540 Metal texture without presentation or HUD. The pass loads the prior color target and clears depth. Eight alternating pairs on one Apple M4 Max, release builds, 20 warmups then 120 samples. All values are medians across runs in microseconds.
+
+| Camera | CPU p50 before / after | Fenced p50 before / after | Fenced p95 before / after |
+| --- | ---: | ---: | ---: |
+| Static | 41.67 / 18.02 | 223.42 / 169.81 | 322.17 / 217.52 |
+| Orbit | 41.54 / 35.85 | 220.08 / 209.42 | 260.08 / 254.58 |
+
+The new vertex stream adds a four-byte node index per vertex. One storage buffer holds 144 bytes per node. The renderer sends the span from the first to the last changed record in one write and skips unchanged data. The original renderer sent three uniform updates every frame. This tiny fixture measures submission overhead. Large scenes, input latency and picking throughput are outside its scope.
+
+At each revision run `cargo test --manifest-path integrations/glfw/Cargo.toml --release --locked --no-run`. Copy the reported test executable to target/sprint/baked-view and target/sprint/nodes-view respectively in the reporting checkout. Run `python3 comparisons/render/viewport.py` from there. Run `cargo test --manifest-path integrations/glfw/Cargo.toml --release --locked -- --include-ignored --test-threads=1` for the hierarchy, GPU and selection cases.

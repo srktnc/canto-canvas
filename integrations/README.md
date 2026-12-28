@@ -27,16 +27,28 @@ The default octahedron requires no assets. To inspect a trusted local glTF or GL
 cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/tetrahedron.gltf
 ```
 
-Right-drag to orbit, scroll to zoom, and left-click to highlight the nearest triangle. Click empty space to clear the selection. **Play** also spins the camera. Select a face to reveal local X, Y and Z handles. The entire normalized mesh moves as a single object. Changes last for the session and never rewrite the original glTF file.
+Right-drag to orbit, scroll to zoom, and left-click to highlight the nearest triangle. Click empty space to clear the selection. **Play** also spins the camera. Select a face to reveal local X, Y and Z handles. Each mesh node has an independent pose. Moving, rotating or scaling a parent also transforms its descendants. Changes last for the session and never rewrite the original glTF file.
 
 | Tool | Gesture |
 | --- | --- |
+| **[** / **]** | Cycle through scene nodes in preorder, including parents without geometry. |
 | **W** Move | Drag a colored handle along the projected axis. |
 | **E** Rotate | Drag across the axis. The top readout shows XYZ Euler angles in degrees. |
 | **R** Scale | Drag along an axis to resize it between 0.05× and 20×. |
-| **Z** / **Y** | Undo or redo a completed gesture. Holds up to 100 changes. |
-| **F** | Reset the model pose, including when the model is offscreen. |
+| **Z** / **Y** | Undo or redo a completed gesture. Each node keeps up to 100 changes. |
+| **F** | Reset the active node to its imported pose. |
 | **Esc** | Cancel a drag, or exit when idle. |
+
+![Two instances of the same mesh with the left node selected](glfw/assembly.png)
+
+Try `cargo run --manifest-path integrations/glfw/Cargo.toml -- integrations/glfw/assembly.gltf`.
+Select Left or Right to edit one instance. Use the bracket keys to select
+Assembly and move both. The macOS bundle includes this file in Contents/Resources.
+Position values are offsets along the imported axes in normalized scene units.
+Rotation and scale are relative to the imported pose. Collapsed source axes
+use a scene-aligned frame at the imported pivot. A fresh load starts a new
+history. The importer limits hierarchy depth to 128 and node count to 65,536.
+See the [paired rendering results](../comparisons/render/README.md#glfw-scene-nodes).
 
 The toolbar also selects the active tool. Camera movement pauses during a drag. An axis nearly aligned with the camera can be hidden. Orbit to separate the handles. Focus loss and framebuffer changes cancel a drag.
 
