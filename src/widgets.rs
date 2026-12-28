@@ -57,6 +57,9 @@ pub struct Widgets {
     click: Option<Target>,
     focus: Option<Target>,
     popup: Option<u64>,
+    highlight: usize,
+    menu_len: usize,
+    page: usize,
     shift: bool,
     step: i32,
     drag: Option<Target>,
@@ -68,6 +71,7 @@ struct Menu {
     anchor: Rect,
     items: Vec<String>,
     current: usize,
+    first: usize,
 }
 
 impl Widgets {
@@ -141,6 +145,52 @@ impl Widgets {
         };
         self.focus = Some(self.hits[next].key);
     }
+    /// Route logical keyboard input without requiring a native window.
+    pub fn key(&mut self, key: NamedKey, shift: bool, repeat: bool) -> bool {
+        self.shift = shift;
+        if let Some(id) = self.popup {
+            let last = self.menu_len.saturating_sub(1);
+            match key {
+                NamedKey::Home => self.highlight = 0,
+                NamedKey::End => self.highlight = last,
+                NamedKey::ArrowDown => self.highlight = (self.highlight + 1).min(last),
+                NamedKey::ArrowUp => self.highlight = self.highlight.saturating_sub(1),
+                NamedKey::PageDown => {
+                    self.highlight = self.highlight.saturating_add(self.page).min(last)
+                }
+                NamedKey::PageUp => self.highlight = self.highlight.saturating_sub(self.page),
+                NamedKey::Enter | NamedKey::Space if !repeat => {
+                    self.click = Some((id, self.highlight + 1))
+                }
+                NamedKey::Escape | NamedKey::Tab => {
+                    self.popup = None;
+                    self.click = None;
+                    self.focus = Some((id, 0));
+                    self.hits.retain(|hit| hit.key.0 != id || hit.key.1 == 0);
+                    if key == NamedKey::Tab {
+                        self.next_focus()
+                    }
+                }
+                _ => return false,
+            }
+            return true;
+        }
+        match key {
+            NamedKey::Tab => self.next_focus(),
+            NamedKey::Escape => self.clear_focus(),
+            NamedKey::Enter | NamedKey::Space if self.focus.is_some() && !repeat => {
+                self.click = self.focus
+            }
+            NamedKey::ArrowRight | NamedKey::ArrowUp if self.focus.is_some() => {
+                self.step = self.step.saturating_add(1)
+            }
+            NamedKey::ArrowLeft | NamedKey::ArrowDown if self.focus.is_some() => {
+                self.step = self.step.saturating_sub(1)
+            }
+            _ => return false,
+        }
+        true
+    }
     pub fn event(&mut self, w: &Window, event: &WindowEvent) -> bool {
         let used = match event {
             WindowEvent::ModifiersChanged(m) => {
@@ -174,26 +224,30 @@ impl Widgets {
                 self.drag = None;
                 false
             }
+            WindowEvent::MouseWheel { delta, .. } if self.popup.is_some() => {
+                let y = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, v) => *v,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                };
+                if y == 0. {
+                    return false;
+                }
+                self.key(
+                    if y > 0. {
+                        NamedKey::ArrowUp
+                    } else {
+                        NamedKey::ArrowDown
+                    },
+                    false,
+                    false,
+                )
+            }
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
-                match event.logical_key {
-                    Key::Named(NamedKey::Tab) => self.next_focus(),
-                    Key::Named(NamedKey::Escape) => self.clear_focus(),
-                    Key::Named(NamedKey::Enter | NamedKey::Space)
-                        if self.focus.is_some() && !event.repeat =>
-                    {
-                        self.click = self.focus
-                    }
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp)
-                        if self.focus.is_some() =>
-                    {
-                        self.step += 1
-                    }
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown)
-                        if self.focus.is_some() =>
-                    {
-                        self.step -= 1
-                    }
-                    _ => return false,
+                let Key::Named(key) = event.logical_key else {
+                    return false;
+                };
+                if !self.key(key, self.shift, event.repeat) {
+                    return false;
                 }
                 true
             }
@@ -526,6 +580,7 @@ impl Panel<'_> {
             self.state.popup = if self.state.popup == Some(id) {
                 None
             } else {
+                self.state.highlight = *value;
                 Some(id)
             };
         }
@@ -533,7 +588,9 @@ impl Panel<'_> {
             && key == id
             && index > 0
         {
-            *value = index - 1;
+            if index <= items.len() {
+                *value = index - 1;
+            }
             self.state.popup = None;
             self.state.focus = Some((id, 0));
         }
@@ -567,10 +624,26 @@ impl Panel<'_> {
         ink.set_line_width(1.6);
         self.canvas.vg.stroke_path(&p, &ink);
         if open {
+            let space = (r.y - self.area.y).max(self.area.y + self.area.h - r.y - r.h);
+            let count = (((space - 12.) / 34.).floor() as usize)
+                .clamp(1, 10)
+                .min(items.len());
+            self.state.highlight = self.state.highlight.min(items.len() - 1);
+            self.state.menu_len = items.len();
+            self.state.page = count;
+            let first = self
+                .state
+                .highlight
+                .saturating_sub(count / 2)
+                .min(items.len() - count);
             self.state.menu = Some(Menu {
                 id,
                 anchor: r,
-                items: items.iter().map(|s| s.to_string()).collect(),
+                first,
+                items: items[first..first + count]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
                 current: *value,
             });
         }
@@ -622,14 +695,19 @@ impl Panel<'_> {
             } else {
                 a.y + a.h + 4.
             };
+            let y = y.clamp(
+                self.area.y,
+                (self.area.y + self.area.h - h).max(self.area.y),
+            );
             let rect = Rect::new(a.x, y, a.w, h);
             self.fill(rect, 10., Color::hex("48465e"));
             self.fill(rect.inset(1.), 9., self.theme.panel);
             for (i, label) in menu.items.iter().enumerate() {
                 let r = Rect::new(a.x + 4., y + 4. + i as f32 * 34., a.w - 8., 34.);
-                let id = (menu.id, i + 1);
+                let index = menu.first + i;
+                let id = (menu.id, index + 1);
                 self.hit(id, r);
-                if self.hot(id, r) {
+                if index == self.state.highlight || self.hot(id, r) {
                     self.fill(r, 6., self.theme.hover)
                 }
                 self.text(
@@ -639,7 +717,7 @@ impl Panel<'_> {
                         ..r
                     },
                     label,
-                    if i == menu.current {
+                    if index == menu.current {
                         self.theme.accent
                     } else {
                         self.theme.ink
@@ -705,3 +783,41 @@ pub mod graph;
 
 mod docking;
 pub use docking::{DockLayout, Placement};
+
+#[test]
+#[ignore = "requires a GPU"]
+fn large_menu_navigation_is_bounded_and_cancelable() {
+    use crate::{shader::viewport, window::Gpu};
+    let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&g);
+    let target = viewport(&g, &mut c, "menu", 240, 240).unwrap();
+    let mut w = Widgets::default();
+    let mut selected = 0;
+    let items = vec!["item"; 10000];
+    let mut draw = |w: &mut Widgets, value: &mut usize| {
+        c.frame(&g, &target, 1., |c, area| {
+            w.draw(c, area, |p| {
+                p.dropdown(7, Rect::new(8., 8., 180., 32.), &items, value);
+            })
+        })
+    };
+    draw(&mut w, &mut selected);
+    for key in [NamedKey::Tab, NamedKey::Enter] {
+        w.key(key, false, false);
+    }
+    draw(&mut w, &mut selected);
+    assert!(w.hits.len() <= 7 && w.is_open());
+    w.key(NamedKey::End, false, false);
+    draw(&mut w, &mut selected);
+    assert_eq!(w.hits.last().unwrap().key, (7, 10000));
+    w.key(NamedKey::Escape, false, false);
+    assert_eq!(selected, 0);
+    assert_eq!(w.focused(), Some(7));
+    w.key(NamedKey::Enter, false, false);
+    draw(&mut w, &mut selected);
+    w.key(NamedKey::End, false, false);
+    w.key(NamedKey::Enter, false, false);
+    draw(&mut w, &mut selected);
+    assert_eq!(selected, 9999);
+    assert!(!w.is_open());
+}
