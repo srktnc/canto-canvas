@@ -62,6 +62,17 @@ This is an opt-in snapshot for solid boxes with untransformed static parents, on
 
 Use `RenderGraph::half_float` to create RGBA16Float color targets at eight bytes per pixel. Sample them using `Shader::sampled`. The graph preserves values above 1.0. Output color management and display tone mapping remain host responsibilities.
 
+## Raster alpha conversion
+
+Decoded straight RGBA is converted to premultiplied RGBA in the decoder's buffer. AArch64 with NEON packs eight pixels per operation. Other targets and incomplete blocks use the same rounded integer formula in scalar Rust. Native images of at least 4,194,304 pixels can use up to three extra scoped threads per decode. Thread startup is included in the benchmark. This is a decode-time optimization, not a change to steady-state frame drawing.
+
+```sh
+rustc --edition 2024 -O tools/bench-alpha.rs -o target/bench-alpha
+target/bench-alpha
+```
+
+The microbenchmark verifies output equality, then rotates the scalar baseline, single-thread kernel and automatic path for 10 warm-ups and 60 measured conversions each. Timings omit source restoration, compressed image decoding and GPU upload.
+
 ## Streaming and residency
 
 - `DecodedImage::jpeg_preview(prefix)` accepts a complete prefix of a JPEG. It returns a preview after a full progressive scan and a completion flag. Each invocation reparses the prefix, so throttle calls at the source.

@@ -4,6 +4,7 @@ use image::{AnimationDecoder, ImageDecoder, ImageFormat, ImageReader, Limits};
 use resvg::tiny_skia::{IntSize, Pixmap};
 use std::{collections::VecDeque, io::Cursor, time::Duration};
 
+mod alpha;
 mod residency;
 mod stream;
 pub(super) use residency::Residency;
@@ -25,12 +26,8 @@ fn dimensions((w, h): (u32, u32)) -> Result<(), String> {
 fn premultiply(image: image::RgbaImage) -> Result<Pixmap, String> {
     let size = IntSize::from_wh(image.width(), image.height()).ok_or("invalid size")?;
     let mut bytes = image.into_raw();
-    for [r, g, b, a] in bytes.as_chunks_mut::<4>().0 {
-        for c in [r, g, b] {
-            *c = ((u16::from(*c) * u16::from(*a) + 127) / 255) as u8
-        }
-    }
-    Pixmap::from_vec(bytes, size).ok_or("invalid RGBA image".into())
+    alpha::apply(bytes.as_chunks_mut::<4>().0);
+    Pixmap::from_vec(bytes, size).ok_or_else(|| "invalid RGBA image".into())
 }
 pub(super) fn raster(data: &[u8], format: ImageFormat) -> Result<Pixmap, String> {
     let mut reader = ImageReader::with_format(Cursor::new(data), format);
