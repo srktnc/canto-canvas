@@ -338,7 +338,7 @@ impl Ui {
             while start < self.elements.len() {
                 if self.elements[start].dirty {
                     let end = self.elements[start].subtree_end;
-                    self.refresh_range(start..end);
+                    self.refresh_range(start..end, None);
                     start = end;
                 } else {
                     start += 1;
@@ -585,10 +585,10 @@ impl Ui {
             .unwrap();
     }
     fn update_transforms(&mut self) {
-        self.refresh_range(0..self.elements.len())
+        self.refresh_range(0..self.elements.len(), None)
     }
-    fn refresh_range(&mut self, range: std::ops::Range<usize>) {
-        self.sort_depth(range.clone());
+    fn refresh_range(&mut self, range: std::ops::Range<usize>, sorted_parent: Option<usize>) {
+        self.sort_depth(range.clone(), sorted_parent);
         self.stats.transforms += range.len();
         for i in range {
             let (before, current) = self.elements.split_at_mut(i);
@@ -909,6 +909,9 @@ impl Ui {
         self.playback.has_frame = true;
         // Nodes are stored in preorder. A dirty ancestor already covers its
         // descendants. No work is required for clean sibling subtrees.
+        // All visual values have already been sampled. Siblings share one
+        // depth order even if static leaves separate the dirty ranges.
+        let mut sorted_parent = None;
         for j in 0..self.active.len() {
             let i = self.active[j];
             if self.elements[i].dirty {
@@ -917,7 +920,8 @@ impl Ui {
                 } else {
                     self.elements[i].subtree_end
                 };
-                self.refresh_range(i..end);
+                self.refresh_range(i..end, sorted_parent);
+                sorted_parent = self.elements[i].parent;
             }
         }
     }

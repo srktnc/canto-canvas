@@ -74,11 +74,17 @@ impl Ui {
         Ok(count)
     }
 
-    pub(super) fn sort_depth(&mut self, range: std::ops::Range<usize>) {
+    pub(super) fn sort_depth(
+        &mut self,
+        range: std::ops::Range<usize>,
+        sorted_parent: Option<usize>,
+    ) {
         if !self.sheet.depth_order || range.is_empty() {
             return;
         }
-        let parent = self.elements[range.start].parent;
+        let parent = self.elements[range.start]
+            .parent
+            .filter(|&i| Some(i) != sorted_parent);
         for i in parent.into_iter().chain(range) {
             let el = &self.elements[i];
             if !el.style.preserve_depth || el.children.len() < 2 {
@@ -150,6 +156,29 @@ mod tests {
         assert_eq!(ui.inspect_at(75., 75.), Some(1));
         assert_eq!(ui.inspect_at(12., 12.), Some(2));
         assert_eq!(ui.world(1).transform_point(10., 10.), (20., 20.));
+    }
+    #[test]
+    fn animated_siblings_cross_static_depth_and_restore_source_order() {
+        let mut ui = Ui::parse(
+            "<Root><A/><Still/><B/></Root>",
+            "Root {transform-style:preserve-3d}
+             A,Still,B {position:absolute;left:0px;top:0px;width:100px;height:100px}
+             A,B {animation:swap 1s linear infinite alternate}
+             B {animation-direction:alternate-reverse}
+             @keyframes swap {from{transform:translateZ(-20px)}to{transform:translateZ(20px)}}",
+        )
+        .unwrap();
+        ui.layout(100., 100.);
+        for (ms, order) in [
+            (0, [1, 2, 3]),
+            (750, [3, 2, 1]),
+            (1500, [1, 2, 3]),
+            (1750, [1, 2, 3]),
+        ] {
+            ui.advance_animations(std::time::Duration::from_millis(ms));
+            assert_eq!(ui.elements[0].children, order);
+            assert_eq!(ui.inspect_at(50., 50.), Some(order[2]));
+        }
     }
     #[test]
     fn named_view_transitions_interpolate_and_filter_by_class() {
