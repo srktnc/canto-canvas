@@ -34,3 +34,7 @@ For each scene and count, all four paths first render at 0 and 1 seconds. The pr
 After 20 warm-up frames per path, each row reports nearest-rank p50 and p95 over 120 frames in milliseconds. The synthetic animation clock advances by 1/60 second per sample. Path order rotates each frame. Timing starts before command generation and ends after GPU completion via `Device::poll`. A single frame is in flight at a time.
 
 The measurements exclude startup, parsing, initial layout, readback, PNG encoding, window presentation and vsync. They describe this specific forced-redraw workload. They do not measure idle cost, text or input performance, end-to-end application FPS, or GPU-only time. Record the hardware, run conditions and Git commit alongside any published results.
+
+## Optional vector backends
+
+On Apple silicon, add `--features vello,skia` to include Vello GPU 0.5 and Skia Graphite 0.159 with Metal. Both run in the same rotation with the same endpoint pixel tests. The Vello GPU backend uses wgpu 30 on the egui device, reuses a rounded path and rebuilds its scene using translations. Graphite records antialiased round rectangles and submits synchronously. Canto UI retains its tree. Compare the direct and retained paths separately. Neither general vector engine is tested on arbitrary SVGs by this workload. Default features keep the historical four-path harness available.

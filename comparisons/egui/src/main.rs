@@ -14,7 +14,20 @@ const W: u32 = 1280;
 const H: u32 = 800;
 const WARMUP: usize = 20;
 const N: usize = 120;
-const LABELS: [&str; 4] = ["canto-ui", "canto-canvas", "egui", "canto-vector"];
+#[cfg(all(feature = "skia", target_os = "macos"))]
+mod skia;
+#[cfg(feature = "vello")]
+mod vello;
+const LABELS: &[&str] = &[
+    "canto-ui",
+    "canto-canvas",
+    "egui",
+    "canto-vector",
+    #[cfg(feature = "vello")]
+    "vello-gpu",
+    #[cfg(all(feature = "skia", target_os = "macos"))]
+    "skia-graphite",
+];
 
 #[derive(Debug, Copy, Clone)]
 enum Scene {
@@ -255,6 +268,10 @@ fn main() {
     let (gpu, adapter) = Gpu::new(&wgpu::Instance::default(), None);
     let info = adapter.get_info();
     let mut egui = Egui::new(&info);
+    #[cfg(feature = "vello")]
+    let mut vello = vello::Vello::new(&egui);
+    #[cfg(all(feature = "skia", target_os = "macos"))]
+    let mut graphite = skia::Graphite::new(&info.name);
     let mut canvas = Canvas::new(&gpu);
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
@@ -289,26 +306,31 @@ fn main() {
                     let path = (frame + order) % LABELS.len();
                     canvas.set_batching(path != 3);
                     let start = Instant::now();
-                    if path == 2 {
-                        egui.draw(scene, count, frame);
-                    } else {
-                        canvas.frame(&gpu, &target, 1., |c, _| {
-                            if path == 0 || path == 3 {
-                                let view = if path == 0 { &mut ui } else { &mut reference };
-                                view.draw_at(
-                                    c,
-                                    Duration::from_secs_f64(frame as f64 / 60.),
-                                    |_, _| {},
-                                );
-                            } else {
-                                scene.tiles(count, frame, |x, y| {
-                                    c.rect(Rect::new(x, y, 26., 23.), 5., &paint)
-                                });
-                            }
-                        });
-                        gpu.device
-                            .poll(wgpu::PollType::wait_indefinitely())
-                            .unwrap();
+                    match LABELS[path] {
+                        "egui" => egui.draw(scene, count, frame),
+                        #[cfg(feature = "vello")]
+                        "vello-gpu" => vello.draw(&egui, scene, count, frame),
+                        #[cfg(all(feature = "skia", target_os = "macos"))]
+                        "skia-graphite" => graphite.draw(scene, count, frame),
+                        _ => {
+                            canvas.frame(&gpu, &target, 1., |c, _| {
+                                if path == 0 || path == 3 {
+                                    let view = if path == 0 { &mut ui } else { &mut reference };
+                                    view.draw_at(
+                                        c,
+                                        Duration::from_secs_f64(frame as f64 / 60.),
+                                        |_, _| {},
+                                    );
+                                } else {
+                                    scene.tiles(count, frame, |x, y| {
+                                        c.rect(Rect::new(x, y, 26., 23.), 5., &paint)
+                                    });
+                                }
+                            });
+                            gpu.device
+                                .poll(wgpu::PollType::wait_indefinitely())
+                                .unwrap();
+                        }
                     }
                     let elapsed = start.elapsed();
                     if frame >= N {
@@ -321,10 +343,11 @@ fn main() {
                         } else if path == 3 {
                             assert_eq!(canvas.batch_stats().instances, 0)
                         }
-                        let image = if path == 2 {
-                            pixels!(w30, egui.gpu, egui.queue, egui.target)
-                        } else {
-                            pixels!(wgpu, gpu.device, gpu.queue, target)
+                        let image = match LABELS[path] {
+                            "egui" | "vello-gpu" => pixels!(w30, egui.gpu, egui.queue, egui.target),
+                            #[cfg(all(feature = "skia", target_os = "macos"))]
+                            "skia-graphite" => graphite.pixels(),
+                            _ => pixels!(wgpu, gpu.device, gpu.queue, target),
                         };
                         if frame == 60
                             && let Some(dir) = &captures
@@ -344,7 +367,7 @@ fn main() {
                     }
                 }
             }
-            for (label, mut samples) in LABELS.into_iter().zip(times) {
+            for (label, mut samples) in LABELS.iter().zip(times) {
                 samples.sort_unstable();
                 let ms = |pct: usize| samples[(pct * N).div_ceil(100) - 1].as_secs_f64() * 1000.;
                 println!("{count},{scene:?},{label},{:.3},{:.3}", ms(50), ms(95));
