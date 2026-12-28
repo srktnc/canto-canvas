@@ -1,6 +1,7 @@
-//! Per-primitive base color and texture coordinates for opaque glTF triangles.
+//! Per-primitive base color and texture coordinates for glTF triangles.
 mod mips;
 use canto_host::Result;
+use gltf::material::AlphaMode;
 use gltf::texture::{MagFilter, MinFilter, WrappingMode};
 use std::{collections::HashMap, ops::Range, path::Path};
 use wgpu::{util::DeviceExt, *};
@@ -14,6 +15,8 @@ pub struct Materials {
 }
 
 struct Base {
+    mode: AlphaMode,
+    cutoff: f32,
     factor: [f32; 4],
     image: Option<usize>,
     sampler: SamplerDescriptor<'static>,
@@ -71,6 +74,8 @@ impl Base {
             [1., 1., 1., -1.]
         };
         Self {
+            mode: m.alpha_mode(),
+            cutoff: m.alpha_cutoff().unwrap_or(0.5),
             factor,
             image,
             sampler,
@@ -217,6 +222,7 @@ impl Materials {
         }
         if let Some((last, previous)) = self.runs.last_mut()
             && *previous == key
+            && self.entries[&key].mode != AlphaMode::Blend
         {
             last.end = end;
         } else {
@@ -241,7 +247,20 @@ impl Materials {
     pub fn enabled(&self) -> bool {
         self.entries.keys().any(Option::is_some)
     }
-    pub fn upload(mut self, d: &Device, q: &Queue, pipeline: &RenderPipeline) -> GpuMaterials {
+    pub fn alpha(&self) -> bool {
+        self.entries.values().any(|m| m.mode != AlphaMode::Opaque)
+    }
+    pub fn blends(&self) -> bool {
+        self.entries.values().any(|m| m.mode == AlphaMode::Blend)
+    }
+    pub fn upload(
+        mut self,
+        d: &Device,
+        q: &Queue,
+        pipeline: &RenderPipeline,
+        blend: Option<&RenderPipeline>,
+        model: &crate::model::Scene,
+    ) -> GpuMaterials {
         let mip_images: std::collections::HashSet<_> = self
             .entries
             .values()
@@ -264,35 +283,52 @@ impl Materials {
         }
         .upload(d, q, false, &mut None);
         let layout = pipeline.get_bind_group_layout(1);
+        let blend_layout = blend.map(|p| p.get_bind_group_layout(1));
         let mut groups = HashMap::new();
         for (id, base) in self.entries {
+            let transparent = base.mode == AlphaMode::Blend;
+            let mut params = [0f32; 8];
+            params[..4].copy_from_slice(&base.factor);
+            params[4] = if base.mode == AlphaMode::Mask {
+                base.cutoff
+            } else {
+                -1.
+            };
+            params[5] = if transparent { 1. } else { 0. };
             let factor = d.create_buffer_init(&util::BufferInitDescriptor {
                 label: Some("baseColorFactor"),
-                contents: bytemuck::cast_slice(&base.factor),
+                contents: bytemuck::cast_slice(&params),
                 usage: BufferUsages::UNIFORM,
             });
             let sampler = d.create_sampler(&base.sampler);
             let view = base.image.map_or(&white, |i| &views[&i]);
             groups.insert(
                 id,
-                d.create_bind_group(&BindGroupDescriptor {
-                    label: None,
-                    layout: &layout,
-                    entries: &[
-                        BindGroupEntry {
-                            binding: 0,
-                            resource: factor.as_entire_binding(),
+                (
+                    transparent,
+                    d.create_bind_group(&BindGroupDescriptor {
+                        label: None,
+                        layout: if transparent {
+                            blend_layout.as_ref().unwrap()
+                        } else {
+                            &layout
                         },
-                        BindGroupEntry {
-                            binding: 1,
-                            resource: BindingResource::TextureView(view),
-                        },
-                        BindGroupEntry {
-                            binding: 2,
-                            resource: BindingResource::Sampler(&sampler),
-                        },
-                    ],
-                }),
+                        entries: &[
+                            BindGroupEntry {
+                                binding: 0,
+                                resource: factor.as_entire_binding(),
+                            },
+                            BindGroupEntry {
+                                binding: 1,
+                                resource: BindingResource::TextureView(view),
+                            },
+                            BindGroupEntry {
+                                binding: 2,
+                                resource: BindingResource::Sampler(&sampler),
+                            },
+                        ],
+                    }),
+                ),
             );
         }
         self.uv
@@ -302,27 +338,75 @@ impl Materials {
             contents: bytemuck::cast_slice(&self.uv),
             usage: BufferUsages::VERTEX,
         });
-        GpuMaterials {
-            uv,
-            runs: self
-                .runs
-                .into_iter()
-                .map(|(r, key)| (r, groups[&key].clone()))
-                .collect(),
+        let mut opaque = Vec::new();
+        let mut layers = Vec::new();
+        for (range, key) in self.runs {
+            let (transparent, group) = &groups[&key];
+            if *transparent {
+                // Blended runs never merge across primitive or node boundaries.
+                let first = range.start as usize / 3;
+                let last = range.end as usize / 3;
+                let node = model.nodes.partition_point(|n| n.faces.end <= first);
+                let faces = &model.faces[first..last];
+                let center =
+                    faces.iter().flatten().copied().sum::<glam::Vec3>() / (range.len() as f32);
+                layers.push(Layer {
+                    range,
+                    group: group.clone(),
+                    node,
+                    center,
+                    depth: 0.,
+                });
+            } else {
+                opaque.push((range, group.clone()));
+            }
         }
+        GpuMaterials { uv, opaque, layers }
     }
+}
+
+struct Layer {
+    range: Range<u32>,
+    group: BindGroup,
+    node: usize,
+    center: glam::Vec3,
+    depth: f32,
 }
 
 pub struct GpuMaterials {
     uv: Buffer,
-    runs: Vec<(Range<u32>, BindGroup)>,
+    opaque: Vec<(Range<u32>, BindGroup)>,
+    layers: Vec<Layer>,
 }
 impl GpuMaterials {
-    pub fn draw(&self, pass: &mut RenderPass<'_>) {
+    pub fn draw(
+        &mut self,
+        pass: &mut RenderPass<'_>,
+        blend: Option<&(RenderPipeline, BindGroup)>,
+        camera: glam::Mat4,
+        transforms: &[glam::Mat4],
+    ) {
         pass.set_vertex_buffer(1, self.uv.slice(..));
-        for (range, group) in &self.runs {
+        for (range, group) in &self.opaque {
             pass.set_bind_group(1, group, &[]);
             pass.draw(range.clone(), 0..1);
+        }
+        if let Some((pipeline, nodes)) = blend {
+            // Perspective clip W is signed camera distance along the view axis.
+            for layer in &mut self.layers {
+                layer.depth = (camera * transforms[layer.node] * layer.center.extend(1.)).w;
+            }
+            self.layers.sort_unstable_by(|a, b| {
+                b.depth
+                    .total_cmp(&a.depth)
+                    .then(a.range.start.cmp(&b.range.start))
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, nodes, &[]);
+            for layer in &self.layers {
+                pass.set_bind_group(1, &layer.group, &[]);
+                pass.draw(layer.range.clone(), 0..1);
+            }
         }
     }
 }

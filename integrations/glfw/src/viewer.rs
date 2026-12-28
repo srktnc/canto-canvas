@@ -1,3 +1,4 @@
+mod coverage;
 use crate::{
     gizmo::{Gizmo, Pose},
     model::Scene as Model,
@@ -18,6 +19,8 @@ pub struct Viewer {
     node_buffer: Buffer,
     group: BindGroup,
     pipeline: RenderPipeline,
+    blend: Option<(RenderPipeline, BindGroup)>,
+    coverage: Option<coverage::Coverage>,
     depth: Option<Texture>,
     pub yaw: f32,
     pub pitch: f32,
@@ -67,47 +70,77 @@ impl Viewer {
                 attributes: &vertex_attr_array![3=>Float32x2],
             }),
         ];
-        let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("glTF"),
-            layout: None,
-            vertex: VertexState {
-                module: &module,
-                entry_point: Some(if shaded {
-                    "material_project"
-                } else {
-                    "project"
+        let alpha = materials.alpha();
+        let make_pipeline = |transparent: bool| {
+            let targets = [
+                Some(ColorTargetState {
+                    format,
+                    blend: transparent.then_some(BlendState::ALPHA_BLENDING),
+                    write_mask: ColorWrites::ALL,
                 }),
-                buffers: if shaded { &buffers } else { &buffers[..1] },
-                compilation_options: Default::default(),
-            },
-            fragment: Some(FragmentState {
-                module: &module,
-                entry_point: Some(if shaded { "material_shade" } else { "shade" }),
-                targets: &[Some(format.into())],
-                compilation_options: Default::default(),
-            }),
-            depth_stencil: Some(DepthStencilState {
-                format: TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            primitive: Default::default(),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let group = device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: node_buffer.as_entire_binding(),
-            }],
-        });
+                Some(TextureFormat::R32Uint.into()),
+            ];
+            let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some("glTF"),
+                layout: None,
+                vertex: VertexState {
+                    module: &module,
+                    entry_point: Some(if shaded {
+                        "material_project"
+                    } else {
+                        "project"
+                    }),
+                    buffers: if shaded { &buffers } else { &buffers[..1] },
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(FragmentState {
+                    module: &module,
+                    entry_point: Some(if alpha {
+                        "coverage"
+                    } else if shaded {
+                        "material_shade"
+                    } else {
+                        "shade"
+                    }),
+                    targets: if alpha { &targets } else { &targets[..1] },
+                    compilation_options: Default::default(),
+                }),
+                depth_stencil: Some(DepthStencilState {
+                    format: TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(!transparent),
+                    depth_compare: Some(CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                primitive: Default::default(),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            let group = device.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[BindGroupEntry {
+                    binding: 0,
+                    resource: node_buffer.as_entire_binding(),
+                }],
+            });
+            (pipeline, group)
+        };
+        let (pipeline, group) = make_pipeline(false);
+        let blend = materials.blends().then(|| make_pipeline(true));
         Self {
-            materials: shaded.then(|| materials.upload(device, queue, &pipeline)),
+            materials: shaded.then(|| {
+                materials.upload(
+                    device,
+                    queue,
+                    &pipeline,
+                    blend.as_ref().map(|b| &b.0),
+                    &model,
+                )
+            }),
+            blend,
+            coverage: alpha.then(|| coverage::Coverage::new(device, queue)),
             model,
             active: 0,
             show_handles: false,
@@ -166,7 +199,15 @@ impl Viewer {
         let visible = self.show_handles;
         if !self.gizmo_mut().press(point, size, axes, visible) {
             let ndc = point / size * Vec2::new(2., -2.) + Vec2::new(-1., 1.);
-            if let Some((node, face)) = self.model.pick(&self.transforms, self.camera, ndc) {
+            let hit = if let Some(ids) = &self.coverage {
+                ids.face(point / size).and_then(|face| {
+                    let node = self.model.nodes.partition_point(|n| n.faces.end <= face);
+                    (node < self.model.nodes.len()).then_some((node, face))
+                })
+            } else {
+                self.model.pick(&self.transforms, self.camera, ndc)
+            };
+            if let Some((node, face)) = hit {
                 self.select(node, Some(face));
             } else {
                 self.selected = None;
@@ -286,16 +327,34 @@ impl Viewer {
                 texture_binding_view_dimension: None,
             }));
         }
-        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: &target.create_view(&Default::default()),
+        let color = target.create_view(&Default::default());
+        let ids = self.coverage.as_mut().map(|c| c.view(target.size()));
+        let outputs = [
+            Some(RenderPassColorAttachment {
+                view: &color,
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations {
                     load: LoadOp::Load,
                     store: StoreOp::Store,
                 },
-            })],
+            }),
+            ids.as_ref().map(|view| RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Clear(Color::TRANSPARENT),
+                    store: StoreOp::Store,
+                },
+            }),
+        ];
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            color_attachments: if ids.is_some() {
+                &outputs
+            } else {
+                &outputs[..1]
+            },
             depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                 view: &self
                     .depth
@@ -313,8 +372,13 @@ impl Viewer {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        if let Some(materials) = &self.materials {
-            materials.draw(&mut pass)
+        if let Some(materials) = &mut self.materials {
+            materials.draw(
+                &mut pass,
+                self.blend.as_ref(),
+                self.camera,
+                &self.transforms,
+            )
         } else {
             pass.draw(0..self.model.faces.len() as u32 * 3, 0..1);
         }
@@ -390,6 +454,11 @@ mod tests {
     fn filtering_preview() {
         preview("filtering.gltf", "CANTO_FILTER_PREVIEW")
     }
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn transparency_preview() {
+        preview("transparency.gltf", "CANTO_ALPHA_PREVIEW")
+    }
     fn preview(name: &str, variable: &str) {
         let faces = crate::model::load(std::path::Path::new(name)).unwrap();
         let output = std::env::var_os(variable).map(std::path::PathBuf::from);
@@ -397,7 +466,7 @@ mod tests {
             std::env::temp_dir().join(format!("canto-preview-{name}-{}.png", std::process::id()))
         });
         canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
-            select: name != "filtering.gltf",
+            select: !matches!(name, "filtering.gltf" | "transparency.gltf"),
             viewer: Viewer::new(&g.device, &g.queue, TextureFormat::Rgba8Unorm, faces),
             canvas: Canvas::new(g),
         })
@@ -640,4 +709,65 @@ fn material_uv_orientation_tint_and_selection() {
     let next = render(&mut viewer);
     assert_eq!(pixel(&next, green), pixel(&image, green));
     assert!(matches!(pixel(&next, solid), [255, 162..=164, 45..=47]));
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn coverage_tracks_cutouts_blend_order_opaque_depth_and_resize() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let scene = crate::model::load(std::path::Path::new("transparency.gltf")).unwrap();
+    let mut v = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
+    v.pitch = 0.;
+    for (w, h, yaw, front) in [
+        (960, 540, 0., 0),
+        (480, 270, std::f32::consts::PI, 1),
+        (480, 270, 0., 0),
+    ] {
+        let target =
+            Viewport3D::new(&g, &mut canvas, &format!("scene-{w}-{front}"), [w, h]).unwrap();
+        v.yaw = yaw;
+        v.show_handles = false;
+        v.selected = None;
+        let mut render = |v: &mut Viewer| {
+            canvas.frame(&g, target.texture(), 1., |_, _| {});
+            let mut encoder = g.device.create_command_encoder(&Default::default());
+            v.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+            g.queue.submit([encoder.finish()]);
+            target.read_rgba(&g).unwrap()
+        };
+        let pixels = render(&mut v);
+        let mid = 4 * ((h / 2) * w + w / 2) as usize;
+        let (r, b) = (pixels[mid], pixels[mid + 2]);
+        assert!(
+            r > 25 && b > 25 && (r > b) == (front == 0),
+            "red {r} blue {b}"
+        );
+        let size = Vec2::new(w as f32, h as f32);
+        // Logical window dimensions differ from the framebuffer by 2x.
+        v.press(size * 0.25, size * 0.5);
+        assert_eq!(v.active, front);
+        assert!(v.selected.is_some());
+        let ids = v.coverage.as_ref().unwrap();
+        assert_eq!(ids.face(Vec2::ZERO), None);
+        assert_eq!(ids.face(Vec2::ONE), None);
+        if front == 0 {
+            for (node, u) in [(2, 0.04), (4, 0.5)] {
+                let [a, _, b] = v.model.faces[v.model.nodes[node].faces.start];
+                let p = a + (b - a) * Vec3::new(u, 0.5, 0.);
+                let uv =
+                    v.camera.project_point3(p).truncate() * Vec2::new(0.5, -0.5) + Vec2::splat(0.5);
+                let id = ids.face(uv).unwrap();
+                assert!(v.model.nodes[node].faces.contains(&id));
+            }
+            let highlighted = render(&mut v);
+            assert_ne!(&pixels[mid..mid + 3], &highlighted[mid..mid + 3]);
+            v.gizmo_mut().pose.position.z = -0.5;
+            render(&mut v);
+            let face = v.coverage.as_ref().unwrap().face(Vec2::splat(0.5)).unwrap();
+            assert!(v.model.nodes[1].faces.contains(&face));
+            v.gizmo_mut().reset();
+        }
+    }
 }

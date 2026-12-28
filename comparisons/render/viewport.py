@@ -10,10 +10,14 @@ import sys
 
 root=Path(__file__).resolve().parents[2]
 experiment=sys.argv[1] if len(sys.argv)>1 else "viewport"
-versions={"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
+versions={"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
 def run(version,capture=None):
     env=os.environ.copy()
     env.pop("VIEW_SWATCHES",None)
+    if experiment=="alpha":
+        env["VIEW_SWATCHES"]="alpha"
+    if experiment=="opaque":
+        env["VIEW_SWATCHES"]="textured"
     if experiment=="swatches":
         env["VIEW_SWATCHES"]=version
         version="materials"
@@ -35,7 +39,7 @@ with tempfile.TemporaryDirectory() as folder:
         run(version,Path(folder)/version)
     for orbit in ("false","true"):
         a,b=[(Path(folder)/f"{version}-{orbit}.rgba").read_bytes() for version in versions]
-        if (len(a)!=960*540*4 or len(b)!=len(a) or (a==b)!=(experiment!="swatches")
+        if (len(a)!=960*540*4 or len(b)!=len(a) or (a==b)!=(experiment not in ("swatches","alpha"))
                 or max(a[::4])==0 or max(b[::4])==0):
             raise ValueError((orbit,sum(x!=y for x,y in zip(a,b))))
 
