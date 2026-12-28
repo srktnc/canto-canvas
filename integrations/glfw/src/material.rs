@@ -355,6 +355,7 @@ impl Materials {
             params[6] = base.metallic;
             params[7] = base.roughness;
             params[8] = base.strength;
+            params[9] = if base.maps[1].image.is_some() { 1. } else { 0. };
             let factor = d.create_buffer_init(&util::BufferInitDescriptor {
                 label: Some("baseColorFactor"),
                 contents: bytemuck::cast_slice(&params),

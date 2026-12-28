@@ -28,6 +28,7 @@ struct Material {
     metallic:f32,
     roughness:f32,
     normal_scale:f32,
+    has_packed:f32,
 }
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var albedo: texture_2d<f32>;
@@ -99,7 +100,10 @@ fn lit(v:Surface,texel:vec4f)->vec3f {
     let ux=dpdx(v.map_uv);
     let uy=dpdy(v.map_uv);
     if v.pbr!=0u && factor.a>=0. {
-        let maps=textureSampleGrad(packed_map,packed_sampler,v.map_uv.xy,ux.xy,uy.xy);
+        var maps=vec4f(1.);
+        if material.has_packed>0. {
+            maps=textureSampleGrad(packed_map,packed_sampler,v.map_uv.xy,ux.xy,uy.xy);
+        }
         let metal=saturate(material.metallic*maps.b);
         let rough=clamp(material.roughness*maps.g,0.06,1.);
         let view=normalize(v.to_eye);

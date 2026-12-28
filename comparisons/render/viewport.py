@@ -10,11 +10,11 @@ import sys
 
 root=Path(__file__).resolve().parents[2]
 experiment=sys.argv[1] if len(sys.argv)>1 else "viewport"
-versions={"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
+versions={"skip-missing":("pbr","pbrfast"),"finishes":("flat","pbr"),"swatch-control":("flat","pbr"),"alpha":("solid","alpha"),"opaque":("solid","alpha"),"viewport":("baked","nodes"),"fallback":("nodes","materials"),"swatches":("plain","textured")}[experiment]
 def run(version,capture=None):
     env=os.environ.copy()
     env.pop("VIEW_SWATCHES",None)
-    if experiment=="finishes":
+    if experiment in ("finishes","skip-missing"):
         env["VIEW_SWATCHES"]="finishes"
     if experiment=="alpha":
         env["VIEW_SWATCHES"]="alpha"
