@@ -79,3 +79,20 @@ python3 comparisons/render/animation.py before depth
 python3 comparisons/render/animation.py depth timing
 python3 comparisons/render/animation.py timing translation
 ```
+
+## Box upload traffic
+
+The [first split](traffic.csv) reduced position traffic but raised the mixed workload p50 from 260.65 to 277.30 µs. It used two GPU writes for full updates. The [second comparison](joined.csv) pairs the original implementation with a single staging allocation for adjacent full streams. The table uses the second comparison only.
+
+| 1,000 boxes | Instance bytes before / after | CPU p50 µs before / after | Fenced p50 µs before / after | Fenced p95 µs before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Retained | 0 / 0 | 12.90 / 12.65 | 167.05 / 167.15 | 226.65 / 227.05 |
+| Two moving ends | 144 / 16 | 52.55 / 51.40 | 208.65 / 207.10 | 221.50 / 220.45 |
+| Moving together | 72000 / 8000 | 107.10 / 103.35 | 257.95 / 258.15 | 278.35 / 269.30 |
+| Opposite directions | 72000 / 8000 | 106.90 / 103.35 | 257.35 / 257.70 | 272.60 / 268.35 |
+| Color only | 72000 / 64000 | 95.10 / 94.30 | 245.35 / 244.50 | 258.15 / 257.30 |
+| Motion and color | 72000 / 72000 | 110.95 / 111.35 | 263.20 / 261.65 | 279.35 / 274.60 |
+
+Apple M4 Max, Metal, 1280 × 800, 20 warmups and 120 forced frames per case, eight alternating pairs. Each timing is the median of eight run percentiles. CPU includes submission and fenced time includes completion. Bytes are the last measured frame's instance writes, excluding uniforms. Moving together still samples individual CSS animations. For a parent-only translation the existing retained group path avoids instance writes entirely. The large reduction in position traffic did not produce a comparable frame-time change. Nine RHI probe captures (frames 0, 13 and 19 for three workloads) matched the original RGBA bytes on this device.
+
+Build `cargo build --release --locked --example render_sweep --example rhi_probe` separately at c2c8ae1, 1ba66c2 and 81c125f. Copy the render_sweep binaries into the reporting checkout under target/sprint as interleaved, streams and joined respectively. From the reporting root run `python3 comparisons/render/traffic.py` and `python3 comparisons/render/traffic.py joined`. The scripts check all six cases, draw counts and transferred bytes before writing the CSVs. To compare pixels, run each rhi_probe with argument metal and save target/sprint/wgpu-*.rgba before launching the next binary.

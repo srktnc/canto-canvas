@@ -109,3 +109,9 @@ to compare 512 sprites on the same device, atlas and grid.
 ## Ordered shader chains
 
 Use `Shader::render_chain(gpu, &[(&first, &intermediate, params_a), (&second, &output, params_b)])?` with the second pass created by `Shader::sampled` on the intermediate texture. All passes are validated before any uniform writes and share a single submission. Each stage needs its own shader object because uniforms are updated through the queue. Reuse a target after the last pass reading it. A shader cannot read its own output. See [material_bench](../examples/material_bench.rs).
+
+## Inspect instance uploads
+
+After a frame, `Canvas::instance_upload_bytes()` gives the bytes written to box vertex buffers for that frame. `Canvas::batch_stats().uploaded_instances` counts each touched instance once per draw even when both streams changed. The counters exclude uniforms, textures, vector rendering and backend-internal copies. For a standalone `canto_render::Boxes`, read `last_upload_bytes()` after each draw.
+
+Each input remains 18 native-endian float words. The GPU allocation stores 64 bytes of shape and paint followed by a separate 8-byte center stream per instance. Moving an unchanged box can update only its center. A count change relocates the centers, so their next upload covers the full run. Each stream can split around a stable middle. Complete updates normally share one staging allocation. See [the measured tradeoffs](../comparisons/render/README.md#box-upload-traffic).

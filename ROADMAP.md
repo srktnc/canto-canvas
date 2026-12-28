@@ -104,7 +104,7 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | 73 | Architecture review | Rasterizer, Vello, Graphite, GPUI. No cross-engine ranking. |
 | 74 | CPU encoding, fenced frame and resource profiling | GPU timestamps need valid samples from the driver. |
 | 75 | [canto-render](crates/canto-render/src/lib.rs) | Independent instanced wgpu primitive backend. Canvas, graph, font and platform adapters stay in canto-canvas. |
-| 76 | Sparse instance writes | Split a large dirty span around a stable center, at most two writes. |
+| 76 | Sparse instance writes | Split a large dirty span around a stable center, at most two writes per [vertex stream](docs/rendering.md#inspect-instance-uploads). |
 | 77 | Batching across UI and display lists | Ordered runs of 16+ compatible fills. Clips and unsupported paints retain vector fallback. |
 | 78 | SDF edge and stroke specialization | Circular radii, isotropic transforms. |
 | 79 | Cached graph schedules and revisions | Retain the latest output schedule. |
