@@ -4,13 +4,81 @@ use std::path::Path;
 
 pub type Triangle = [Vec3; 3];
 
+pub struct Node {
+    pub name: String,
+    pub parent: Option<usize>,
+    pub faces: std::ops::Range<usize>,
+    // Local axes and pivot in the normalized, unedited scene.
+    pub frame: Mat4,
+    pub inverse: Mat4,
+}
+
+#[derive(Default)]
+pub struct Scene {
+    pub nodes: Vec<Node>,
+    pub faces: Vec<Triangle>,
+}
+impl Scene {
+    pub fn single(faces: Vec<Triangle>) -> Self {
+        Self {
+            nodes: vec![Node {
+                name: "Octahedron".into(),
+                parent: None,
+                faces: 0..faces.len(),
+                frame: Mat4::IDENTITY,
+                inverse: Mat4::IDENTITY,
+            }],
+            faces,
+        }
+    }
+
+    // Ray parameters are comparable across nodes because both clip
+    // endpoints are transformed, without normalizing the direction.
+    pub fn pick(&self, transforms: &[Mat4], camera: Mat4, cursor: Vec2) -> Option<(usize, usize)> {
+        let mut nearest = 1.;
+        let mut hit = None;
+        for (index, node) in self.nodes.iter().enumerate() {
+            if node.faces.is_empty() {
+                continue;
+            }
+            if let Some((face, depth)) = pick_depth(
+                &self.faces[node.faces.clone()],
+                camera * transforms[index],
+                cursor,
+            ) && depth < nearest
+            {
+                nearest = depth;
+                hit = Some((index, node.faces.start + face));
+            }
+        }
+        hit
+    }
+}
+
 fn visit(
     node: gltf::Node<'_>,
     parent: Mat4,
     buffers: &[gltf::buffer::Data],
-    out: &mut Vec<Triangle>,
+    out: &mut Scene,
+    parent_id: Option<usize>,
+    depth: usize,
 ) -> Result<()> {
     let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+    if depth >= 128 || out.nodes.len() >= 65536 || !world.is_finite() {
+        return Err("invalid or excessively deep glTF hierarchy".into());
+    }
+    let id = out.nodes.len();
+    let start = out.faces.len();
+    out.nodes.push(Node {
+        name: node
+            .name()
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Node {}", node.index())),
+        parent: parent_id,
+        faces: start..start,
+        frame: world,
+        inverse: Mat4::IDENTITY,
+    });
     if let Some(mesh) = node.mesh() {
         for primitive in mesh
             .primitives()
@@ -35,17 +103,18 @@ fn visit(
                 for (point, &index) in triangle.iter_mut().zip(face) {
                     *point = *vertices.get(index as usize).ok_or("invalid vertex index")?;
                 }
-                out.push(triangle);
+                out.faces.push(triangle);
             }
         }
     }
+    out.nodes[id].faces.end = out.faces.len();
     for child in node.children() {
-        visit(child, world, buffers, out)?;
+        visit(child, world, buffers, out, Some(id), depth + 1)?;
     }
     Ok(())
 }
 
-pub fn load(path: &Path) -> Result<Vec<Triangle>> {
+pub fn load(path: &Path) -> Result<Scene> {
     let asset = gltf::Gltf::open(path)?;
     let buffers = gltf::import_buffers(&asset.document, path.parent(), asset.blob)?;
     let scene = asset
@@ -53,10 +122,11 @@ pub fn load(path: &Path) -> Result<Vec<Triangle>> {
         .default_scene()
         .or_else(|| asset.document.scenes().next())
         .ok_or("missing scene")?;
-    let mut faces = Vec::new();
+    let mut scene_data = Scene::default();
     for node in scene.nodes() {
-        visit(node, Mat4::IDENTITY, &buffers, &mut faces)?;
+        visit(node, Mat4::IDENTITY, &buffers, &mut scene_data, None, 0)?;
     }
+    let faces = &mut scene_data.faces;
     let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
     for &p in faces.iter().flatten() {
         min = min.min(p);
@@ -74,11 +144,25 @@ pub fn load(path: &Path) -> Result<Vec<Triangle>> {
     for p in faces.iter_mut().flatten() {
         *p = (*p - center) / radius;
     }
-    Ok(faces)
+    for node in &mut scene_data.nodes {
+        let pivot = (node.frame.w_axis.truncate() - center) / radius;
+        node.frame.w_axis = pivot.extend(1.);
+        // Collapsed source axes have no inverse. Still allow moving the
+        // baked mesh about its origin using scene-aligned handles.
+        if node.frame.determinant() == 0. || !node.frame.inverse().is_finite() {
+            node.frame = Mat4::from_translation(pivot);
+        }
+        node.inverse = node.frame.inverse();
+    }
+    Ok(scene_data)
 }
 
 // Intersect a camera ray with both sides of every triangle, retaining the nearest hit.
+#[cfg(test)]
 pub fn pick(faces: &[Triangle], camera: Mat4, cursor: Vec2) -> Option<usize> {
+    pick_depth(faces, camera, cursor).map(|(face, _)| face)
+}
+fn pick_depth(faces: &[Triangle], camera: Mat4, cursor: Vec2) -> Option<(usize, f32)> {
     let inv = camera.inverse();
     let start = inv.project_point3(cursor.extend(0.));
     let ray = inv.project_point3(cursor.extend(1.)) - start;
@@ -101,7 +185,7 @@ pub fn pick(faces: &[Triangle], camera: Mat4, cursor: Vec2) -> Option<usize> {
             selected = Some(index);
         }
     }
-    selected
+    selected.map(|i| (i, best))
 }
 
 #[test]
@@ -117,7 +201,7 @@ fn nearest_face() {
 
 #[test]
 fn indexed_gltf_fits_unit_sphere() {
-    let faces = load(Path::new("tetrahedron.gltf")).unwrap();
+    let faces = load(Path::new("tetrahedron.gltf")).unwrap().faces;
     assert_eq!(faces.len(), 4);
     assert!(faces.iter().flatten().all(|p| p.length() <= 1.00001));
     assert!(faces[0][0].x < 0. && faces[0][1].x > 0.);

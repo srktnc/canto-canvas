@@ -1,12 +1,20 @@
-use crate::model::{Triangle, pick};
+use crate::{
+    gizmo::{Gizmo, Pose},
+    model::Scene as Model,
+};
 use glam::{Mat4, Vec2, Vec3};
 use std::time::Instant;
 use wgpu::{util::DeviceExt, *};
 
 pub struct Viewer {
-    faces: Vec<Triangle>,
+    model: Model,
+    edits: Vec<Gizmo>,
+    transforms: Vec<Mat4>,
+    active: usize,
+    show_handles: bool,
+    records: Vec<[u32; 36]>,
     vertices: Buffer,
-    uniforms: Buffer,
+    node_buffer: Buffer,
     group: BindGroup,
     pipeline: RenderPipeline,
     depth: Option<Texture>,
@@ -15,17 +23,21 @@ pub struct Viewer {
     pub distance: f32,
     selected: Option<usize>,
     pub camera: Mat4,
-    pub gizmo: crate::gizmo::Gizmo,
+
     previous: Instant,
 }
 impl Viewer {
-    pub fn new(device: &Device, format: TextureFormat, faces: Vec<Triangle>) -> Self {
-        let mut data = Vec::with_capacity(18 * faces.len());
-        for &[a, b, c] in &faces {
-            let normal = (b - a).cross(c - a).normalize_or_zero();
-            for point in [a, b, c] {
-                data.extend(point.to_array());
-                data.extend(normal.to_array());
+    pub fn new(device: &Device, format: TextureFormat, model: Model) -> Self {
+        let count = model.nodes.len();
+        let mut data = Vec::with_capacity(21 * model.faces.len());
+        for (id, node) in model.nodes.iter().enumerate() {
+            for &[a, b, c] in &model.faces[node.faces.clone()] {
+                let normal = (b - a).cross(c - a).normalize_or_zero();
+                for point in [a, b, c] {
+                    data.extend(point.to_array().map(f32::to_bits));
+                    data.extend(normal.to_array().map(f32::to_bits));
+                    data.push(id as u32);
+                }
             }
         }
         let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
@@ -33,10 +45,10 @@ impl Viewer {
             contents: bytemuck::cast_slice(&data),
             usage: BufferUsages::VERTEX,
         });
-        let uniforms = device.create_buffer(&BufferDescriptor {
+        let node_buffer = device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 144,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            size: 144 * count as u64,
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let module = device.create_shader_module(include_wgsl!("mesh.wgsl"));
@@ -47,9 +59,9 @@ impl Viewer {
                 module: &module,
                 entry_point: Some("project"),
                 buffers: &[Some(VertexBufferLayout {
-                    array_stride: 24,
+                    array_stride: 28,
                     step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32],
                 })],
                 compilation_options: Default::default(),
             },
@@ -76,13 +88,18 @@ impl Viewer {
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[BindGroupEntry {
                 binding: 0,
-                resource: uniforms.as_entire_binding(),
+                resource: node_buffer.as_entire_binding(),
             }],
         });
         Self {
-            faces,
+            model,
+            active: 0,
+            show_handles: false,
+            edits: (0..count).map(|_| Gizmo::default()).collect(),
+            transforms: vec![Mat4::IDENTITY; count],
+            records: vec![[0; 36]; count],
             vertices,
-            uniforms,
+            node_buffer,
             group,
             pipeline,
             depth: None,
@@ -91,21 +108,124 @@ impl Viewer {
             distance: 3.,
             selected: None,
             camera: Mat4::IDENTITY,
-            gizmo: Default::default(),
+
             previous: Instant::now(),
         }
     }
+    pub fn gizmo(&self) -> &Gizmo {
+        &self.edits[self.active]
+    }
+    pub fn gizmo_mut(&mut self) -> &mut Gizmo {
+        &mut self.edits[self.active]
+    }
+    fn parent_delta(&self, index: usize) -> Mat4 {
+        self.model.nodes[index]
+            .parent
+            .map_or(Mat4::IDENTITY, |p| self.transforms[p])
+    }
+    fn axes(&self) -> Mat4 {
+        self.camera * self.parent_delta(self.active) * self.model.nodes[self.active].frame
+    }
+    fn select(&mut self, index: usize, face: Option<usize>) {
+        let mode = self.gizmo().mode;
+        self.gizmo_mut().cancel();
+        self.active = index;
+        self.gizmo_mut().mode(mode);
+        self.selected = face;
+        self.show_handles = true;
+    }
+    pub fn cycle(&mut self, forward: bool) {
+        let n = self.model.nodes.len();
+        let index = if !self.show_handles {
+            0
+        } else if forward {
+            (self.active + 1) % n
+        } else {
+            (self.active + n - 1) % n
+        };
+        self.select(index, self.model.nodes[index].faces.clone().next());
+    }
     pub fn press(&mut self, point: Vec2, size: Vec2) {
-        if !self
-            .gizmo
-            .press(point, size, self.camera, self.selected.is_some())
-        {
+        let axes = self.axes();
+        let visible = self.show_handles;
+        if !self.gizmo_mut().press(point, size, axes, visible) {
             let ndc = point / size * Vec2::new(2., -2.) + Vec2::new(-1., 1.);
-            self.selected = pick(&self.faces, self.camera * self.gizmo.pose.matrix(), ndc);
+            if let Some((node, face)) = self.model.pick(&self.transforms, self.camera, ndc) {
+                self.select(node, Some(face));
+            } else {
+                self.selected = None;
+                self.show_handles = false;
+            }
         }
     }
     pub fn controls(&self, c: &mut canto_host::paint::Canvas, r: canto_host::paint::Rect) {
-        self.gizmo.paint(c, r, self.camera, self.selected.is_some())
+        use canto_host::paint::{Align, Color, Paint, Rect};
+        self.gizmo().paint(c, r, self.axes(), self.show_handles);
+        let count = self.model.nodes.len();
+        if count > 1 {
+            let text = if self.show_handles {
+                let node = &self.model.nodes[self.active];
+                let name: String = node
+                    .name
+                    .chars()
+                    .filter(|x| !x.is_control())
+                    .take(25)
+                    .collect();
+                format!("[ / ]    {} of {count}    ·    {name}", self.active + 1)
+            } else {
+                format!("[ / ]    Browse {count} nodes")
+            };
+            let area = Rect::new((r.w - 356.) * 0.5, r.h - 91., 356., 32.);
+            c.rect(area, 8., &Paint::color(Color::hex("101b2ee0")));
+            c.text(
+                area,
+                &text,
+                c.font(Color::white(), 13., 550., false),
+                Align::Center,
+            );
+        }
+    }
+    fn update_nodes(&mut self, queue: &Queue) {
+        let mut dirty = self.records.len()..0;
+        for (i, node) in self.model.nodes.iter().enumerate() {
+            let parent = self.parent_delta(i);
+            let pose = self.edits[i].pose;
+            let transform = if pose == Pose::default() {
+                parent
+            } else {
+                parent * node.frame * pose.matrix() * node.inverse
+            };
+            self.transforms[i] = transform;
+            if node.faces.is_empty() {
+                continue;
+            }
+            let mut record = [0; 36];
+            record[..16]
+                .copy_from_slice(&(self.camera * transform).to_cols_array().map(f32::to_bits));
+            record[16..32].copy_from_slice(
+                &transform
+                    .inverse()
+                    .transpose()
+                    .to_cols_array()
+                    .map(f32::to_bits),
+            );
+            record[32] = self
+                .selected
+                .filter(|face| node.faces.contains(face))
+                .map_or(u32::MAX, |x| x as u32);
+            if self.records[i] != record {
+                self.records[i] = record;
+                dirty.start = dirty.start.min(i);
+                dirty.end = i + 1;
+            }
+        }
+        if !dirty.is_empty() {
+            queue.write_buffer(
+                &self.node_buffer,
+                dirty.start as u64 * 144,
+                bytemuck::cast_slice(self.records[dirty].as_flattened()),
+            );
+        }
     }
     pub fn draw(
         &mut self,
@@ -116,7 +236,7 @@ impl Viewer {
         playing: bool,
     ) {
         let now = Instant::now();
-        if playing && !self.gizmo.active() {
+        if playing && !self.gizmo().active() {
             self.yaw += now.duration_since(self.previous).as_secs_f32() * 0.5;
         }
         self.previous = now;
@@ -132,23 +252,7 @@ impl Viewer {
             0.05,
             40.,
         ) * view;
-        let model = self.gizmo.pose.matrix();
-        let matrix = self.camera * model;
-        queue.write_buffer(
-            &self.uniforms,
-            64,
-            bytemuck::cast_slice(&model.inverse().transpose().to_cols_array()),
-        );
-        queue.write_buffer(
-            &self.uniforms,
-            0,
-            bytemuck::cast_slice(&matrix.to_cols_array()),
-        );
-        queue.write_buffer(
-            &self.uniforms,
-            128,
-            &self.selected.map_or(u32::MAX, |x| x as u32).to_ne_bytes(),
-        );
+        self.update_nodes(queue);
         if self
             .depth
             .as_ref()
@@ -193,7 +297,7 @@ impl Viewer {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.draw(0..self.faces.len() as u32 * 3, 0..1);
+        pass.draw(0..self.model.faces.len() as u32 * 3, 0..1);
     }
 }
 
@@ -295,4 +399,97 @@ fn viewport_frames() {
             cpu[59], total[59], total[113]
         );
     }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn hierarchy_moves_only_the_selected_instance_and_pick_follows_pixels() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let target = Viewport3D::new(&g, &mut canvas, "nodes", [960, 540]).unwrap();
+    let scene = crate::model::load(std::path::Path::new("assembly.gltf")).unwrap();
+    assert_eq!(scene.nodes.len(), 3);
+    assert_eq!(scene.nodes[1].faces, 0..4);
+    assert_eq!(scene.nodes[2].faces, 4..8);
+    assert_eq!(scene.nodes[2].parent, Some(0));
+    let mut viewer = Viewer::new(&g.device, Viewport3D::FORMAT, scene);
+    viewer.pitch = 0.;
+    viewer.yaw = 0.;
+    let mut render = |v: &mut Viewer| {
+        canvas.frame(&g, target.texture(), 1., |_, _| {});
+        let mut encoder = g.device.create_command_encoder(&Default::default());
+        v.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+        g.queue.submit([encoder.finish()]);
+        target.read_rgba(&g).unwrap()
+    };
+    let size = Vec2::new(960., 540.);
+    let point = |v: &Viewer, i: usize| {
+        let middle = v.model.faces[v.model.nodes[i].faces.start]
+            .iter()
+            .copied()
+            .sum::<Vec3>()
+            / 3.;
+        let ndc = (v.camera * v.transforms[i]).project_point3(middle);
+        (ndc.truncate() * Vec2::new(0.5, -0.5) + Vec2::splat(0.5)) * size
+    };
+    let pixel = |image: &[u8], p: Vec2| {
+        let i = (p.y as usize * 960 + p.x as usize) * 4;
+        [image[i], image[i + 1], image[i + 2]]
+    };
+    let initial = render(&mut viewer);
+    let left = point(&viewer, 1);
+    let right = point(&viewer, 2);
+    assert_ne!(pixel(&initial, left), [0; 3]);
+    assert_ne!(pixel(&initial, right), [0; 3]);
+    viewer.press(left, size);
+    assert_eq!(viewer.active, 1);
+    viewer.gizmo_mut().pose.position.y = 0.55;
+    let moved = render(&mut viewer);
+    let new_left = point(&viewer, 1);
+    assert!(new_left.distance(left) > 80.);
+    assert_eq!(pixel(&moved, left), [0; 3]);
+    assert_ne!(pixel(&moved, new_left), [0; 3]);
+    assert_eq!(pixel(&moved, right), pixel(&initial, right));
+    assert_eq!(point(&viewer, 2), right);
+    viewer.press(left, size);
+    assert!(viewer.selected.is_none());
+    viewer.press(new_left, size);
+    assert_eq!(viewer.active, 1);
+    assert!(viewer.selected.is_some());
+    viewer.press(right, size);
+    assert_eq!(viewer.active, 2);
+    viewer.gizmo_mut().pose.scale = Vec3::new(1.3, 0.8, 1.);
+    viewer.gizmo_mut().pose.rotation = glam::Quat::from_rotation_z(0.18);
+    let scaled = render(&mut viewer);
+    let new_right = point(&viewer, 2);
+    assert_ne!(pixel(&scaled, new_right), [0; 3]);
+    assert_eq!(point(&viewer, 1), new_left);
+    viewer.cycle(true);
+    assert_eq!(viewer.active, 0);
+    assert!(viewer.selected.is_none() && viewer.show_handles);
+    viewer.gizmo_mut().pose.position.y = -0.25;
+    let shifted = render(&mut viewer);
+    for (i, old) in [(1, new_left), (2, new_right)] {
+        let p = point(&viewer, i);
+        assert!(p.y > old.y + 40.);
+        assert_ne!(pixel(&shifted, p), [0; 3]);
+        let ndc = p / size * Vec2::new(2., -2.) + Vec2::new(-1., 1.);
+        assert_eq!(
+            viewer
+                .model
+                .pick(&viewer.transforms, viewer.camera, ndc)
+                .unwrap()
+                .0,
+            i
+        );
+    }
+    viewer.cycle(true);
+    viewer.gizmo_mut().reset();
+    viewer.cycle(true);
+    viewer.gizmo_mut().reset();
+    viewer.cycle(false);
+    viewer.gizmo_mut().history(false);
+    assert_eq!(viewer.gizmo().pose.position.y, 0.55);
+    assert_eq!(viewer.edits[2].pose, Pose::default());
 }

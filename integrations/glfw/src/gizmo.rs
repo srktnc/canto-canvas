@@ -79,7 +79,7 @@ struct Drag {
 #[derive(Default)]
 pub struct Gizmo {
     pub pose: Pose,
-    mode: Mode,
+    pub(crate) mode: Mode,
     drag: Option<Drag>,
     undo: Vec<Pose>,
     redo: Vec<Pose>,
@@ -278,7 +278,7 @@ impl Gizmo {
             text(c, r, label, "ffffff");
         }
         let hint = if !selected {
-            "Click a face to select the model"
+            "Click a face to select a node"
         } else {
             match self.mode {
                 Mode::Move => "Drag an axis handle to move",

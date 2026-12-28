@@ -21,9 +21,11 @@ fn main() -> Result<()> {
         // Eight triangular faces of a unit octahedron.
         use glam::Vec3;
         let ring = [Vec3::X, Vec3::Z, -Vec3::X, -Vec3::Z, Vec3::X];
-        ring.windows(2)
-            .flat_map(|edge| [[edge[0], edge[1], Vec3::Y], [edge[1], edge[0], -Vec3::Y]])
-            .collect()
+        model::Scene::single(
+            ring.windows(2)
+                .flat_map(|edge| [[edge[0], edge[1], Vec3::Y], [edge[1], edge[0], -Vec3::Y]])
+                .collect(),
+        )
     };
     let mut viewer = viewer::Viewer::new(host.device(), host.format(), faces);
     let mut dragging = false;
@@ -40,18 +42,20 @@ fn main() -> Result<()> {
         )?;
         for (_, event) in glfw::flush_messages(&events) {
             match event {
-                WindowEvent::Key(Key::Escape, _, Action::Press, _) if viewer.gizmo.active() => {
-                    viewer.gizmo.cancel()
+                WindowEvent::Key(Key::Escape, _, Action::Press, _) if viewer.gizmo().active() => {
+                    viewer.gizmo_mut().cancel()
                 }
                 WindowEvent::Key(key, _, Action::Press, _) if key != Key::Escape => match key {
                     Key::Tab => host.key(canto_host::NamedKey::Tab)?,
                     Key::Enter => host.key(canto_host::NamedKey::Enter)?,
                     Key::Space => host.key(canto_host::NamedKey::Space)?,
-                    Key::W => viewer.gizmo.mode(Mode::Move),
-                    Key::E => viewer.gizmo.mode(Mode::Rotate),
-                    Key::R => viewer.gizmo.mode(Mode::Scale),
-                    Key::Z | Key::Y => viewer.gizmo.history(key == Key::Y),
-                    Key::F => viewer.gizmo.reset(),
+                    Key::LeftBracket => viewer.cycle(false),
+                    Key::RightBracket => viewer.cycle(true),
+                    Key::W => viewer.gizmo_mut().mode(Mode::Move),
+                    Key::E => viewer.gizmo_mut().mode(Mode::Rotate),
+                    Key::R => viewer.gizmo_mut().mode(Mode::Scale),
+                    Key::Z | Key::Y => viewer.gizmo_mut().history(key == Key::Y),
+                    Key::F => viewer.gizmo_mut().reset(),
                     _ => (),
                 },
                 WindowEvent::Close | WindowEvent::Key(Key::Escape, _, Action::Press, _) => {
@@ -74,13 +78,13 @@ fn main() -> Result<()> {
                     }
                 }
                 WindowEvent::CursorPos(x, y) => {
-                    if dragging && !viewer.gizmo.active() {
+                    if dragging && !viewer.gizmo().active() {
                         viewer.yaw -= (x - cursor.0) as f32 * 0.01;
                         viewer.pitch =
                             (viewer.pitch + (y - cursor.1) as f32 * 0.01).clamp(-1.5, 1.5);
                     }
                     cursor = (x, y);
-                    viewer.gizmo.motion(host.logical(cursor).0.into());
+                    viewer.gizmo_mut().motion(host.logical(cursor).0.into());
                     host.pointer(x as f32, y as f32, Pointer::Move)?;
                 }
                 WindowEvent::MouseButton(MouseButton::Button1, action, _) => {
@@ -92,7 +96,7 @@ fn main() -> Result<()> {
                         let (p, size) = host.logical(cursor);
                         viewer.press(p.into(), size.into());
                     } else if action == Action::Release {
-                        viewer.gizmo.release();
+                        viewer.gizmo_mut().release();
                     }
                     host.pointer(
                         cursor.0 as f32,
@@ -107,13 +111,13 @@ fn main() -> Result<()> {
                 WindowEvent::MouseButton(MouseButton::Button2, action, _) => {
                     dragging = action == Action::Press
                 }
-                WindowEvent::Scroll(_, delta) if !viewer.gizmo.active() => {
+                WindowEvent::Scroll(_, delta) if !viewer.gizmo().active() => {
                     viewer.distance = (viewer.distance - delta as f32 * 0.2).clamp(1.2, 12.)
                 }
                 WindowEvent::Focus(false)
                 | WindowEvent::FramebufferSize(..)
                 | WindowEvent::ContentScale(..) => {
-                    viewer.gizmo.cancel();
+                    viewer.gizmo_mut().cancel();
                     dragging = false;
                     host.cancel();
                 }
