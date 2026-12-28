@@ -94,8 +94,21 @@ fn with_filters(s: &str, filters: &Filters, linear: bool) -> Result<Vec<Pass>, S
     }
     let mut passes = vec![];
     let mut pass = Pass::default();
+    let mut previous_blur = false;
     for part in parts(s)? {
         let (name, arg) = function(part)?;
+        let fuse = previous_blur && name == "blur";
+        previous_blur = name == "blur";
+        let arg = match (name, arg) {
+            ("blur", "") => "0",
+            ("hue-rotate", "") => "0",
+            (
+                "brightness" | "contrast" | "saturate" | "grayscale" | "sepia" | "invert"
+                | "opacity",
+                "",
+            ) => "1",
+            _ => arg,
+        };
         let filter = match name {
             "url" => {
                 let primitives = filters.lookup(&url(part)?)?;
@@ -108,7 +121,20 @@ fn with_filters(s: &str, filters: &Filters, linear: bool) -> Result<Vec<Pass>, S
                 }
                 continue;
             }
-            "blur" => ImageFilter::gaussian_blur(non_negative(px(arg)?)?),
+            "blur" => {
+                let radius = non_negative(px(arg)?)?;
+                // Gaussian variances add. Preserve order across all other effects.
+                if fuse
+                    && let Some(ImageFilter::GaussianBlur { sigma_x, sigma_y }) =
+                        pass.filters.last_mut()
+                {
+                    let combined = non_negative(sigma_x.hypot(radius))?;
+                    *sigma_x = combined;
+                    *sigma_y = combined;
+                    continue;
+                }
+                ImageFilter::gaussian_blur(radius)
+            }
             "brightness" => ImageFilter::brightness(ratio(arg)?),
             "contrast" => ImageFilter::contrast(ratio(arg)?),
             "saturate" => ImageFilter::saturate(ratio(arg)?),
@@ -327,10 +353,14 @@ impl Effects {
                 self.backdrop = if v == "none" {
                     0.
                 } else {
-                    let ("blur", arg) = function(v)? else {
-                        return Err("backdrop supports blur() only".into());
-                    };
-                    non_negative(px(arg)?)?
+                    let chain = filter_chain(v)?;
+                    match chain.as_slice() {
+                        [pass] if pass.cast.is_none() => match pass.filters.as_slice() {
+                            [ImageFilter::GaussianBlur { sigma_x, .. }] => *sigma_x,
+                            _ => return Err("expected backdrop blur functions".into()),
+                        },
+                        _ => return Err("expected backdrop blur functions".into()),
+                    }
                 }
             }
             "mask-image" | "mask" => {
@@ -628,4 +658,28 @@ fn mask_and_clip_geometry_intersect_on_device() {
     for (x, y, red) in [(10, 20, 0), (30, 20, 255), (30, 5, 0), (50, 20, 0)] {
         assert_eq!(data[(y * 80 + x) * 4], red, "{x} {y}")
     }
+}
+
+#[test]
+fn adjacent_gaussians_keep_effect_boundaries() {
+    let passes = filter_chain("blur(3px) blur(4px) contrast() blur() blur(7px)").unwrap();
+    assert!(matches!(
+        passes[0].filters.as_slice(),
+        [
+            ImageFilter::GaussianBlur {
+                sigma_x: 5.,
+                sigma_y: 5.
+            },
+            _,
+            ImageFilter::GaussianBlur {
+                sigma_x: 7.,
+                sigma_y: 7.
+            }
+        ]
+    ));
+    let mut fx = Effects::default();
+    fx.set("backdrop-filter", "blur(3px) blur(4px)").unwrap();
+    assert_eq!(fx.backdrop, 5.);
+    assert!(fx.set("backdrop-filter", "blur(2px) opacity(0.5)").is_err());
+    assert!(filter_chain("blur(4px) blur(-2px)").is_err());
 }
