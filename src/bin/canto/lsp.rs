@@ -82,8 +82,7 @@ fn diagnostics(uri: &str, text: &str) -> Vec<Value> {
 
 fn completions(css: bool) -> Vec<Value> {
     if css {
-        include_str!("properties.txt")
-            .lines()
+        canto_canvas::compiler::schema::properties()
             .map(|p| {
                 json!({
                     "label":p,"kind":10,"detail":"Canto CSS","insertText":format!("{p}: ")
@@ -91,9 +90,8 @@ fn completions(css: bool) -> Vec<Value> {
             })
             .collect()
     } else {
-        ["Window","Row","Box","Text","Button","Slider","Image","Viewport3D","Canvas","ProjectedScene",
-            "Component","Include","Prop","Slot","Fill","Style","name","type","bind-checked","bind-value","id","class","src","on-click","on-slide","each","if"]
-            .into_iter().map(|s|json!({"label":s,"kind":if s.starts_with(char::is_uppercase){7}else{10},"detail":"Canto UI"})).collect()
+        use canto_canvas::compiler::schema::{ATTRIBUTES, TAGS};
+        TAGS.iter().chain(ATTRIBUTES).copied().map(|s|json!({"label":s,"kind":if s.starts_with(char::is_uppercase){7}else{10},"detail":"Canto UI"})).collect()
     }
 }
 

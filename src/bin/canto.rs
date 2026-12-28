@@ -18,6 +18,7 @@ const HELP: &str = "Canto Canvas
   canto component FILE.ui
   canto check [VIEW.ui STYLE.css]
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
+  canto schema [VIEW.ui STYLE.css]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
   canto dev                   rebuild and relaunch on source changes
@@ -283,6 +284,11 @@ fn cli() -> Result<()> {
             let generated = compiler::compile_file(view, css)?;
             println!("Validated {} input files", generated.dependencies.len());
         }
+        ["schema"] => println!("{}", compiler::schema::catalog()),
+        ["schema", view, css] => println!(
+            "{}",
+            compiler::Program::load(Path::new(view), Path::new(css))?.props_schema()
+        ),
         ["tree", view, css, options @ ..] => {
             println!("{}", tools::View::load(view, css, options)?.tree())
         }
