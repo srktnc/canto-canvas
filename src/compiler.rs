@@ -142,6 +142,20 @@ struct Template {
     next_scope: usize,
 }
 impl Template {
+    fn declare(&mut self, name: &str, ty: &str) -> Result<(), String> {
+        identifier(name)?;
+        let ty = match ty {
+            "strings" => "Vec<String>",
+            "String" | "i32" | "u32" | "usize" | "f32" | "bool" | "Vec<String>" => ty,
+            _ => return Err(format!("unsupported type {ty:?} for {name}")),
+        };
+        if let Some(old) = self.props.insert(name.into(), ty.into())
+            && (ty != old || self.imports.len() <= 1)
+        {
+            return Err(format!("conflicting prop {name}"));
+        }
+        Ok(())
+    }
     fn file(&mut self, path: &Path, slots: &mut Slots) -> Result<String, String> {
         let path = path
             .canonicalize()
@@ -166,24 +180,19 @@ impl Template {
         let mut root = doc.root_element();
         let mut scope = None;
         if root.tag_name().name() == "Component" {
+            if let Some(decls) = root.attribute("props") {
+                for field in decls.split(',') {
+                    let (name, ty) = field
+                        .split_once(':')
+                        .ok_or_else(|| format!("expected name:type in props, found {field:?}"))?;
+                    self.declare(name.trim(), ty.trim())?;
+                }
+            }
             let mut body = None;
             for node in root.children().filter(Node::is_element) {
                 match node.tag_name().name() {
                     "Prop" => {
-                        let name = attr(node, "name")?;
-                        let ty = attr(node, "type")?;
-                        identifier(name)?;
-                        if !matches!(
-                            ty,
-                            "String" | "i32" | "u32" | "usize" | "f32" | "bool" | "Vec<String>"
-                        ) {
-                            return Err(format!("unsupported type {ty:?} for {name}"));
-                        }
-                        if let Some(old) = self.props.insert(name.into(), ty.into())
-                            && (ty != old || self.imports.len() <= 1)
-                        {
-                            return Err(format!("conflicting prop {name}"));
-                        }
+                        self.declare(attr(node, "name")?, attr(node, "type")?)?;
                     }
                     "Style" => {
                         let id = *scope.get_or_insert_with(|| {
