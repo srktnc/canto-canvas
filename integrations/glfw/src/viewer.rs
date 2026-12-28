@@ -485,7 +485,9 @@ fn viewport_frames() {
     let mut c = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
     let variant = std::env::var("VIEW_SWATCHES").ok();
-    let path = if variant.as_deref() == Some("alpha") {
+    let path = if variant.as_deref() == Some("finishes") {
+        "finishes.glb"
+    } else if variant.as_deref() == Some("alpha") {
         "transparency.gltf"
     } else if variant.as_deref() == Some("filtering") {
         "filtering.gltf"
@@ -513,7 +515,7 @@ fn viewport_frames() {
             }
             let start = Instant::now();
             let mut encoder = g.device.create_command_encoder(&Default::default());
-            if variant.as_deref() == Some("alpha") {
+            if matches!(variant.as_deref(), Some("alpha" | "finishes")) {
                 encoder.begin_render_pass(&RenderPassDescriptor {
                     color_attachments: &[Some(RenderPassColorAttachment {
                         view: &target.texture().create_view(&Default::default()),
