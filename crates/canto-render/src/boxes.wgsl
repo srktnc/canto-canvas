@@ -25,8 +25,13 @@ struct Vertex {
 }
 
 fn distance_to_box(p: vec2f, half_size: vec2f, radius: f32) -> f32 {
-    let q = abs(p) - half_size + radius;
-    return length(max(q, vec2f(0.))) + min(max(q.x, q.y), 0.) - radius;
+    let edge = abs(p) - half_size;
+    let q = edge + radius;
+    // Outside the corner quadrants the distance is just the nearer edge.
+    if min(q.x, q.y) <= 0. {
+        return max(edge.x, edge.y);
+    }
+    return length(q) - radius;
 }
 
 @fragment fn fs(in: Vertex) -> @location(0) vec4f {
@@ -37,7 +42,12 @@ fn distance_to_box(p: vec2f, half_size: vec2f, radius: f32) -> f32 {
     let cover = clamp(0.5 - d, 0., 1.);
     var pixel = in.fill * cover;
     if width > 0. {
-        let inner = distance_to_box(in.local, half_size - width, max(0., radius - width));
+        // For a concentric inset the corner center is unchanged. Only
+        // strokes wider than the radius need a second distance calculation.
+        var inner = d + width;
+        if width > radius {
+            inner = distance_to_box(in.local, half_size - width, 0.);
+        }
         let band = clamp(cover - clamp(0.5 - inner, 0., 1.), 0., 1.);
         pixel += (in.stroke - in.fill * in.stroke.a) * band;
     }

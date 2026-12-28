@@ -308,3 +308,23 @@ fn overlay_preserves_host_pixels_and_handles_scaled_input() {
         assert_eq!(pixel(112, 40), [12, 34, 56, 255]);
     }
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn thin_and_thick_sdf_borders_preserve_fill() {
+    use crate::{paint::Canvas, snapshot::read_rgba, ui::Ui, window::Gpu};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut c, "sdf", 512, 32).unwrap();
+    for (radius, width) in [(0, 3), (8, 4), (4, 8), (6, 6)] {
+        let mut ui=Ui::parse(&format!("<Row>{}</Row>","<Box/>".repeat(16)), &format!("Row{{flex-direction:row}}Box{{width:32px;height:32px;background:red;border:{width}px solid blue;border-radius:{radius}px}}")).unwrap();
+        ui.layout(512., 32.);
+        c.frame(&gpu, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+        assert_eq!(c.batch_stats().instances, 16);
+        let data = read_rgba(&gpu, &target).unwrap();
+        for (x, col) in [(1, [0, 0, 255]), (16, [255, 0, 0])] {
+            let pos = (16 * 512 + x) * 4;
+            assert_eq!(data[pos..pos + 3], col);
+        }
+    }
+}
