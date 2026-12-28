@@ -1,0 +1,16 @@
+Window { background:#f7f4ec; padding:40px; align-items:center; color:#262733 }
+Shelf { width:100%; max-width:680px; gap:12px }
+Bar { flex-direction:row; align-items:center; height:38px }
+.mark { flex-grow:1; font-size:12px; font-weight:700; color:#536951; letter-spacing:1px }
+Button { width:100px; height:34px; border:1px solid #485f49; color:#405a44; border-radius:17px; text-align:center; font-size:13px }
+Button:checked { background:#35563f; color:white }
+Button:hover { background:#527659; color:white }
+Button:focus-visible { outline:2px solid #d28757 }
+.heading { font-family:serif; font-size:44px; height:80px }
+Book { flex-direction:row; height:82px; align-items:center; border-top:1px solid #d9d6cb; gap:18px }
+Spine { width:9px; height:46px; background:#b6583e; border-radius:2px }
+Info { flex-grow:1; min-width:0; gap:3px }
+.title { font-size:18px; font-weight:600; height:26px; white-space:nowrap; text-overflow:ellipsis }
+.author { font-size:14px; color:#6e6b64; height:20px; white-space:nowrap; text-overflow:ellipsis }
+.status { color:#365b40; background:#dcead6; border-radius:13px; height:26px; width:88px; font-size:12px; text-align:center }
+@media(max-width:520px) { Window { padding:16px } .heading { font-size:34px; height:64px } .title{font-size:15px} .author{font-size:12px} Book{gap:10px;height:72px} }

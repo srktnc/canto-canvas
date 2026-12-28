@@ -55,7 +55,12 @@ pub fn row_keys<'a>(target: &'a str, id: &str) -> Option<Vec<&'a str>> {
 
 #[doc(hidden)]
 pub fn validate_keys(keys: &[String]) -> Result<(), String> {
-    let mut seen = std::collections::HashSet::with_capacity(keys.len());
+    validate_row_keys(keys.iter().map(String::as_str))
+}
+
+#[doc(hidden)]
+pub fn validate_row_keys<'a>(keys: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::with_capacity(keys.size_hint().0);
     for key in keys {
         if key.trim().is_empty() {
             return Err("empty row key".into());
@@ -163,8 +168,19 @@ impl Slots {
     }
 }
 
+type RowTypes = BTreeMap<String, BTreeMap<String, String>>;
+
+fn row_type(name: &str) -> String {
+    format!("{}{}Row", name[..1].to_ascii_uppercase(), &name[1..])
+}
+
+fn scalar_type(ty: &str) -> bool {
+    matches!(ty, "String" | "bool" | "i32" | "u32" | "usize" | "f32")
+}
+
 #[derive(Default)]
 struct Template {
+    rows: RowTypes,
     props: BTreeMap<String, String>,
     dependencies: Vec<PathBuf>,
     imports: Vec<PathBuf>,
@@ -173,11 +189,47 @@ struct Template {
     dark: Option<bool>,
 }
 impl Template {
-    fn declare(&mut self, slots: &mut Slots, name: &str, ty: &str) -> Result<(), String> {
+    fn declare(
+        &mut self,
+        slots: &mut Slots,
+        name: &str,
+        ty: &str,
+        fields: Option<&str>,
+    ) -> Result<(), String> {
         identifier(name)?;
+        if ty == "rows" {
+            let mut row = BTreeMap::new();
+            for field in fields
+                .ok_or_else(|| format!("rows prop {name} needs fields"))?
+                .split(',')
+            {
+                let (key, kind) = field
+                    .split_once(':')
+                    .ok_or("expected field:type in fields")?;
+                let (key, kind) = (key.trim(), kind.trim());
+                identifier(key)?;
+                if !scalar_type(kind) {
+                    return Err(format!("unsupported field type {kind} for {name}.{key}"));
+                }
+                if row.insert(key.to_owned(), kind.to_owned()).is_some() {
+                    return Err(format!("duplicate field {name}.{key}"));
+                }
+            }
+            let target = slots.binding(name);
+            if let Some(old) = self.rows.get(target) {
+                if old != &row {
+                    return Err(format!("conflicting fields for {target}"));
+                }
+            } else {
+                self.rows.insert(target.to_owned(), row);
+            }
+        } else if fields.is_some() {
+            return Err("fields requires type=rows".into());
+        }
         let ty = match ty {
             "strings" => "Vec<String>",
-            "String" | "i32" | "u32" | "usize" | "f32" | "bool" | "Vec<String>" => ty,
+            "rows" | "Vec<String>" => ty,
+            _ if scalar_type(ty) => ty,
             _ => return Err(format!("unsupported type {ty:?} for {name}")),
         };
         if !slots.declared.insert(name.into()) {
@@ -236,14 +288,19 @@ impl Template {
                     let (name, ty) = field
                         .split_once(':')
                         .ok_or_else(|| format!("expected name:type in props, found {field:?}"))?;
-                    self.declare(slots, name.trim(), ty.trim())?;
+                    self.declare(slots, name.trim(), ty.trim(), None)?;
                 }
             }
             let mut body = None;
             for node in root.children().filter(Node::is_element) {
                 match node.tag_name().name() {
                     "Prop" => {
-                        self.declare(slots, attr(node, "name")?, attr(node, "type")?)?;
+                        self.declare(
+                            slots,
+                            attr(node, "name")?,
+                            attr(node, "type")?,
+                            node.attribute("fields"),
+                        )?;
                     }
                     "Style" => {
                         let id = *scope.get_or_insert_with(|| {
@@ -386,7 +443,8 @@ fn metadata(name: &str) -> bool {
 struct Code<'a> {
     sheet: Sheet,
     props: &'a BTreeMap<String, String>,
-    locals: Vec<String>,
+    rows: &'a RowTypes,
+    locals: Vec<(String, String)>,
     keyed: Vec<String>,
     events: BTreeMap<String, bool>,
     arms: String,
@@ -401,6 +459,18 @@ impl Code<'_> {
         } else {
             Err(format!("{name} must be declared as {ty}"))
         }
+    }
+    fn field(&self, binding: &str) -> Result<&str, String> {
+        let (local, field) = binding
+            .split_once('.')
+            .ok_or_else(|| format!("expected row.field in {binding}"))?;
+        self.locals
+            .iter()
+            .find(|(name, _)| name == local)
+            .and_then(|(_, list)| self.rows.get(list))
+            .and_then(|fields| fields.get(field))
+            .map(String::as_str)
+            .ok_or_else(|| format!("unknown row field {binding}"))
     }
     fn text(&self, s: &str) -> Result<String, String> {
         if !s.contains(['{', '}']) {
@@ -417,12 +487,18 @@ impl Code<'_> {
             }
             fmt.push_str(before);
             fmt.push_str("{}");
-            if self.locals.iter().any(|s| s == binding) {
+            if binding.contains('.') {
+                self.field(binding)?;
+                write!(args, ",local_{binding}").unwrap();
+            } else if let Some((_, list)) = self.locals.iter().find(|(s, _)| s == binding) {
+                if self.rows.contains_key(list) {
+                    return Err(format!("use {binding}.field for a record"));
+                }
                 write!(args, ",local_{binding}").unwrap();
             } else {
                 match self.props.get(binding).map(String::as_str) {
                     None => return Err(format!("unknown text binding {binding}")),
-                    Some("Vec<String>") => return Err(format!("use each for {binding}")),
+                    Some("Vec<String>" | "rows") => return Err(format!("use each for {binding}")),
                     Some(_) => write!(args, ",props.{binding}").unwrap(),
                 }
             }
@@ -448,7 +524,7 @@ impl Code<'_> {
         if depth == 0 && (conditional.is_some() || each.is_some()) {
             return Err("component roots cannot be conditional or repeated".into());
         }
-        if let Some(name) = conditional {
+        if let Some(name) = conditional.filter(|name| !name.contains('.')) {
             self.prop(name, "bool")?;
             writeln!(self.body, "if props.{name} {{").unwrap();
         }
@@ -461,11 +537,27 @@ impl Code<'_> {
                 .split_once(" in ")
                 .ok_or("use each=\"item in items\"")?;
             identifier(item)?;
-            self.prop(list, "Vec<String>")?;
-            if self.locals.iter().any(|name| name == item) {
+            let row = self.rows.contains_key(list);
+            if !row {
+                self.prop(list, "Vec<String>")?;
+            }
+            if self.locals.iter().any(|(name, _)| name == item) {
                 return Err(format!("repeated loop variable {item}"));
             }
-            if let Some(key) = key {
+            self.locals.push((item.to_owned(), list.to_owned()));
+            if let Some(key) = key
+                && row
+            {
+                let field = key
+                    .strip_prefix(item)
+                    .and_then(|k| k.strip_prefix('.'))
+                    .ok_or_else(|| format!("expected key on {item}.field"))?;
+                if self.field(key)? != "String" {
+                    return Err(format!("key {key} must be a String"));
+                }
+                writeln!(self.body,"::canto_canvas::compiler::validate_row_keys(props.{list}.iter().map(|row|row.{field}.as_str()))?;").unwrap();
+                self.keyed.push(format!("local_{key}.as_str()"));
+            } else if let Some(key) = key {
                 if key != item {
                     return Err(format!("expected key={item:?} for {list}"));
                 }
@@ -477,7 +569,12 @@ impl Code<'_> {
                 self.keyed.push(format!("local_{item}.as_str()"));
             }
             writeln!(self.body, "for local_{item} in &props.{list} {{").unwrap();
-            self.locals.push(item.to_owned());
+        }
+        if let Some(name) = conditional.filter(|name| name.contains('.')) {
+            if self.field(name)? != "bool" {
+                return Err(format!("{name} must be a bool"));
+            }
+            writeln!(self.body, "if local_{name} {{").unwrap();
         }
         if self.locals.len() != self.keyed.len() && !id.is_empty() {
             return Err(format!(
@@ -643,6 +740,7 @@ impl Template {
         }
         let mut code = Code {
             props: &self.props,
+            rows: &self.rows,
             sheet: Sheet::parse(&self.css)?,
             body: String::new(),
             arms: String::new(),
@@ -667,7 +765,17 @@ impl Template {
             "// Generated by Canto Canvas. Edit the .ui and .css sources.\n#[derive(Default, Clone, PartialEq)]\npub struct Props {\n",
         );
         for (name, ty) in &self.props {
-            writeln!(rust, "    pub {name}: {ty},").unwrap();
+            if self.rows.contains_key(name) {
+                writeln!(rust, "    pub {name}: Vec<{}>,", row_type(name)).unwrap();
+            } else {
+                writeln!(rust, "    pub {name}: {ty},").unwrap();
+            }
+        }
+        for (name, fields) in &self.rows {
+            writeln!(rust,"}}\n#[allow(non_camel_case_types)]\n#[derive(Default, Clone, Debug, PartialEq)]\npub struct {} {{",row_type(name)).unwrap();
+            for (field, ty) in fields {
+                writeln!(rust, "    pub {field}: {ty},").unwrap();
+            }
         }
         rust.push_str("}\n#[derive(Clone, Debug, PartialEq)]\npub enum Event {\n");
         for (event, slide) in &code.events {

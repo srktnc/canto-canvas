@@ -1,0 +1,20 @@
+<Component props="details:bool">
+  <Prop name="books" type="rows" fields="id:String,title:String,author:String,year:u32,reading:bool"/>
+  <Window>
+    <Shelf>
+      <Bar>
+        <Text class="mark">CANTO   /   KÜTÜPHANE</Text>
+        <Button id="details" role="switch" bind-checked="details">Ayrıntılar</Button>
+      </Bar>
+      <Text class="heading">Okuma listem</Text>
+      <Book each="book in books" key="book.id" id="book">
+        <Spine/>
+        <Info>
+          <Text id="title" class="title">{book.title}</Text>
+          <Text id="author" if="details" class="author">{book.author}  ·  {book.year}</Text>
+        </Info>
+        <Text if="book.reading" id="status" class="status">Okuyorum</Text>
+      </Book>
+    </Shelf>
+  </Window>
+</Component>

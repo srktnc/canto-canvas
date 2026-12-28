@@ -20,11 +20,30 @@ struct Matches {
 /// Validated component source. Props are checked before replacing a mounted view.
 pub struct Program {
     props: BTreeMap<String, String>,
+    pub(super) rows: RowTypes,
     matches: Vec<Matches>,
     xml: String,
     dark: Option<bool>,
     css: String,
 }
+fn valid_scalar(ty: &str, item: &Value) -> bool {
+    match ty {
+        "String" => item.is_string(),
+        "bool" => item.is_boolean(),
+        "f32" => item.as_f64().is_some_and(|v| (v as f32).is_finite()),
+        "i32" => item.as_i64().is_some_and(|v| i32::try_from(v).is_ok()),
+        "u32" => item.as_u64().is_some_and(|v| u32::try_from(v).is_ok()),
+        "usize" => item.as_u64().is_some_and(|v| usize::try_from(v).is_ok()),
+        _ => false,
+    }
+}
+
+struct Local<'a> {
+    name: &'a str,
+    list: &'a str,
+    row: &'a Value,
+}
+
 impl Program {
     pub fn parse(source: &str, css: &str) -> Result<Self, String> {
         let mut doc = Template {
@@ -41,6 +60,7 @@ impl Program {
     fn build(doc: Template, xml: String) -> Result<Self, String> {
         let dark = doc.dark;
         let props = doc.props.clone();
+        let rows = doc.rows.clone();
         let generated = doc.generate(xml)?;
         // Index the immutable expanded XML, never the variable row stream.
         // Conditions and loops have already passed structural selector checks.
@@ -58,6 +78,7 @@ impl Program {
         }
         Ok(Self {
             props,
+            rows,
             matches,
             xml: generated.template,
             dark,
@@ -75,6 +96,7 @@ impl Program {
     ) -> Result<bool, String> {
         let (doc, xml) = expand_file(view, css)?;
         if doc.props == self.props
+            && doc.rows == self.rows
             && self.xml == xml
             && self.css == doc.css
             && self.dark == doc.dark
@@ -98,16 +120,30 @@ impl Program {
                 .get(name)
                 .ok_or_else(|| format!("missing prop {name}"))?;
             let valid = match ty.as_str() {
-                "String" => item.is_string(),
-                "bool" => item.is_boolean(),
-                "f32" => item.as_f64().is_some_and(|v| (v as f32).is_finite()),
-                "i32" => item.as_i64().is_some_and(|v| i32::try_from(v).is_ok()),
-                "u32" => item.as_u64().is_some_and(|v| u32::try_from(v).is_ok()),
-                "usize" => item.as_u64().is_some_and(|v| usize::try_from(v).is_ok()),
                 "Vec<String>" => item
                     .as_array()
                     .is_some_and(|items| items.iter().all(Value::is_string)),
-                _ => false,
+                "rows" => {
+                    let rows = item
+                        .as_array()
+                        .ok_or_else(|| format!("prop {name} requires an array"))?;
+                    let fields = &self.rows[name];
+                    for (i, row) in rows.iter().enumerate() {
+                        let obj = row
+                            .as_object()
+                            .ok_or_else(|| format!("{name}[{i}] requires an object"))?;
+                        for (field, kind) in fields {
+                            if !obj.get(field).is_some_and(|v| valid_scalar(kind, v)) {
+                                return Err(format!("{name}[{i}].{field} requires {kind}"));
+                            }
+                        }
+                        if let Some(key) = obj.keys().find(|k| !fields.contains_key(*k)) {
+                            return Err(format!("unknown field {name}[{i}].{key}"));
+                        }
+                    }
+                    true
+                }
+                _ => valid_scalar(ty, item),
             };
             if !valid {
                 return Err(format!("prop {name} requires {ty}"));
@@ -235,19 +271,28 @@ impl Program {
         &self,
         mut rest: &str,
         data: &Value,
-        locals: &[(&str, &str)],
+        locals: &[Local<'_>],
     ) -> Result<String, String> {
         let mut out = String::new();
         while let Some((head, tail)) = rest.split_once('{') {
             out.push_str(head);
             let (key, after) = tail.split_once('}').ok_or("unclosed binding")?;
             let key = key.trim();
-            let v = &data[key];
-            if let Some((_, value)) = locals.iter().rev().find(|(local, _)| *local == key) {
-                out.push_str(value)
-            } else if let Some(s) = v.as_str() {
+            let (name, field) = key
+                .split_once('.')
+                .map_or((key, None), |(n, f)| (n, Some(f)));
+            let (v, float) = if let Some(local) = locals.iter().rev().find(|l| l.name == name) {
+                if let Some(field) = field {
+                    (&local.row[field], self.rows[local.list][field] == "f32")
+                } else {
+                    (local.row, false)
+                }
+            } else {
+                (&data[key], self.props.get(key).is_some_and(|t| t == "f32"))
+            };
+            if let Some(s) = v.as_str() {
                 out.push_str(s)
-            } else if self.props.get(key).is_some_and(|t| t == "f32") {
+            } else if float {
                 write!(out, "{}", v.as_f64().ok_or("invalid float")? as f32).unwrap();
             } else {
                 write!(out, "{v}").unwrap()
@@ -266,7 +311,7 @@ struct Snapshot<'a> {
     nodes: Vec<CompiledNode<'a>>,
     inline: Vec<(usize, &'a str)>,
     attributes: Vec<(usize, &'a str, &'a str)>,
-    locals: Vec<(&'a str, &'a str)>,
+    locals: Vec<Local<'a>>,
     keys: Vec<&'a str>,
 }
 impl<'a> Snapshot<'a> {
@@ -280,19 +325,27 @@ impl<'a> Snapshot<'a> {
         if let Some(expr) = node.attribute("each") {
             let (local, list) = expr.split_once(" in ").ok_or("invalid loop")?;
             let rows = self.data[list].as_array().ok_or("expected rows")?;
-            let keyed = node.has_attribute("key");
+            let key = node.attribute("key");
             let mut seen = std::collections::HashSet::new();
             for row in rows {
-                let value = row.as_str().ok_or("expected string row")?;
-                self.locals.push((local, value));
-                if keyed {
+                self.locals.push(Local {
+                    name: local,
+                    list,
+                    row,
+                });
+                if let Some(key) = key {
+                    let value = key
+                        .split_once('.')
+                        .map_or(row, |(_, f)| &row[f])
+                        .as_str()
+                        .ok_or("expected string row key")?;
                     if value.trim().is_empty() || !seen.insert(value) {
                         return Err(format!("empty or duplicate row key {value:?}"));
                     }
                     self.keys.push(value);
                 }
                 self.emit(node, depth)?;
-                if keyed {
+                if key.is_some() {
                     self.keys.pop();
                 }
                 self.locals.pop();
@@ -314,6 +367,17 @@ impl<'a> Snapshot<'a> {
         });
     }
     fn emit(&mut self, n: Node<'a, '_>, depth: usize) -> Result<(), String> {
+        if let Some((name, field)) = n.attribute("if").and_then(|s| s.split_once('.')) {
+            let local = self
+                .locals
+                .iter()
+                .rev()
+                .find(|l| l.name == name)
+                .ok_or("missing row")?;
+            if local.row[field] == false {
+                return Ok(());
+            }
+        }
         if self.nodes.len() >= 100_000 {
             return Err("runtime component exceeds 100,000 nodes".into());
         }

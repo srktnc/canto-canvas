@@ -1,0 +1,9 @@
+{
+  "details": true,
+  "books": [
+    {"id":"b1","title":"Kürk Mantolu Madonna","author":"Sabahattin Ali","year":1943,"reading":true},
+    {"id":"b2","title":"Görünmez Kentler","author":"Italo Calvino","year":1972,"reading":false},
+    {"id":"b3","title":"Dönüşüm","author":"Franz Kafka","year":1915,"reading":false},
+    {"id":"b4","title":"Kendine Ait Bir Oda","author":"Virginia Woolf","year":1929,"reading":false}
+  ]
+}

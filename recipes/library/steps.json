@@ -1,0 +1,9 @@
+[
+  {"op":"expect","id":"@5:title2:b1","text":"Kürk Mantolu Madonna"},
+  {"op":"expect","id":"@6:status2:b1","text":"Okuyorum"},
+  {"op":"expect","id":"@6:status2:b2","exists":false},
+  {"op":"click","id":"details"},
+  {"op":"expect","id":"@6:author2:b1","exists":false},
+  {"op":"click","id":"details"},
+  {"op":"expect","id":"@6:author2:b2","text":"Italo Calvino  ·  1972"}
+]

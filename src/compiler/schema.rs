@@ -27,6 +27,7 @@ pub const ATTRIBUTES: &[&str] = &[
     "name",
     "type",
     "props",
+    "fields",
     "theme",
     "prefix",
     "bind-checked",
@@ -62,20 +63,35 @@ pub fn catalog() -> Value {
  "controls":{"Button":{"required":["id"],"bindings":{"bind-checked":"bool"},"events":{"on-click":"Click"}},"Slider":{"required":["id"],"bindings":{"bind-value":"f32"},"events":{"on-slide":"Slide"}}},
  "themes":crate::design::Theme::ALL.map(|t|t.name().to_ascii_lowercase()),"css":properties().collect::<Vec<_>>()})
 }
+fn scalar_schema(ty: &str) -> Value {
+    match ty {
+        "String" => json!({"type":"string"}),
+        "bool" => json!({"type":"boolean"}),
+        "i32" => json!({"type":"integer","minimum":i32::MIN,"maximum":i32::MAX}),
+        "u32" => json!({"type":"integer","minimum":0,"maximum":u32::MAX}),
+        "usize" => json!({"type":"integer","minimum":0,"maximum":usize::MAX}),
+        "f32" => json!({"type":"number","minimum":-f32::MAX,"maximum":f32::MAX}),
+
+        _ => unreachable!("compiler rejects unknown types"),
+    }
+}
+
 impl Program {
     /// JSON Schema for this specific component's input object.
     pub fn props_schema(&self) -> Value {
         let mut properties = serde_json::Map::new();
         for (name, ty) in self.props() {
             let value = match ty.as_str() {
-                "String" => json!({"type":"string"}),
-                "bool" => json!({"type":"boolean"}),
-                "i32" => json!({"type":"integer","minimum":i32::MIN,"maximum":i32::MAX}),
-                "u32" => json!({"type":"integer","minimum":0,"maximum":u32::MAX}),
-                "usize" => json!({"type":"integer","minimum":0,"maximum":usize::MAX}),
-                "f32" => json!({"type":"number","minimum":-f32::MAX,"maximum":f32::MAX}),
                 "Vec<String>" => json!({"type":"array","items":{"type":"string"}}),
-                _ => unreachable!("compiler rejects unknown types"),
+                "rows" => {
+                    let fields = &self.rows[name];
+                    let props = fields
+                        .iter()
+                        .map(|(k, t)| (k.clone(), scalar_schema(t)))
+                        .collect::<serde_json::Map<_, _>>();
+                    json!({"type":"array","items":{"type":"object","properties":props,"required":fields.keys().collect::<Vec<_>>(),"additionalProperties":false}})
+                }
+                _ => scalar_schema(ty),
             };
             properties.insert(name.clone(), value);
         }
