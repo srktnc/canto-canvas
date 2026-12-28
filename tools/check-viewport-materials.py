@@ -29,6 +29,7 @@ source=root/"integrations/glfw/swatches.gltf"
 present(source)
 present(source.with_name("filtering.gltf"))
 present(source.with_name("transparency.gltf"))
+present(source.with_name("finishes.glb"))
 doc=json.loads(source.read_text())
 png=base64.b64decode(doc["images"][0]["uri"].split(",")[1])
 geometry=base64.b64decode(doc["buffers"][0]["uri"].split(",")[1])

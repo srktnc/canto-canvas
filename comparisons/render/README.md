@@ -379,3 +379,20 @@ Apple M4 Max, Metal, release builds. Eight alternating pairs at 960 × 540 with 
 The additional ID attachment consumes about 1.98 MiB at this size. The [click probe](alpha-click.csv) times Viewer::press on an already completed transparency frame, including the synchronous four-byte readback. Eight runs with 20 warmups and 120 measured presses gave median p50 125.69 µs and p95 213.08 µs. A busy GPU can increase this wait.
 
 Build the GLFW release test executables at 736ccc0 and f3eed5c as described in the node test. Copy them to target/sprint/solid-view and target/sprint/alpha-view. Run `python3 comparisons/render/viewport.py alpha` and `python3 comparisons/render/viewport.py opaque`. For the click probe run `cargo test --manifest-path integrations/glfw/Cargo.toml --release --locked coverage_click_cost -- --ignored --nocapture` eight times on the current checkout. The separate coverage test verifies both camera directions, edited transforms, mask holes, zero alpha, depth, selection highlights and a resized framebuffer.
+
+## GLFW surface shading
+
+The [six-sphere test](finishes.csv) uses the same 13,248 triangles in both builds. The earlier viewer uses flat shading. The new viewer imports smooth normals and evaluates metallic-roughness materials, a tangent-space normal map and a packed metallic-roughness texture. Color output changes intentionally. A GPU test varies one material at a time and checks that only the corresponding sphere changes. The [simple swatch control](swatch-control.csv) requires identical captured pixels across builds.
+
+Apple M4 Max, Metal, release builds, 960 × 540 without presentation or HUD. Values in microseconds are medians of eight alternating process pairs after 20 warmups and 120 samples per camera mode. Fenced times include CPU encoding, queue submission and GPU completion. Asset parsing, image decoding and pipeline creation are excluded.
+
+| Scene | Camera | Fenced p50 before / after | Fenced p95 before / after |
+| --- | --- | ---: | ---: |
+| Six spheres | Static | 244.29 / 331.94 | 350.31 / 462.52 |
+| Six spheres | Orbit | 299.90 / 361.73 | 495.83 / 500.06 |
+| Simple swatches | Static | 151.83 / 157.17 | 267.58 / 243.38 |
+| Simple swatches | Orbit | 204.67 / 211.08 | 380.69 / 340.21 |
+
+The material attribute stream uses 40 bytes per vertex instead of eight, and the per-node GPU record grows from 144 to 224 bytes. The [conditional sampling experiment](skip-missing.csv) skipped the packed texture lookup for plain factors. Its orbit median increased from 336.02 to 379.67 µs. The final renderer restores the previous uniform sampling path.
+
+Build the release test executables as described under GLFW scene nodes at c2eef7e, 9bd66d6 and fa74dfa. Copy them to target/sprint/flat-view, target/sprint/pbr-view and target/sprint/pbrfast-view. Run `python3 comparisons/render/viewport.py finishes`, then repeat with `swatch-control` and `skip-missing`. To reproduce the front-facing PNG, set CANTO_FINISHES_PREVIEW to an absolute new path and run the ignored finishes_preview test.
