@@ -19,6 +19,7 @@ pub(super) struct Changes {
 pub(super) struct Cascade {
     pub(super) stats: LayoutStats,
     pub(super) xml: bool,
+    pub(super) tabs: std::cell::OnceCell<Vec<usize>>,
     attrs: HashMap<usize, Vec<(String, String)>>,
     inline: HashMap<usize, Vec<Decl>>,
     states: (Option<usize>, Option<usize>, Option<usize>, bool),
@@ -146,6 +147,7 @@ impl Ui {
         if items.iter().any(|(i, _, _)| *i >= self.elements.len()) {
             return Err("invalid metadata node".into());
         }
+        self.cascade.tabs.take();
         for &(i, name, value) in items {
             self.cascade
                 .attrs

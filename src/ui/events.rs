@@ -251,22 +251,50 @@ impl Events {
             && self.in_scope(ui, i)
             && ui.interactive(i)
     }
-    fn tab_order(&self, ui: &Ui) -> Vec<usize> {
-        let mut order = Vec::new();
-        for i in 0..ui.elements.len() {
-            if !self.focusable(ui, i) {
-                continue;
-            }
-            let index = ui
+    fn next_tab(&self, ui: &Ui, from: Option<usize>, backwards: bool) -> Option<usize> {
+        // Only cache static XML ordering. Visibility, modal scope and enabled
+        // state must still be checked against the live tree on every visit.
+        let rank = |i: usize| {
+            let n = ui
                 .attribute(i, "tabindex")
                 .and_then(|s| s.parse::<i32>().ok())
                 .unwrap_or(0);
-            if index >= 0 {
-                order.push((index == 0, index, i))
-            }
-        }
-        order.sort_unstable();
-        order.into_iter().map(|(_, _, i)| i).collect()
+            (n <= 0, n.max(0), i)
+        };
+        let order = ui.cascade.tabs.get_or_init(|| {
+            let mut indices: Vec<_> = (0..ui.elements.len())
+                .filter(|&i| {
+                    matches!(ui.elements[i].tag.as_str(), "Button" | "Slider")
+                        && !ui
+                            .attribute(i, "tabindex")
+                            .and_then(|s| s.parse::<i32>().ok())
+                            .is_some_and(|x| x < 0)
+                })
+                .collect();
+            indices.sort_by_cached_key(|&i| rank(i));
+            indices
+        });
+        let n = order.len();
+        let start = from.map_or(if backwards { n } else { 0 }, |i| {
+            let current = rank(i);
+            order.partition_point(|&j| {
+                if backwards {
+                    rank(j) < current
+                } else {
+                    rank(j) <= current
+                }
+            })
+        });
+        (0..n)
+            .map(|step| {
+                let index = if backwards {
+                    start + n - 1 - step
+                } else {
+                    start + step
+                };
+                order[index % n]
+            })
+            .find(|&i| self.focusable(ui, i))
     }
     pub(super) fn changed_focus(&mut self, ui: &mut Ui, old: Option<usize>) {
         if old != ui.focus {
@@ -302,7 +330,7 @@ impl Events {
             return false;
         }
         let old = self.trap.replace(id.into());
-        let Some(first) = self.tab_order(ui).into_iter().next() else {
+        let Some(first) = self.next_tab(ui, None, false) else {
             self.trap = old;
             return false;
         };
@@ -516,17 +544,8 @@ impl Events {
         }
         ui.focus_visible = true;
         if key == Key::Named(NamedKey::Tab) {
-            let mut order = self.tab_order(ui);
-            if modifiers.shift_key() {
-                order.reverse();
-            }
             let old = ui.focus;
-            ui.focus = order
-                .iter()
-                .position(|i| Some(*i) == old)
-                .and_then(|i| order.get(i + 1))
-                .or(order.first())
-                .copied();
+            ui.focus = self.next_tab(ui, old, modifiers.shift_key());
             self.changed_focus(ui, old);
             return None;
         }
@@ -712,4 +731,32 @@ fn drag_to_nested_zone_cancels_click_and_respects_scope() {
     assert!(events.trap_focus(&mut ui, Some("from")));
     assert!(!events.drop_file(&mut ui, 10., 50., "blocked".into()));
     assert_eq!(*log.borrow(), ["from", "picture.png"]);
+}
+
+#[test]
+fn cached_tab_order_tracks_visibility_and_traps() {
+    let mut ui = Ui::parse(
+        "<Window><Button id='a'/><Button id='b'/><Button id='c'/></Window>",
+        ".gone{display:none}",
+    )
+    .unwrap();
+    let mut events = Events::default();
+    ui.layout(200., 160.);
+    events.key(
+        &mut ui,
+        Key::Named(NamedKey::Tab),
+        ModifiersState::empty(),
+        true,
+    );
+    ui.set_class("b", "gone");
+    ui.layout(200., 160.);
+    events.key(
+        &mut ui,
+        Key::Named(NamedKey::Tab),
+        ModifiersState::empty(),
+        true,
+    );
+    assert_eq!(ui.focused_id(), Some("c"));
+    assert!(events.trap_focus(&mut ui, Some("a")));
+    assert_eq!(ui.focused_id(), Some("a"));
 }

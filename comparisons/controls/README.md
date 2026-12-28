@@ -9,3 +9,7 @@ Build `cargo build --offline --locked --release --example controls_bench` on the
 | [115](p115.csv) 20,000-sample line on 640×320 RGBA8 | 555.32 | 308.38 |
 
 Search includes checking both UTF-8 match boundaries, without drawing or indexing time. ASCII results did not improve. The chart includes GPU completion and excludes presentation. Dense lines retain first, last, minimum and maximum samples in temporal order per bucket. Intermediate subpixel variations can disappear. Plot::line_at queries the original data.
+
+## Tab traversal
+
+Run `cargo run --release --locked --example focus_bench` on 3750a64 and the navigation cache revision. The [four paired rounds](p118.csv) alternate executable order and use 10,000 buttons with or without explicit positive indices. With 20 warmups and 120 measured Tab events, the median p50 changed from 133.46 to 0.21 µs for default order and 366.71 to 0.33 µs with explicit priorities. This compares against the first tabindex implementation, excludes initial sorting and rendering, and measures a fully enabled tree. Long runs of hidden or disabled controls still require scanning candidates.

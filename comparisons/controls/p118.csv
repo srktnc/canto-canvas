@@ -1,0 +1,17 @@
+round,version,explicit,p50_us,p95_us
+1,before,false,134.417,136.125
+1,before,true,355.542,431.917
+1,after,false,0.250,0.292
+1,after,true,0.375,0.500
+2,after,false,0.208,0.250
+2,after,true,0.292,0.375
+2,before,false,134.125,135.375
+2,before,true,393.208,444.708
+3,before,false,132.792,158.125
+3,before,true,348.667,437.125
+3,after,false,0.208,0.250
+3,after,true,0.333,0.417
+4,after,false,0.167,0.209
+4,after,true,0.334,0.417
+4,before,false,131.000,138.500
+4,before,true,377.875,458.083
