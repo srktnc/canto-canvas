@@ -16,11 +16,13 @@ pub struct Node {
 #[derive(Default)]
 pub struct Scene {
     pub nodes: Vec<Node>,
+    pub materials: crate::material::Materials,
     pub faces: Vec<Triangle>,
 }
 impl Scene {
     pub fn single(faces: Vec<Triangle>) -> Self {
         Self {
+            materials: Default::default(),
             nodes: vec![Node {
                 name: "Octahedron".into(),
                 parent: None,
@@ -94,6 +96,22 @@ fn visit(
                 .read_indices()
                 .map(|i| i.into_u32().collect())
                 .unwrap_or_else(|| (0..vertices.len() as u32).collect());
+            let material = primitive.material();
+            let coords = if let Some(info) = material.pbr_metallic_roughness().base_color_texture()
+            {
+                let uv: Vec<_> = reader
+                    .read_tex_coords(info.tex_coord())
+                    .ok_or("missing texture coordinates")?
+                    .into_f32()
+                    .collect();
+                if uv.len() != vertices.len() {
+                    return Err("UV and position count mismatch".into());
+                }
+                Some(uv)
+            } else {
+                None
+            };
+            out.materials.add(material, &indices, coords)?;
             let (faces, tail) = indices.as_chunks::<3>();
             if !tail.is_empty() {
                 return Err("incomplete triangle indices".into());
@@ -126,6 +144,9 @@ pub fn load(path: &Path) -> Result<Scene> {
     for node in scene.nodes() {
         visit(node, Mat4::IDENTITY, &buffers, &mut scene_data, None, 0)?;
     }
+    scene_data
+        .materials
+        .load(&asset.document, path.parent(), &buffers)?;
     let faces = &mut scene_data.faces;
     let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
     for &p in faces.iter().flatten() {

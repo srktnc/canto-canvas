@@ -1,5 +1,6 @@
 mod gizmo;
 use gizmo::Mode;
+mod material;
 mod model;
 mod viewer;
 use canto_host::{Host, Pointer, Result};
@@ -27,7 +28,7 @@ fn main() -> Result<()> {
                 .collect(),
         )
     };
-    let mut viewer = viewer::Viewer::new(host.device(), host.format(), faces);
+    let mut viewer = viewer::Viewer::new(host.device(), host.queue(), host.format(), faces);
     let mut dragging = false;
     let mut load_error = false;
     let mut cursor = window.get_cursor_pos();
@@ -67,7 +68,12 @@ fn main() -> Result<()> {
                             Ok(faces) => {
                                 dragging = false;
                                 host.cancel();
-                                viewer = viewer::Viewer::new(host.device(), host.format(), faces);
+                                viewer = viewer::Viewer::new(
+                                    host.device(),
+                                    host.queue(),
+                                    host.format(),
+                                    faces,
+                                );
                                 load_error = false;
                             }
                             Err(error) => {

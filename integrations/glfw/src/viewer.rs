@@ -14,6 +14,7 @@ pub struct Viewer {
     show_handles: bool,
     records: Vec<[u32; 36]>,
     vertices: Buffer,
+    materials: Option<crate::material::GpuMaterials>,
     node_buffer: Buffer,
     group: BindGroup,
     pipeline: RenderPipeline,
@@ -27,7 +28,7 @@ pub struct Viewer {
     previous: Instant,
 }
 impl Viewer {
-    pub fn new(device: &Device, format: TextureFormat, model: Model) -> Self {
+    pub fn new(device: &Device, queue: &Queue, format: TextureFormat, mut model: Model) -> Self {
         let count = model.nodes.len();
         let mut data = Vec::with_capacity(21 * model.faces.len());
         for (id, node) in model.nodes.iter().enumerate() {
@@ -52,22 +53,36 @@ impl Viewer {
             mapped_at_creation: false,
         });
         let module = device.create_shader_module(include_wgsl!("mesh.wgsl"));
+        let materials = std::mem::take(&mut model.materials);
+        let shaded = materials.enabled();
+        let buffers = [
+            Some(VertexBufferLayout {
+                array_stride: 28,
+                step_mode: VertexStepMode::Vertex,
+                attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32],
+            }),
+            Some(VertexBufferLayout {
+                array_stride: 8,
+                step_mode: VertexStepMode::Vertex,
+                attributes: &vertex_attr_array![3=>Float32x2],
+            }),
+        ];
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("glTF"),
             layout: None,
             vertex: VertexState {
                 module: &module,
-                entry_point: Some("project"),
-                buffers: &[Some(VertexBufferLayout {
-                    array_stride: 28,
-                    step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32],
-                })],
+                entry_point: Some(if shaded {
+                    "material_project"
+                } else {
+                    "project"
+                }),
+                buffers: if shaded { &buffers } else { &buffers[..1] },
                 compilation_options: Default::default(),
             },
             fragment: Some(FragmentState {
                 module: &module,
-                entry_point: Some("shade"),
+                entry_point: Some(if shaded { "material_shade" } else { "shade" }),
                 targets: &[Some(format.into())],
                 compilation_options: Default::default(),
             }),
@@ -92,6 +107,7 @@ impl Viewer {
             }],
         });
         Self {
+            materials: shaded.then(|| materials.upload(device, queue, &pipeline)),
             model,
             active: 0,
             show_handles: false,
@@ -297,7 +313,11 @@ impl Viewer {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.draw(0..self.model.faces.len() as u32 * 3, 0..1);
+        if let Some(materials) = &self.materials {
+            materials.draw(&mut pass)
+        } else {
+            pass.draw(0..self.model.faces.len() as u32 * 3, 0..1);
+        }
     }
 }
 
@@ -359,7 +379,7 @@ mod tests {
             std::env::temp_dir().join(format!("canto-preview-{name}-{}.png", std::process::id()))
         });
         canto_canvas::snapshot(&file, 960, 540, 1., |g| Preview {
-            viewer: Viewer::new(&g.device, TextureFormat::Rgba8Unorm, faces),
+            viewer: Viewer::new(&g.device, &g.queue, TextureFormat::Rgba8Unorm, faces),
             canvas: Canvas::new(g),
         })
         .unwrap();
@@ -378,6 +398,7 @@ fn viewport_frames() {
     let target = Viewport3D::new(&g, &mut c, "bench", [960, 540]).unwrap();
     let mut viewer = Viewer::new(
         &g.device,
+        &g.queue,
         Viewport3D::FORMAT,
         crate::model::load(std::path::Path::new("assembly.gltf")).unwrap(),
     );
@@ -429,7 +450,7 @@ fn hierarchy_moves_only_the_selected_instance_and_pick_follows_pixels() {
     assert_eq!(scene.nodes[1].faces, 0..4);
     assert_eq!(scene.nodes[2].faces, 4..8);
     assert_eq!(scene.nodes[2].parent, Some(0));
-    let mut viewer = Viewer::new(&g.device, Viewport3D::FORMAT, scene);
+    let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
     viewer.pitch = 0.;
     viewer.yaw = 0.;
     let mut render = |v: &mut Viewer| {
@@ -508,4 +529,68 @@ fn hierarchy_moves_only_the_selected_instance_and_pick_follows_pixels() {
     viewer.gizmo_mut().history(false);
     assert_eq!(viewer.gizmo().pose.position.y, 0.55);
     assert_eq!(viewer.edits[2].pose, Pose::default());
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn material_uv_orientation_tint_and_selection() {
+    use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
+    let (g, _) = Gpu::new(&Instance::default(), None);
+    let mut canvas = Canvas::new(&g);
+    let target = Viewport3D::new(&g, &mut canvas, "swatches", [960, 540]).unwrap();
+    let scene = crate::model::load(std::path::Path::new("swatches.gltf")).unwrap();
+    assert!(scene.materials.enabled());
+    let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
+    viewer.pitch = 0.;
+    viewer.yaw = 0.;
+    let mut render = |v: &mut Viewer| {
+        canvas.frame(&g, target.texture(), 1., |_, _| {});
+        let mut encoder = g.device.create_command_encoder(&Default::default());
+        v.draw(&g.device, &g.queue, &mut encoder, target.texture(), false);
+        g.queue.submit([encoder.finish()]);
+        target.read_rgba(&g).unwrap()
+    };
+    let image = render(&mut viewer);
+    let point = |v: &Viewer, face: usize, x: f32, y: f32| {
+        let [a, _, b] = v.model.faces[face];
+        let p = a + (b - a) * Vec3::new(x, 1. - y, 0.);
+        let ndc = v.camera.project_point3(p).truncate();
+        Vec2::new(480., 270.) + ndc * Vec2::new(480., -270.)
+    };
+    let pixel = |pixels: &[u8], pos: Vec2| {
+        let at = (pos.y as usize * 960 + pos.x as usize) * 4;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    };
+    let red = point(&viewer, 0, 0.25, 0.25);
+    let green = point(&viewer, 0, 0.80, 0.25);
+    let blue = point(&viewer, 0, 0.25, 0.75);
+    let yellow = point(&viewer, 0, 0.75, 0.75);
+    let solid = point(&viewer, 2, 0.3, 0.5);
+    assert!(matches!(pixel(&image, red), [160..=255, 0..=70, 0..=70]));
+    assert!(matches!(
+        pixel(&image, green),
+        [0..=70, 150..=255, 70..=115]
+    ));
+    assert!(matches!(pixel(&image, blue), [0..=70, 50..=100, 160..=255]));
+    assert!(matches!(
+        pixel(&image, yellow),
+        [160..=255, 145..=255, 0..=45]
+    ));
+    assert!(matches!(
+        pixel(&image, solid),
+        [185..=210, 70..=90, 42..=62]
+    ));
+    viewer.press(green, Vec2::new(960., 540.));
+    assert_eq!(viewer.active, 0);
+    let highlighted = render(&mut viewer);
+    assert!(matches!(
+        pixel(&highlighted, green),
+        [255, 162..=164, 45..=47]
+    ));
+    assert_eq!(pixel(&image, solid), pixel(&highlighted, solid));
+    viewer.press(solid, Vec2::new(960., 540.));
+    assert_eq!(viewer.active, 1);
+    let next = render(&mut viewer);
+    assert_eq!(pixel(&next, green), pixel(&image, green));
+    assert!(matches!(pixel(&next, solid), [255, 162..=164, 45..=47]));
 }

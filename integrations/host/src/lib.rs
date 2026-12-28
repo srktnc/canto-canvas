@@ -163,6 +163,9 @@ impl<'w> Host<'w> {
     pub fn device(&self) -> &Device {
         &self.device
     }
+    pub fn queue(&self) -> &Queue {
+        &self.queue
+    }
     pub fn format(&self) -> TextureFormat {
         self.config.format
     }
