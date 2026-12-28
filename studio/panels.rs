@@ -933,57 +933,118 @@ impl Studio {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Entry {
+    Group(u32, usize),
+    Layer(usize, usize),
+    Asset(usize),
+}
 impl Studio {
-    fn library_groups(&self) -> std::collections::BTreeSet<u32> {
-        self.project
-            .layers
-            .iter()
-            .flat_map(|l| l.groups.iter().copied())
-            .collect()
+    fn library_entries(&self) -> Vec<Entry> {
+        let mut rows = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut by_parent = std::collections::BTreeMap::<Option<u32>, Vec<Entry>>::new();
+        for (i, l) in self.project.layers.iter().enumerate().rev() {
+            let mut parent = None;
+            for (depth, &id) in l.groups.iter().enumerate() {
+                if seen.insert(id) {
+                    by_parent
+                        .entry(parent)
+                        .or_default()
+                        .push(Entry::Group(id, depth));
+                }
+                parent = Some(id);
+            }
+            by_parent
+                .entry(parent)
+                .or_default()
+                .push(Entry::Layer(i, l.groups.len()));
+        }
+        let mut stack = by_parent.remove(&None).unwrap_or_default();
+        stack.reverse();
+        while let Some(entry) = stack.pop() {
+            if let Entry::Group(id, _) = entry
+                && !self.collapsed.contains(&id)
+                && let Some(children) = by_parent.remove(&Some(id))
+            {
+                stack.extend(children.into_iter().rev());
+            }
+            rows.push(entry);
+        }
+        rows.extend((0..self.assets.len()).map(Entry::Asset));
+        rows
     }
     pub fn list_len(&self) -> usize {
         if self.library {
-            self.library_groups().len() + self.assets.len()
+            self.library_entries().len()
         } else {
             self.project.layers.len()
         }
     }
     fn paint_library(&mut self, c: &mut Canvas, visible: usize) {
-        let groups = self.library_groups();
-        label(c, 18., 136., 12., "Groups  /  Images", MUTED);
-        if groups.is_empty() && self.assets.is_empty() {
-            label(c, 18., 186., 12., "Group layers or import", TEXT);
-            label(c, 18., 205., 12., "an image to reuse it.", TEXT);
-        }
-        for (row, i) in (0..groups.len() + self.assets.len())
+        label(c, 18., 136., 12., "Hierarchy  /  Assets", MUTED);
+        let entries = self.library_entries();
+        self.scroll = self.scroll.min(entries.len().saturating_sub(visible));
+        for (row, entry) in entries
+            .into_iter()
             .skip(self.scroll)
             .take(visible)
             .enumerate()
         {
             let y = 172. + row as f32 * 36.;
-            let action = if let Some(&id) = groups.iter().nth(i) {
-                let members = self.members(id);
-                let first = &self.project.layers[*members.first().unwrap()];
-                let depth = first.groups.iter().position(|g| *g == id).unwrap();
-                let pad = (depth.min(4) * 6) as f32;
-                self.button(
-                    c,
-                    Rect::new(16. + pad, y, 132. - pad, 30.),
-                    &format!("G{id}  ·  {} layers", members.len()),
-                    Tool::PickGroup(id),
-                );
-                Tool::InsertGroup(id)
-            } else {
-                let asset = i - groups.len();
-                if let Some(image) = c.image(&format!("asset{asset}")) {
-                    c.rect(
-                        Rect::new(18., y, 30., 30.),
-                        4.,
-                        &Paint::image(image, 18., y, 30., 30., 0., 1.),
+            let action = match entry {
+                Entry::Group(id, depth) => {
+                    let x = 10. + depth as f32 * 7.;
+                    self.button(
+                        c,
+                        Rect::new(x, y, 24., 30.),
+                        if self.collapsed.contains(&id) {
+                            "+"
+                        } else {
+                            "−"
+                        },
+                        Tool::FoldGroup(id),
                     );
+                    self.button(
+                        c,
+                        Rect::new(x + 28., y, 121. - x, 30.),
+                        &format!("G{id} · {}", self.members(id).len()),
+                        Tool::PickGroup(id),
+                    );
+                    Tool::InsertGroup(id)
                 }
-                label(c, 58., y + 15., 13., &format!("asset{asset}"), TEXT);
-                Tool::InsertAsset(asset)
+                Entry::Layer(index, depth) => {
+                    let layer = &self.project.layers[index];
+                    let x = 18. + depth as f32 * 7.;
+                    let r = Rect::new(10., y, 184., 30.);
+                    if self.selection.contains(&index) {
+                        fill(c, r, 6., "362d51")
+                    } else if inside(r, self.pointer) {
+                        fill(c, r, 6., "262630")
+                    }
+                    let name = layer.name.chars().take(20 - depth).collect::<String>();
+                    label(
+                        c,
+                        x,
+                        y + 15.,
+                        12.,
+                        &name,
+                        if layer.hidden { MUTED } else { TEXT },
+                    );
+                    self.targets.push((r, Tool::Select(index)));
+                    continue;
+                }
+                Entry::Asset(asset) => {
+                    if let Some(image) = c.image(&format!("asset{asset}")) {
+                        c.rect(
+                            Rect::new(18., y, 30., 30.),
+                            4.,
+                            &Paint::image(image, 18., y, 30., 30., 0., 1.),
+                        );
+                    }
+                    label(c, 58., y + 15., 13., &format!("asset{asset}"), TEXT);
+                    Tool::InsertAsset(asset)
+                }
             };
             self.button(c, Rect::new(154., y, 40., 30.), "+", action);
         }
@@ -1276,4 +1337,27 @@ impl Studio {
         label(c, x, 470., 12., "Canvas uses sample content.", MUTED);
         label(c, x, 492., 12., "Export generates postcard.rs.", MUTED);
     }
+}
+
+#[test]
+fn hierarchy_keeps_noncontiguous_children_under_their_parent() {
+    let mut s = Studio::new();
+    s.project.layers.truncate(3);
+    s.project.layers[0].groups = vec![8, 4];
+    s.project.layers[2].groups = vec![8];
+    assert_eq!(
+        s.library_entries(),
+        [
+            Entry::Group(8, 0),
+            Entry::Layer(2, 1),
+            Entry::Group(4, 1),
+            Entry::Layer(0, 2),
+            Entry::Layer(1, 0)
+        ]
+    );
+    s.collapsed.insert(8);
+    assert_eq!(
+        s.library_entries(),
+        [Entry::Group(8, 0), Entry::Layer(1, 0)]
+    );
 }

@@ -40,6 +40,7 @@ enum Tool {
     Group,
     Ungroup,
     PickGroup(u32),
+    FoldGroup(u32),
     InsertGroup(u32),
     InsertAsset(usize),
     Stack(bool),
@@ -130,6 +131,7 @@ struct Studio {
     board_index: usize,
     inspector: usize,
     library: bool,
+    collapsed: std::collections::BTreeSet<u32>,
     snap: bool,
     guides: [Option<f32>; 2],
     curve: Rect,
@@ -185,6 +187,7 @@ impl Studio {
             board_index: 0,
             inspector: 0,
             library: false,
+            collapsed: Default::default(),
             snap: true,
             guides: [None; 2],
             curve: Rect::default(),
@@ -251,6 +254,7 @@ impl Studio {
                 .collect();
             self.assets = assets;
             self.project = project;
+            self.collapsed.clear();
             self.view = view;
             self.select(0);
             self.undo.clear();
@@ -358,6 +362,13 @@ impl Studio {
             Tool::Board(index) => {
                 self.board_index = index;
                 self.fit();
+                return;
+            }
+            Tool::FoldGroup(id) => {
+                if !self.collapsed.insert(id) {
+                    self.collapsed.remove(&id);
+                }
+                self.scroll = self.scroll.min(self.list_len().saturating_sub(1));
                 return;
             }
             Tool::PickGroup(id) => {
