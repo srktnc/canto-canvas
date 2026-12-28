@@ -53,6 +53,14 @@ impl View {
             data,
         })
     }
+    pub fn interact(&mut self, file: &str) -> Result<Value> {
+        let steps = serde_json::from_str(&fs::read_to_string(file)?)?;
+        let mut report = self
+            .ui
+            .drive(&steps, Some((&self.program, &mut self.data)))?;
+        report["props"] = self.data.clone();
+        Ok(report)
+    }
     pub fn open(self) -> Result<()> {
         self.program
             .app(canto_canvas::reactive::signal(self.data))

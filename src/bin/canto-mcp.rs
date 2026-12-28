@@ -27,6 +27,7 @@ fn tools() -> Value {
     json!({"tools":[
         {"name":"canto_schema","description":"List Canto elements, control bindings and CSS names.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_validate","description":"Validate inline UI, CSS and optional component props without replacing the current view.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
+        {"name":"canto_interact","description":"Drive click, slide, focus, key and expect steps on the current view. Stop at the first failure. Earlier steps persist.","inputSchema":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object","required":["op"],"properties":{"op":{"enum":["click","slide","key","focus","expect"]}}}}},"additionalProperties":false}},
         {"name":"canto_snapshot","description":"Render the current view to a PNG in memory. At most 4 megapixels.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_set_view","description":"Replace this session's in-memory XML and CSS after validation. Returns a layout summary.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_layout","description":"Measure the current view at a logical viewport size.","inputSchema":{"type":"object","properties":sizes,"additionalProperties":false}},
@@ -56,6 +57,14 @@ impl Session {
         let (width, height) = self.size.unwrap_or((800, 600));
         let (w, h) = (size("width", width as u64)?, size("height", height as u64)?);
         match p["name"].as_str() {
+            Some("canto_interact") => {
+                let ui = self.view.as_mut().ok_or("set a view first")?;
+                let model = self
+                    .component
+                    .as_mut()
+                    .map(|(program, data)| (&*program, data));
+                return ui.drive(&args["steps"], model);
+            }
             Some("canto_schema") => return Ok(schema::catalog()),
             Some("canto_snapshot") => {
                 let (width, height) = self.size.ok_or("set a view first")?;
@@ -268,4 +277,16 @@ fn snapshot_is_a_png_content_block() {
     let pixels = image::load_from_memory(&png).unwrap().into_rgba8();
     assert_eq!(pixels.dimensions(), (48, 24));
     assert_eq!(pixels.get_pixel(10, 10).0, [255, 0, 0, 255]);
+}
+
+#[test]
+fn interaction_persists_in_session() {
+    let mut s = Session::default();
+    s.call(&json!({"name":"canto_set_view","arguments":{"ui":"<Component props='on:bool'><Window><Button id='control' bind-checked='on'>Toggle</Button></Window></Component>","css":"Button{height:32px}","props":{"on":false}}})).unwrap();
+    s.call(&json!({"name":"canto_interact","arguments":{"steps":[{"op":"click","id":"control"}]}}))
+        .unwrap();
+    assert_eq!(
+        s.call(&json!({"name":"canto_layout"})).unwrap()["elements"][1]["checked"],
+        true
+    );
 }

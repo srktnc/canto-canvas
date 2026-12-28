@@ -23,6 +23,7 @@ const HELP: &str = "Canto Canvas
   canto check [VIEW.ui STYLE.css] [--json]
   canto fix VIEW.ui STYLE.css --out NEW.css
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
+  canto interact VIEW.ui STYLE.css STEPS.json [--props data.json] [--size 960x640]
   canto compare REFERENCE.png ACTUAL.png [--tolerance N] [--max-changed N] [--diff NEW.png]
   canto docs [quick|ui|css|runtime|all|Button|Slider]
   canto schema [VIEW.ui STYLE.css]
@@ -302,6 +303,9 @@ fn cli() -> Result<()> {
         }
         ["docs"] => print!("{}", reference::reference("quick")?),
         ["docs", topic] => print!("{}", reference::reference(topic)?),
+        ["interact", view, css, steps, args @ ..] => {
+            println!("{}", tools::View::load(view, css, args)?.interact(steps)?)
+        }
         ["compare", reference, actual, args @ ..] => compare::run(reference, actual, args)?,
         ["schema"] => println!("{}", compiler::schema::catalog()),
         ["schema", view, css] => println!(
