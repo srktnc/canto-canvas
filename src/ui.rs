@@ -205,7 +205,14 @@ impl Ui {
         );
         self.groups.clear();
         self.sparse_groups.clear();
-        self.row_lists.clear();
+        // An incremental restyle can end eligibility. Refresh the previously
+        // deferred matrices before falling back to per-row transforms.
+        for i in self.row_lists.drain() {
+            let end = self.elements[i].subtree_end;
+            for row in &mut self.elements[i + 1..end] {
+                row.dirty = true;
+            }
+        }
         for (i, e) in self.elements.iter().enumerate() {
             if e.children.len() >= 64 && self.ordered_rows(i) {
                 self.row_lists.insert(i);
@@ -706,7 +713,9 @@ impl Ui {
                     self.running = true;
                 } else {
                     self.elements[i].scroll = next;
-                    self.update_transforms();
+                    if !self.row_lists.contains(&i) {
+                        self.update_transforms();
+                    }
                     self.pointer(x, y, Pointer::Move);
                 }
                 return true;
@@ -724,10 +733,13 @@ impl Ui {
     // Resolve that same transform lazily for picking and inspection.
     pub(crate) fn world(&self, index: usize) -> Transform2D {
         let e = &self.elements[index];
-        if let Some(p) = e.parent
-            && self.groups[p]
-        {
-            return e.local_matrix * self.elements[p].world;
+        if let Some(p) = e.parent {
+            if self.groups[p] {
+                return e.local_matrix * self.elements[p].world;
+            }
+            if !self.row_lists.is_empty() && self.row_lists.contains(&p) {
+                return self.row_translation(p) * self.elements[p].world;
+            }
         }
         e.world
     }
@@ -755,8 +767,10 @@ impl Ui {
         }
         self.revision = revision();
         self.picking.invalidate(self.elements[i].parent);
-        if let Some(p) = self.elements[i].parent {
-            self.row_lists.remove(&p);
+        if let Some(p) = self.elements[i].parent
+            && self.row_lists.remove(&p)
+        {
+            self.refresh_range(p + 1..self.elements[p].subtree_end, None);
         }
         self.elements[i].dirty = true;
         Some(&mut self.elements[i])
@@ -889,7 +903,8 @@ impl Ui {
                 ((now - *t.start.get_or_insert(now)) / 0.22).clamp(0., 1.) as f32
             };
             let progress = 1. - (1. - u).powi(3);
-            let el = &mut self.elements[t.index];
+            let index = t.index;
+            let el = &mut self.elements[index];
             el.scroll = (
                 (t.from.0 + (t.to.0 - t.from.0) * progress).clamp(0., el.limit.0),
                 (t.from.1 + (t.to.1 - t.from.1) * progress).clamp(0., el.limit.1),
@@ -899,7 +914,9 @@ impl Ui {
             if !self.running {
                 self.scrolling = None
             }
-            self.update_transforms();
+            if !self.row_lists.contains(&index) {
+                self.update_transforms();
+            }
         }
         for (at, &i) in self.active.iter().enumerate() {
             if let Some(j) = self.playback.source(at, i) {
@@ -984,7 +1001,8 @@ impl Ui {
     }
     // Overflow may spill into the viewport. Only skip a subtree when
     // both axes are clipped and it has no ancestor-independent effects.
-    fn offscreen(&self, el: &Element) -> bool {
+    fn offscreen(&self, index: usize) -> bool {
+        let el = &self.elements[index];
         let clip = el.style.layout.overflow;
         if clip.x == taffy::Overflow::Visible || clip.y == taffy::Overflow::Visible {
             return false;
@@ -994,8 +1012,9 @@ impl Ui {
         };
         let r = el.bounds;
         let (cx, cy) = r.center();
-        let (x, y) = el.world.transform_point(cx, cy);
-        let [a, b, c, d, _, _] = el.world.0;
+        let world = self.world(index);
+        let (x, y) = world.transform_point(cx, cy);
+        let [a, b, c, d, _, _] = world.0;
         let hw = (a.abs() * r.w + c.abs() * r.h) * 0.5;
         let hh = (b.abs() * r.w + d.abs() * r.h) * 0.5;
         x + hw <= 0. || y + hh <= 0. || x - hw >= w || y - hh >= h
@@ -1127,7 +1146,15 @@ impl Ui {
         }
         c.finish_replays();
         c.vg.save();
-        c.vg.set_transform(&el.local_matrix);
+        let local = if let Some(p) = el.parent
+            && !self.row_lists.is_empty()
+            && self.row_lists.contains(&p)
+        {
+            self.row_translation(p)
+        } else {
+            el.local_matrix
+        };
+        c.vg.set_transform(&local);
         s.decoration.begin(c, r);
         if el.visual.opacity < 1. {
             let _ =
@@ -1150,7 +1177,7 @@ impl Ui {
             };
             c.vg.intersect_scissor(x, y, width, height);
         }
-        if self.offscreen(el) {
+        if self.offscreen(index) {
             if el.visual.opacity < 1. {
                 c.vg.end_layer();
             }
