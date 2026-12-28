@@ -1,4 +1,6 @@
 //! Command line entry point for projects created with canto new.
+#[path = "canto/compare.rs"]
+mod compare;
 #[path = "canto/lsp.rs"]
 mod lsp;
 #[path = "canto/reference.rs"]
@@ -21,6 +23,7 @@ const HELP: &str = "Canto Canvas
   canto check [VIEW.ui STYLE.css] [--json]
   canto fix VIEW.ui STYLE.css --out NEW.css
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
+  canto compare REFERENCE.png ACTUAL.png [--tolerance N] [--max-changed N] [--diff NEW.png]
   canto docs [quick|ui|css|runtime|all|Button|Slider]
   canto schema [VIEW.ui STYLE.css]
   canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
@@ -299,6 +302,7 @@ fn cli() -> Result<()> {
         }
         ["docs"] => print!("{}", reference::reference("quick")?),
         ["docs", topic] => print!("{}", reference::reference(topic)?),
+        ["compare", reference, actual, args @ ..] => compare::run(reference, actual, args)?,
         ["schema"] => println!("{}", compiler::schema::catalog()),
         ["schema", view, css] => println!(
             "{}",

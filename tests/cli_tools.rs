@@ -96,3 +96,31 @@ fn snapshot_renders_props_without_a_cargo_project() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn pixel_diff_reports_exact_bounds_threshold_and_alpha() {
+    let dir = std::env::temp_dir().join(format!("canto-diff-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let paths = ["a.png", "b.png", "diff.png"].map(|name| dir.join(name));
+    let [a, b, diff] = paths.each_ref().map(|p| p.to_str().unwrap());
+    let mut bitmap = image::RgbaImage::new(10, 8);
+    bitmap.save(a).unwrap();
+    bitmap.put_pixel(2, 3, image::Rgba([0, 0, 0, 100]));
+    bitmap.put_pixel(8, 4, image::Rgba([4, 0, 0, 0]));
+    bitmap.save(b).unwrap();
+    let report = canto(&["compare", a, b, "--diff", diff], false);
+    assert_eq!(report["bounds"], serde_json::json!([2, 3, 7, 2]));
+    assert_eq!(report["changed"], 2);
+    assert_eq!(
+        image::open(diff).unwrap().into_rgba8().get_pixel(2, 3)[3],
+        255
+    );
+    let check = canto(
+        &["compare", a, b, "--tolerance", "4", "--max-changed", "1"],
+        true,
+    );
+    assert_eq!(check["changed"], 1);
+    assert_eq!(check["maxDelta"], 100);
+    assert_eq!(canto(&["compare", a, a], true)["bounds"], Value::Null);
+    fs::remove_dir_all(dir).unwrap();
+}
