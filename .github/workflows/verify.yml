@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install Linux build prerequisites
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y fonts-noto-color-emoji libxkbcommon-dev libwayland-dev libx11-dev libasound2-dev libudev-dev mesa-vulkan-drivers libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-color-emoji libxkbcommon-dev libwayland-dev libx11-dev libasound2-dev libudev-dev mesa-vulkan-drivers weston xauth xvfb libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: rustup component add rustfmt clippy
@@ -31,6 +31,9 @@ jobs:
       - name: GPU checks with Mesa software Vulkan
         if: runner.os == 'Linux'
         run: cargo test --locked --all-features --lib -- --ignored --test-threads=1
+      - name: Check native X11 and Wayland presentation
+        if: runner.os == 'Linux'
+        run: sh tools/linux-surfaces.sh
       - name: Check glTF picking and render the selected mesh on Mesa
         if: runner.os == 'Linux'
         run: cargo test --locked --manifest-path integrations/glfw/Cargo.toml --target-dir target -- --include-ignored
