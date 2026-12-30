@@ -13,3 +13,13 @@ Search includes checking both UTF-8 match boundaries, without drawing or indexin
 ## Tab traversal
 
 Run `cargo run --release --locked --example focus_bench` on 3750a64 and the navigation cache revision. The [four paired rounds](p118.csv) alternate executable order and use 10,000 buttons with or without explicit positive indices. With 20 warmups and 120 measured Tab events, the median p50 changed from 133.46 to 0.21 µs for default order and 366.71 to 0.33 µs with explicit priorities. This compares against the first tabindex implementation, excludes initial sorting and rendering, and measures a fully enabled tree. Long runs of hidden or disabled controls still require scanning candidates.
+
+## Batched tree responses
+
+On an Apple M4 Max, the [median of eight alternating pairs](tree.csv) for
+64 successful lazy responses near the start of 10,000 roots was 5,775,000 ns
+individually and 301,271.5 ns in one batch. Tree construction and issuing
+requests are outside the timer. Compare release builds of `tree_batch` with
+`python3 comparisons/controls/pairs.py BEFORE AFTER tree` using a fresh
+output path. The original loop is also available with `--individual`.
+This measures the large batch case. Single requests can use `resolve`.

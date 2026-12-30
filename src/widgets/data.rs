@@ -282,6 +282,7 @@ pub struct Tree {
     visible: Vec<(u64, usize)>,
     viewport: VirtualList,
     pub selected: Option<u64>,
+    range_anchor: Option<u64>,
 }
 impl Tree {
     pub fn new(roots: Vec<Item>, height: f32) -> Result<Self, String> {
@@ -293,6 +294,7 @@ impl Tree {
             roots: vec![],
             visible: vec![],
             viewport: VirtualList::new(0, height),
+            range_anchor: None,
             selected: None,
         };
         tree.roots = tree.insert(None, roots)?;
@@ -355,6 +357,9 @@ impl Tree {
                 .count();
         for &(child, _) in &self.visible[start..end] {
             self.nodes.get_mut(&child).unwrap().line = None;
+            if self.range_anchor == Some(child) {
+                self.range_anchor = Some(id)
+            }
             if self.selected == Some(child) {
                 self.selected = Some(id)
             }
@@ -381,9 +386,40 @@ impl Tree {
         }
         self.viewport.resize(self.visible.len());
     }
+    fn selection_lines(&self) -> std::ops::Range<usize> {
+        let Some(focus) = self.selected.and_then(|id| self.nodes.get(&id)?.line) else {
+            return 0..0;
+        };
+        let anchor = self
+            .range_anchor
+            .and_then(|id| self.nodes.get(&id)?.line)
+            .unwrap_or(focus);
+        anchor.min(focus)..anchor.max(focus) + 1
+    }
+    /// Contiguous visible selection in display order. Endpoints use stable IDs.
+    pub fn selection(&self) -> &[(u64, usize)] {
+        &self.visible[self.selection_lines()]
+    }
+    /// Hold Shift to extend the selection without expanding a branch.
+    pub fn select(&mut self, id: u64, extend: bool) -> bool {
+        let Some(line) = self.nodes.get(&id).and_then(|n| n.line) else {
+            return false;
+        };
+        self.range_anchor = if extend {
+            self.range_anchor.or(self.selected)
+        } else {
+            None
+        };
+        self.selected = Some(id);
+        self.viewport.reveal(line);
+        true
+    }
     /// Route a navigation key to the focused tree. Returns the ID to load,
     /// just like draw. Only visible rows participate.
     pub fn navigate(&mut self, key: winit::keyboard::NamedKey) -> Option<u64> {
+        self.navigate_range(key, false)
+    }
+    pub fn navigate_range(&mut self, key: winit::keyboard::NamedKey, extend: bool) -> Option<u64> {
         use winit::keyboard::NamedKey::*;
         let last = self.visible.len().checked_sub(1)?;
         let active = self.selected.and_then(|id| self.nodes.get(&id)?.line);
@@ -415,8 +451,7 @@ impl Tree {
             }
             _ => return None,
         };
-        self.selected = Some(self.visible[target].0);
-        self.viewport.reveal(target);
+        self.select(self.visible[target].0, extend);
         None
     }
     pub fn visible(&self) -> &[(u64, usize)] {
@@ -454,6 +489,34 @@ impl Tree {
         self.refresh_branch(id);
         Ok(())
     }
+    /// Commit successful lazy requests atomically with one visible-index rebuild.
+    /// Invalid batches leave all requests pending. Prefer resolve for single loads.
+    pub fn resolve_batch(&mut self, batch: Vec<(u64, Vec<Item>)>) -> Result<(), String> {
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let mut requests = HashSet::new();
+        let mut seen = HashSet::new();
+        for (id, items) in &batch {
+            if !self.nodes.get(id).is_some_and(|n| n.pending) || !requests.insert(*id) {
+                return Err("missing or repeated pending child request".into());
+            }
+            if items
+                .iter()
+                .any(|item| self.nodes.contains_key(&item.id) || !seen.insert(item.id))
+            {
+                return Err("duplicate tree ID".into());
+            }
+        }
+        for (id, items) in batch {
+            let children = self.insert(Some(id), items)?;
+            let node = self.nodes.get_mut(&id).unwrap();
+            node.pending = false;
+            node.children = Some(children);
+        }
+        self.rebuild();
+        Ok(())
+    }
     fn siblings(&mut self, parent: Option<u64>) -> &mut Vec<u64> {
         match parent {
             None => &mut self.roots,
@@ -485,6 +548,7 @@ impl Tree {
     /// of a branch requiring its first load.
     pub fn draw(&mut self, panel: &mut Panel<'_>, area: Rect) -> Option<u64> {
         self.viewport.set_viewport(area.h);
+        let selected = self.selection_lines();
         let mut clicked = None;
         let mut dropped = None;
         for line in self.viewport.visible(0) {
@@ -502,7 +566,7 @@ impl Tree {
                 depth,
                 &node.label,
                 branch.then_some(&mut open),
-                self.selected == Some(id),
+                selected.contains(&line),
             ) {
                 clicked = Some(id);
             }
@@ -525,8 +589,10 @@ impl Tree {
             self.move_before(source, target);
         }
         if let Some(id) = clicked {
-            self.selected = Some(id);
-            return self.toggle(id).then_some(id);
+            self.select(id, panel.state.shift);
+            if !panel.state.shift {
+                return self.toggle(id).then_some(id);
+            }
         }
         None
     }
@@ -580,6 +646,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lazy_batches_and_extended_selection_are_atomic() {
+        let mut tree = Tree::new(vec![item(0, true), item(1, true)], 20.).unwrap();
+        assert!(tree.toggle(0) && tree.toggle(1));
+        assert!(
+            tree.resolve_batch(vec![(0, vec![item(2, false)]), (1, vec![item(2, false)])])
+                .is_err()
+        );
+        assert_eq!(tree.visible().len(), 2);
+        tree.resolve_batch(vec![(0, vec![item(2, false)]), (1, vec![item(3, false)])])
+            .unwrap();
+        tree.select(2, false);
+        tree.navigate_range(winit::keyboard::NamedKey::End, true);
+        assert_eq!(tree.selection(), &[(2, 1), (1, 0), (3, 1)]);
+        tree.toggle(0);
+        assert_eq!(tree.selection(), &[(0, 0), (1, 0), (3, 1)]);
+        tree.navigate(winit::keyboard::NamedKey::Home);
+        assert_eq!(tree.selection(), &[(0, 0)]);
+    }
     #[test]
     fn keyboard_tracks_loaded_descendants_and_collapsed_selection() {
         use winit::keyboard::NamedKey::*;
