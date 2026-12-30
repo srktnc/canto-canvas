@@ -45,6 +45,7 @@ impl DisplayList {
         let mut result = Self::default();
         let serial = |chunk: &[T]| {
             let mut part = Self::default();
+            part.items.reserve(chunk.len());
             for item in chunk {
                 draw(item, &mut part);
             }
@@ -67,6 +68,7 @@ impl DisplayList {
                     scope.spawn(move || record(chunk))
                 })
                 .collect();
+            result.items.reserve(items.len());
             for job in jobs {
                 result
                     .items
@@ -282,6 +284,7 @@ impl DisplayList {
                 if c.last_fill == Some(signature) {
                     c.draw_group(self.items.len(), [0., 0.], true);
                 } else {
+                    c.boxes.reserve_instances(self.items.len());
                     for op in &self.items {
                         let pushed = push_fill(c, op);
                         debug_assert!(pushed);
