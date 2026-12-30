@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/components/canto-docking",
     "crates/foundation/canto-history",
     "crates/foundation/canto-commands",
     "crates/graphics/canto-vector",
@@ -46,6 +47,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-docking = { path = "crates/components/canto-docking", version = "=1.0.0-rc.2" }
 canto-history = { path = "crates/foundation/canto-history", version = "=1.0.0-rc.2" }
 canto-commands = { path = "crates/foundation/canto-commands", version = "=1.0.0-rc.2" }
 canto-vector = { path = "crates/graphics/canto-vector", version = "=1.0.0-rc.2" }
