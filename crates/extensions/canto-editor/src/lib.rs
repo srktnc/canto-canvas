@@ -17,6 +17,14 @@ struct Change {
     inserted: String,
 }
 
+impl Change {
+    fn bytes(&self) -> usize {
+        self.removed.len()
+            + self.inserted.len()
+            + (self.before_extra.len() + self.after_extra.len()) * std::mem::size_of::<Selection>()
+    }
+}
+
 /// Indexed text with multi-caret editing and a bounded, delta-based undo log.
 pub struct Document {
     text: String,
@@ -24,6 +32,7 @@ pub struct Document {
     selection: Selection,
     extra: Vec<Selection>,
     undo: VecDeque<Change>,
+    undo_bytes: usize,
     redo: Vec<Change>,
     multiline: bool,
     revision: u64,
@@ -45,6 +54,7 @@ impl Document {
             selection: Selection::default(),
             extra: vec![],
             undo: VecDeque::new(),
+            undo_bytes: 0,
             redo: vec![],
             multiline,
             revision: 0,
@@ -238,28 +248,7 @@ impl Document {
             }
         }
         self.redo.clear();
-        // A wide replace-all can span nearly an entire document. Evict
-        // older deltas by byte cost as well as count, keeping the newest edit.
-        let mut budget = (16usize * 1024 * 1024).saturating_sub(removed.len() + s.len());
-        let keep = self
-            .undo
-            .iter()
-            .rev()
-            .take(255)
-            .take_while(|entry| {
-                let bytes = entry.removed.len()
-                    + entry.inserted.len()
-                    + (entry.before_extra.len() + entry.after_extra.len())
-                        * std::mem::size_of::<Selection>();
-                if bytes > budget {
-                    return false;
-                }
-                budget -= bytes;
-                true
-            })
-            .count();
-        self.undo.drain(..self.undo.len() - keep);
-        self.undo.push_back(Change {
+        let change = Change {
             before,
             before_extra,
             after_extra: self.extra.clone(),
@@ -267,7 +256,15 @@ impl Document {
             at,
             removed,
             inserted: s.to_owned(),
-        });
+        };
+        // Keep the newest change even if it exceeds the entire budget.
+        let bytes = change.bytes();
+        let remaining = (16usize * 1024 * 1024).saturating_sub(bytes);
+        while self.undo.len() >= 256 || self.undo_bytes > remaining {
+            self.undo_bytes -= self.undo.pop_front().unwrap().bytes();
+        }
+        self.undo_bytes += bytes;
+        self.undo.push_back(change);
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
@@ -277,6 +274,7 @@ impl Document {
     }
     pub fn undo(&mut self) {
         if let Some(c) = self.undo.pop_back() {
+            self.undo_bytes -= c.bytes();
             self.splice(c.at..c.at + c.inserted.len(), &c.removed);
             self.selection = c.before;
             self.extra.clone_from(&c.before_extra);
@@ -288,6 +286,7 @@ impl Document {
             self.splice(c.at..c.at + c.removed.len(), &c.inserted);
             self.selection = c.after;
             self.extra.clone_from(&c.after_extra);
+            self.undo_bytes += c.bytes();
             self.undo.push_back(c);
         }
     }
@@ -359,4 +358,26 @@ fn multiline_mode_and_byte_rows() {
     let single = Document::new(d.text(), false);
     assert!(!single.is_multiline());
     assert_eq!(single.row_at(3), 0);
+}
+
+#[test]
+fn history_budget_tracks_eviction_undo_redo_and_branching() {
+    let mut d = Document::new("", true);
+    for _ in 0..300 {
+        d.insert("ş");
+    }
+    assert_eq!((d.undo.len(), d.undo_bytes), (256, 512));
+    d.undo();
+    assert_eq!(d.undo_bytes, 510);
+    d.redo();
+    assert_eq!(d.undo_bytes, 512);
+    d.undo();
+    d.insert("!");
+    assert_eq!(d.undo_bytes, 511);
+    assert!(!d.can_redo());
+    for _ in 0..256 {
+        d.undo();
+    }
+    assert_eq!(d.undo_bytes, 0);
+    assert_eq!(d.text(), "ş".repeat(44));
 }
