@@ -507,3 +507,13 @@ fn probe_291_css_values() {
         next_value(&css, "layer3", 0)
     });
 }
+
+pub fn layer_at(css: &str, at: usize) -> Option<String> {
+    blocks(css).ok()?.into_iter().find_map(|(selector, body)| {
+        let start = selector.as_ptr() as usize - css.as_ptr() as usize;
+        let end = body.as_ptr() as usize - css.as_ptr() as usize + body.len();
+        (start <= at && at <= end)
+            .then(|| selector.strip_prefix('#').map(str::to_owned))
+            .flatten()
+    })
+}

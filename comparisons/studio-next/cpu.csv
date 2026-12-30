@@ -5,3 +5,4 @@ phase,operation,median_ns,p95_ns
 290,apply_appearance_128,1750,1750
 291,css_value_navigation,94208,97375
 292,compile_rjx_poster,59677209,63211583
+293,resolve_css_caret,80292,96250

@@ -180,3 +180,5 @@ F4 samples the primary layer’s appearance. F5 applies it to the entire selecti
 In Source, click an element in the preview. F6 selects the next CSS value in its ID rule and wraps at the end. Type to replace the selected value. Invalid drafts keep the last valid preview.
 
 Run `cargo run -p canto-studio --features desktop -- --export-rjx Postcard.rjx` for a compiler-checked, static poster at time zero. Optionally add `--open scene.canto` and `--patch edits.patch.json`. The new file includes typed properties, event attributes and scoped CSS. The host must register named images. The XML and CSS bundle remains the animated format with slots. Existing files are never replaced.
+
+F7 in Design opens Source at the selected layer. In a valid draft place the caret inside an XML layer or a CSS ID rule and press F7 to apply the draft and select that same layer in Design. Invalid drafts remain open.

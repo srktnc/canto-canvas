@@ -1098,6 +1098,13 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Named(NamedKey::F7) if !s.preview && !event.repeat => {
+                        let id = s.view.elements()[s.selected + 1].id.clone();
+                        s.begin_source();
+                        if let Some(d) = &mut s.draft {
+                            d.reveal(&id);
+                        }
+                    }
                     Key::Named(NamedKey::F4) if !s.preview && !event.repeat => s.copy_style(),
                     Key::Named(NamedKey::F5) if !s.preview && !event.repeat => s.paste_style(),
                     Key::Character("l" | "L") if !s.preview && !event.repeat => {
