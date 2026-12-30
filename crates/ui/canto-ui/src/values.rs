@@ -191,6 +191,33 @@ impl Context {
         }
     }
 }
+/// Resolve variable references in the declaring scope. Leave relative units
+/// and other functions intact until the consuming property has its own basis.
+pub(crate) fn compute_variables(vars: &mut Vars) -> Result<(), String> {
+    fn references(parts: &[Part]) -> bool {
+        parts
+            .iter()
+            .any(|p| p.raw == "var(" || references(&p.children))
+    }
+    let mut computed = Vec::new();
+    let mut budget = 65536;
+    for (key, parts) in vars.iter().filter(|(_, parts)| references(parts)) {
+        let result = expand(parts, vars, &mut vec![key.clone()], &mut budget);
+        if budget == 0 {
+            return Err("CSS variable expansion limit".into());
+        }
+        computed.push((key.clone(), result.ok()));
+    }
+    for (key, result) in computed {
+        if let Some(parts) = result {
+            vars.insert(key, parts);
+        } else {
+            vars.remove(&key);
+        }
+    }
+    Ok(())
+}
+
 fn expand(
     parts: &[Part],
     vars: &Vars,

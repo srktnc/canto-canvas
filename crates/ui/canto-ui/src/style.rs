@@ -302,8 +302,10 @@ impl Sheet {
         }
         s.projected_child = parent.is_some_and(|p| p.preserve_depth || p.inverse_perspective > 0.);
         s.containment.ancestors = ancestors;
+        let mut local_vars = false;
         for (state, d) in &props {
             if d.name.starts_with("--") {
+                local_vars = true;
                 if *state != State::Base {
                     return Err("state variables unsupported".into());
                 }
@@ -323,6 +325,9 @@ impl Sheet {
                     }
                 }
             }
+        }
+        if local_vars {
+            crate::values::compute_variables(&mut s.vars)?;
         }
         if let Some((_, d)) = props
             .iter()
