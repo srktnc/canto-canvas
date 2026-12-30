@@ -70,7 +70,7 @@ jobs:
       - run: rustup default stable
       - run: rustup target add wasm32-unknown-unknown aarch64-linux-android aarch64-apple-ios-sim
       - run: cargo check --locked -p canto-canvas --example orbit_android --target aarch64-linux-android
-      - run: cargo build --locked -p canto-canvas --example portable --target aarch64-apple-ios-sim
+      - run: SDKROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)" cargo build --locked -p canto-canvas --example portable --target aarch64-apple-ios-sim
       - run: python3 tools/ios-preview.py
       - run: cargo build --locked -p canto-canvas --example portable --target wasm32-unknown-unknown
   android-apk:
