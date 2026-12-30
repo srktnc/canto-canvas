@@ -26,4 +26,7 @@ fn main() {
     sample("app_css", || {
         black_box(DARK.application("Window{gap:16px}"));
     });
+    sample("button", || {
+        black_box(Control::Switch(true).view("enabled", "Enabled"));
+    });
 }

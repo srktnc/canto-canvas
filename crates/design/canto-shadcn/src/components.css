@@ -53,3 +53,7 @@ Button:focus-visible, .input:focus { box-shadow: 0 0 0 3px var(--ring); }
 .tabs .tab[aria-selected="true"] { background: var(--card); color: var(--foreground); box-shadow: var(--shadow); }
 .tabs .tab:focus { border: 1px solid var(--ring); }
 .separator { height: 1px; background: var(--border); }
+.toggle { background: var(--secondary); text-align: left; }
+.toggle:checked { background: var(--primary); color: var(--primary-foreground); }
+.field-slot { height: 36px; background: var(--card); border: 1px solid var(--input); border-radius: var(--control-radius); }
+.range { height: 24px; color: var(--primary); }

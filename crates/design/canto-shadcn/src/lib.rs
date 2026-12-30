@@ -122,3 +122,6 @@ fn custom_theme_retains_application_priority() {
     assert!(css.contains("--cn-primary:#0f766e"));
     assert!(css.ends_with("height:42px}"));
 }
+
+mod controls;
+pub use controls::*;

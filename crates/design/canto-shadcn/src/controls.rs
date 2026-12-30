@@ -1,0 +1,64 @@
+fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+#[derive(Clone, Copy)]
+pub enum Control {
+    Primary,
+    Secondary,
+    Outline,
+    Destructive,
+    Ghost,
+    CheckBox(bool),
+    Switch(bool),
+    Input,
+    Slider,
+}
+impl Control {
+    /// Application owns the state. Input labels a native Canvas slot for the
+    /// editor and the other interactive controls dispatch actions by ID.
+    pub fn view(self, id: &str, label: &str) -> String {
+        let id = escape(id);
+        let label = escape(label);
+        let class = match self {
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+            Self::Outline => "outline",
+            Self::Destructive => "destructive",
+            Self::Ghost => "ghost",
+            Self::CheckBox(value) | Self::Switch(value) => {
+                let role = if matches!(self, Self::Switch(_)) {
+                    "switch"
+                } else {
+                    "checkbox"
+                };
+                let mark = if value { "✓" } else { "○" };
+                return format!(
+                    r#"<Button id="{id}" role="{role}" checked="{value}" aria-label="{label}" class="btn toggle">{mark}  {label}</Button>"#
+                );
+            }
+            Self::Input => {
+                return format!(r#"<Canvas id="{id}" aria-label="{label}" class="field-slot"/>"#);
+            }
+            Self::Slider => {
+                return format!(r#"<Slider id="{id}" aria-label="{label}" class="range"/>"#);
+            }
+        };
+        format!(r#"<Button id="{id}" class="btn {class}">{label}</Button>"#)
+    }
+}
+#[test]
+fn labels_are_text() {
+    let view = Control::Primary.view("save", "a & <b>");
+    assert!(view.contains("a &amp; &lt;b&gt;"));
+}
