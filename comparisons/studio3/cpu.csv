@@ -8,3 +8,4 @@ phase,operation,median_ns,p95_ns
 373,split_fenced_history,2459,2541
 374,outline_48_nodes,195916,213500
 375,build_recipe_preview,37543125,38700250
+376,compare_160x90,2410709,2492667

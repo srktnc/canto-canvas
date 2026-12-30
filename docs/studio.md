@@ -192,3 +192,60 @@ In Design press F2 to sample, then F9 to see completion p95 and missed 60/120 Hz
 Start with `cargo run -p canto-studio --features desktop -- --plugin apps/canto-studio/plugins/dim.json`. Select one or more layers, then press F10 to preview the current command in Source. Apply commits a single undo step and Escape discards the preview. Shift+F10 cycles through loaded commands. Pass `--plugin` up to eight times.
 
 The [example](../apps/canto-studio/plugins/dim.json) shows the version 1 data format. Each command has a unique identifier of at most 48 bytes and up to 32 edits targeting `$selected`. Studio expands every edit for each selected layer. Use the existing patch operations for text, fill, opacity, visibility, geometry or animation keys. The regular patch validator rejects incompatible edits before previewing. Documents are limited to 64 KiB and expansion to 256 edits. Plugins cannot load native code or scripts.
+
+## shadcn editing and layout
+
+Studio draws its chrome using the dark Canto shadcn tokens. Document colors
+remain editable independently. In Design, with focus outside the text editor,
+use these keys.
+
+| Keys | Effect |
+| --- | --- |
+| **1**, **2**, **3** | Insert a button, badge or alert as two editable grouped layers. They are design templates without runtime actions. |
+| **T** | Cycle primary, secondary, success, danger, background and card colors for the selection and its linked instances. |
+| **D**, **Shift D** | Distribute three or more free layers horizontally or vertically with equal edge gaps. The outer layers stay in place. |
+| **A**, **Shift A** | Wrap ungrouped layers in a horizontal or vertical live stack in one undo step. |
+| **F2** | Inspect recent frame cost. The graph shows elapsed time before the fence and time blocked on completion. Pink wait segments identify missed 60 Hz deadlines. Scheduling is included in fence time. |
+
+In Source mode press **F6** to select a CSS value, then **Alt ↑** or **Alt ↓**
+to change a number, px length or percentage point. Add Shift for steps of ten.
+The draft validates after each change. Apply and Cancel retain their existing behavior.
+
+For a static, unbound poster, export and reopen it in Studio with
+
+```sh
+cargo run -p canto-studio --features desktop -- --export-rjx target/Postcard.rjx
+cargo run -p canto-studio --features desktop -- --open target/Postcard.rjx
+```
+
+The importer expects the Studio Postcard format, including its class names and
+section delimiters. It retains the primary artboard and the appearance at time zero.
+Typed properties, application logic and arbitrary RJX components are outside this
+import subset. Save the original project for animation and additional artboards.
+
+## MCP editing and visual checks
+
+`canto_outline` returns a page of nodes with parent indices, identifiers, labels,
+roles and input hints. Supply `start` and `limit` (1–128) and use the returned
+`next` index for subsequent pages. Labels are truncated to 120 characters.
+
+`canto_build` accepts the current source `revision` and either a packaged
+`recipe` or an inline `ui` and `css` pair. It validates up to 32 literal edits,
+each matching exactly once, in a separate session. The result contains the edited
+source and preview geometry. The following request previews a changed example.
+
+```json
+{
+  "revision": 0,
+  "recipe": "mixer",
+  "edits": [{"field": "ui", "from": "Studio output", "to": "Monitor"}]
+}
+```
+
+Set `install` to true to replace the in-memory view, including its initial props.
+This resets interactive state. To reject unintended visual changes, first use
+`canto_report` with `visual` set to `record` on the source view. Then pass
+`maxChanged` to `canto_build` at the same dimensions. The comparison counts
+pixels with any channel change. If the budget is exceeded the response includes
+the tile differences and `installed: false`. No files are written. See the
+[authoring probes](../comparisons/studio3/README.md) for timing scope.

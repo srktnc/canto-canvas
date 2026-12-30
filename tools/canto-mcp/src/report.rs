@@ -2,7 +2,11 @@
 use super::*;
 use image::RgbaImage;
 
-fn difference(reference: &RgbaImage, current: &RgbaImage, tolerance: u8) -> Result<Value, String> {
+pub(super) fn difference(
+    reference: &RgbaImage,
+    current: &RgbaImage,
+    tolerance: u8,
+) -> Result<Value, String> {
     let (w, h) = reference.dimensions();
     if (w, h) != current.dimensions() {
         return Err("reference dimensions differ".into());
