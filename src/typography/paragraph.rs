@@ -3,7 +3,7 @@ use super::*;
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
 /// Overrides for a run. Absent values inherit the Text element's CSS.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpanStyle {
     pub size: Option<f32>,
     pub weight: Option<f32>,
@@ -16,7 +16,7 @@ pub struct SpanStyle {
     pub link: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Span {
     range: Range<usize>,
     style: SpanStyle,
@@ -31,6 +31,9 @@ pub struct Paragraph {
     spans: Vec<Span>,
     cache: RefCell<Option<Rc<Layout>>>,
 }
+
+mod editing;
+pub use editing::RichEditor;
 
 impl Paragraph {
     pub fn new() -> Self {

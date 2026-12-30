@@ -4,6 +4,11 @@ pub use crate::typography::paragraph::{Paragraph, SpanStyle};
 use unicode_segmentation::UnicodeSegmentation;
 
 impl Ui {
+    /// Logical UTF-8 selection in the requested text node, including a collapsed caret.
+    pub fn selection_range(&self, id: &str) -> Option<std::ops::Range<usize>> {
+        let (i, a, b) = self.selection?;
+        (self.index.get(id) == Some(&i)).then_some(a.min(b)..a.max(b))
+    }
     /// Replace the content of a leaf. Validation happens before existing text
     /// or selection changes. Use set_text to restore ordinary CSS text.
     pub fn set_paragraph(&mut self, id: &str, paragraph: Paragraph) -> Result<(), String> {

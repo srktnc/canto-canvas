@@ -1,0 +1,192 @@
+//! Edit the same paragraph runs used by retained layout, drawing and hit tests.
+use super::*;
+use crate::{application::History, ui::Ui};
+use std::fmt::Write;
+
+impl PartialEq for Paragraph {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text && self.spans == other.spans
+    }
+}
+impl Paragraph {
+    fn append_range(&mut self, other: &Self, range: Range<usize>) {
+        for run in &other.spans {
+            let start = range.start.max(run.range.start);
+            let end = range.end.min(run.range.end);
+            if start >= end {
+                continue;
+            }
+            let text = &other.text[start..end];
+            if run.image.is_none()
+                && let Some(last) = self.spans.last_mut()
+                && last.image.is_none()
+                && last.style == run.style
+            {
+                self.text.push_str(text);
+                last.range.end = self.text.len();
+            } else {
+                self.push_text(text, run.style.clone());
+                self.spans.last_mut().unwrap().image = run.image.clone();
+            }
+        }
+    }
+    /// Portable formatting for the HTML clipboard flavor. Do not expose
+    /// application-private image paths or interpret link IDs as external URLs.
+    pub fn clipboard_html(&self) -> String {
+        let mut out = String::from("<div style=\"white-space:pre-wrap\">");
+        for span in &self.spans {
+            let style = &span.style;
+            out.push_str("<span style=\"");
+            if let Some(size) = style.size {
+                write!(out, "font-size:{size}px;").unwrap();
+            }
+            if let Some(weight) = style.weight {
+                write!(out, "font-weight:{weight};").unwrap();
+            }
+            if let Some(true) = style.italic {
+                out.push_str("font-style:italic;");
+            }
+            if let Some(true) = style.underline {
+                out.push_str("text-decoration:underline;");
+            }
+            if let Some(color) = style.color {
+                let [r, g, b] = [color.r, color.g, color.b].map(|x| (255. * x).round() as u8);
+                write!(out, "color:rgba({r},{g},{b},{});", color.a.clamp(0., 1.)).unwrap();
+            }
+            out.push_str("\">");
+            for c in self.text[span.range.clone()].chars() {
+                match c {
+                    '&' => out.push_str("&amp;"),
+                    '<' => out.push_str("&lt;"),
+                    '>' => out.push_str("&gt;"),
+                    _ => out.push(c),
+                }
+            }
+            out.push_str("</span>");
+        }
+        out.push_str("</div>");
+        out
+    }
+    /// The caller keeps its clipboard handle alive and chooses when to write.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub fn copy_to_clipboard(
+        &self,
+        clipboard: &mut arboard::Clipboard,
+    ) -> Result<(), arboard::Error> {
+        clipboard.set_html(self.clipboard_html(), Some(self.text.clone()))
+    }
+}
+
+/// Bounded snapshot history for a styled text leaf. Pass a logical range
+/// from Ui::selection_range or a collapsed byte range to insert at a caret.
+/// Mount after editing. Selection and native input stay under host control.
+pub struct RichEditor {
+    history: History<Paragraph>,
+}
+impl RichEditor {
+    pub fn new(paragraph: Paragraph, history_limit: usize) -> Result<Self, String> {
+        paragraph.validate()?;
+        Ok(Self {
+            history: History::new(paragraph, history_limit),
+        })
+    }
+    pub fn paragraph(&self) -> &Paragraph {
+        self.history.current()
+    }
+    pub fn mount(&self, ui: &mut Ui, id: &str) -> Result<(), String> {
+        ui.set_paragraph(id, self.paragraph().clone())
+    }
+    fn check(&self, r: &Range<usize>) -> Result<(), String> {
+        let text = self.paragraph().text();
+        if r.start > r.end
+            || [r.start, r.end]
+                .iter()
+                .any(|&p| p != text.len() && !text.grapheme_indices(true).any(|(i, _)| i == p))
+        {
+            return Err("invalid rich text selection".into());
+        }
+        Ok(())
+    }
+    /// The returned fragment is a lossless in-app clipboard payload.
+    pub fn copy(&self, r: Range<usize>) -> Result<Paragraph, String> {
+        self.check(&r)?;
+        let mut clip = Paragraph::new();
+        clip.append_range(self.paragraph(), r);
+        Ok(clip)
+    }
+    /// An empty fragment deletes the range. Validation precedes history changes.
+    pub fn replace(&mut self, r: Range<usize>, fragment: &Paragraph) -> Result<bool, String> {
+        self.check(&r)?;
+        fragment.validate()?;
+        if r.is_empty() && fragment.text().is_empty() {
+            return Ok(false);
+        }
+        let source = self.paragraph();
+        let mut next = Paragraph::new();
+        next.append_range(source, 0..r.start);
+        next.append_range(fragment, 0..fragment.text.len());
+        next.append_range(source, r.end..source.text.len());
+        next.validate()?;
+        Ok(self.history.push(next))
+    }
+    pub fn format(
+        &mut self,
+        r: Range<usize>,
+        mut edit: impl FnMut(&mut SpanStyle),
+    ) -> Result<bool, String> {
+        let mut clip = self.copy(r.clone())?;
+        for span in &mut clip.spans {
+            edit(&mut span.style);
+        }
+        self.replace(r, &clip)
+    }
+    pub fn undo(&mut self) -> bool {
+        self.history.undo()
+    }
+    pub fn redo(&mut self) -> bool {
+        self.history.redo()
+    }
+}
+#[test]
+fn rich_selection_round_trip_is_grapheme_safe_and_undoable() {
+    let mut p = Paragraph::new();
+    p.push_text("e\u{301} & <ok>", SpanStyle::default())
+        .push_image("private", 18., 18.);
+    let mut edit = RichEditor::new(p, 8).unwrap();
+    let mut ui = Ui::parse("<Text id='a'/>", "Text{font-size:14px}").unwrap();
+    edit.mount(&mut ui, "a").unwrap();
+    ui.try_layout(400., 120.).unwrap();
+    assert!(ui.select_text("a", 3, 0));
+    let range = ui.selection_range("a").unwrap();
+    assert!(
+        edit.format(range.clone(), |s| {
+            s.weight = Some(800.);
+            s.link = Some("id".into());
+        })
+        .unwrap()
+    );
+    assert!(edit.format(0..1, |s| s.italic = Some(true)).is_err());
+    assert!(edit.format(range.clone(), |s| s.size = Some(-1.)).is_err());
+    let html = edit.paragraph().clipboard_html();
+    assert!(
+        html.contains("font-weight:800")
+            && html.contains("&amp; &lt;ok&gt;")
+            && !html.contains("private")
+    );
+    let clip = edit.copy(range).unwrap();
+    let end = edit.paragraph().text.len();
+    assert!(edit.replace(end..end, &clip).unwrap());
+    edit.mount(&mut ui, "a").unwrap();
+    ui.try_layout(400., 120.).unwrap();
+    assert_eq!(ui.link_at(1., 60.), Some("id"));
+    assert!(edit.paragraph().has_images());
+    assert_eq!(
+        edit.paragraph().spans.last().unwrap().style.link.as_deref(),
+        Some("id")
+    );
+    assert!(edit.undo());
+    assert_eq!(edit.paragraph().text.len(), end);
+    assert!(edit.undo());
+    assert!(edit.paragraph().spans[0].style.weight.is_none());
+    assert!(edit.redo());
+}
