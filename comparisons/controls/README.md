@@ -33,3 +33,15 @@ p95 was 1,820.315 and 1,420.020 µs. Each process warms up 10 frames and
 samples 60, waiting for GPU completion. Index creation and window presentation
 are excluded. Rebuild the index after geometry changes. The current example
 also accepts `--linear` to disable indexing.
+
+## Large file analysis
+
+[Eight alternating pairs](analysis.csv) used
+`cargo build --release --locked --features code --example analysis_bench`.
+On an Apple M4 Max, the median p50 for an insert, analysis sync, prefix
+lookup, backspace and sync fell from 1,287,917 to 459 ns. Median p95 fell
+from 1,354,104.5 to 604.5 ns. Each process discards 20 warmups and measures
+120 operations on 100,000 Rust lines. Both versions skip full parsing above
+the large-file cutoff. The new path reads the current line and counts directly
+from the piece table. Whole-document validation, LSP traffic, syntax painting
+and GPU work are outside this measurement.

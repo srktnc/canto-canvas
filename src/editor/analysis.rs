@@ -146,14 +146,18 @@ impl Analysis {
         self.large
     }
     pub fn sync(&mut self, d: &Document) {
-        let source = d.text();
-        if !self.large && self.previous == source {
+        // Query the piece table before requesting a contiguous snapshot.
+        let large = d.len_bytes() > 1_048_576 || d.line_count() > 20_000;
+        if self.large && large {
+            return;
+        }
+        if !large && !self.large && self.previous == d.text() {
             return;
         }
         self.colors.clear();
         self.sections.clear();
         self.words.clear();
-        self.large = source.len() > 1_048_576 || d.line_count() > 20_000;
+        self.large = large;
         if self.large {
             self.previous.clear();
             if let Some(rust) = &mut self.rust {
@@ -161,6 +165,7 @@ impl Analysis {
             }
             return;
         }
+        let source = d.text();
         self.words.extend(
             source
                 .unicode_words()
@@ -227,6 +232,75 @@ impl Analysis {
         self.previous.clear();
         self.previous.push_str(source);
     }
+    /// An incremental LSP content change relative to the last sync. The host
+    /// sends this before calling sync. Large inputs require host-owned deltas.
+    pub fn lsp_change(&self, d: &Document) -> Option<serde_json::Value> {
+        if self.large
+            || d.len_bytes() > 1_048_576
+            || d.line_count() > 20_000
+            || self.previous == d.text()
+        {
+            return None;
+        }
+        let edit = changed(&self.previous, d.text());
+        let position = |byte: usize, at: Point| {
+            serde_json::json!({
+                "line":at.row,"character":self.previous[byte-at.column..byte].encode_utf16().count()
+            })
+        };
+        Some(serde_json::json!({
+            "range":{"start":position(edit.start_byte,edit.start_position),"end":position(edit.old_end_byte,edit.old_end_position)},
+            "text":&d.text()[edit.start_byte..edit.new_end_byte]
+        }))
+    }
+    /// Position for a host-supplied LSP completion, hover or definition request.
+    pub fn lsp_position(d: &Document) -> serde_json::Value {
+        let row = d.row();
+        let left = &d.line(row)[..d.caret() - d.line_range(row).start];
+        serde_json::json!({"line":row,"character":left.encode_utf16().count()})
+    }
+    /// Apply a plain LSP TextEdit as one undo step. Reject stale responses and
+    /// endpoints inside surrogate pairs or graphemes before moving the caret.
+    pub fn apply_lsp_edit(
+        d: &mut Document,
+        revision: u64,
+        edit: &serde_json::Value,
+    ) -> Result<(), String> {
+        if revision != d.revision() {
+            return Err("stale LSP edit".into());
+        }
+        let text = edit["newText"].as_str().ok_or("missing LSP newText")?;
+        if !d.is_multiline() && text.contains(['\r', '\n']) {
+            return Err("multiline edit for single-line document".into());
+        }
+        let endpoint = |name: &str| -> Option<usize> {
+            let pos = &edit["range"][name];
+            let row = usize::try_from(pos["line"].as_u64()?).ok()?;
+            let target = usize::try_from(pos["character"].as_u64()?).ok()?;
+            if row >= d.line_count() {
+                return None;
+            }
+            let mut units = 0;
+            let mut offset = d.line_range(row).start;
+            for g in d.line(row).graphemes(true) {
+                if units >= target {
+                    break;
+                }
+                units += g.encode_utf16().count();
+                offset += g.len();
+            }
+            (units == target).then_some(offset)
+        };
+        let start = endpoint("start").ok_or("invalid LSP start")?;
+        let end = endpoint("end").ok_or("invalid LSP end")?;
+        if start > end {
+            return Err("reversed LSP edit".into());
+        }
+        d.move_to(start, false);
+        d.move_to(end, true);
+        d.insert(text);
+        Ok(())
+    }
     /// Source line spans for Editor::draw_styled. Large Rust files use visible-line coloring.
     pub fn spans(&self, row: usize, text: &str) -> Vec<Span> {
         if self.large && self.language == Language::Rust {
@@ -235,7 +309,8 @@ impl Analysis {
         self.colors.get(&row).cloned().unwrap_or_default()
     }
     fn prefix(d: &Document) -> &str {
-        let left = &d.text()[d.line_range(d.row()).start..d.caret()];
+        let row = d.row();
+        let left = &d.line(row)[..d.caret() - d.line_range(row).start];
         left.rsplit(|c: char| !c.is_alphanumeric() && c != '_')
             .next()
             .unwrap_or("")
@@ -297,6 +372,27 @@ mod tests {
         assert_eq!(a.sections[0].lines, 0..2);
         assert_eq!(a.sections[1].lines, 2..4);
         assert_eq!(a.spans(1, d.line(1)).len(), 2);
+    }
+    #[test]
+    fn lsp_edit_checks_revision_and_utf16_boundaries() {
+        use serde_json::json;
+        let mut d = Document::new("🦀a\ne\u{301}!", true);
+        let mut a = Analysis::new(Language::Plain).unwrap();
+        a.sync(&d);
+        let edit = |n| json!({"range":{"start":{"line":0,"character":n},"end":{"line":1,"character":2}},"newText":"hi"});
+        let revision = d.revision();
+        assert!(Analysis::apply_lsp_edit(&mut d, revision, &edit(1)).is_err());
+        assert_eq!(d.caret(), 0);
+        Analysis::apply_lsp_edit(&mut d, revision, &edit(2)).unwrap();
+        assert_eq!(d.text(), "🦀hi!");
+        assert_eq!(Analysis::lsp_position(&d), json!({"line":0,"character":4}));
+        let change = a.lsp_change(&d).unwrap();
+        assert_eq!(change["text"], "hi");
+        assert_eq!(change["range"], edit(2)["range"]);
+        assert!(Analysis::apply_lsp_edit(&mut d, revision, &edit(2)).is_err());
+        d.undo();
+        assert!(a.lsp_change(&d).is_none());
+        assert_eq!(d.text(), "🦀a\ne\u{301}!");
     }
     #[test]
     fn large_input_limits_full_analysis() {
