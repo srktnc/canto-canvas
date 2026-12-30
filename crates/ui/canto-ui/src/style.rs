@@ -136,9 +136,18 @@ impl Sheet {
         self.parent_dependent |= css.contains("@container")
             || css.contains("cq")
             || css.contains('%') && crate::values::MATH.iter().any(|s| css.contains(s));
-        self.responsive |= ["@media", "light-dark(", "vw", "vh", "vmin", "vmax"]
-            .iter()
-            .any(|s| css.contains(s))
+        self.responsive |= [
+            "@media",
+            "light-dark(",
+            "vw",
+            "vh",
+            "vi",
+            "vb",
+            "vmin",
+            "vmax",
+        ]
+        .iter()
+        .any(|s| css.contains(s))
             || css.match_indices('v').any(|(i, _)| {
                 i > 0
                     && css.as_bytes()[i - 1].is_ascii_digit()
