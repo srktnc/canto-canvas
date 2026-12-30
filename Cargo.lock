@@ -623,15 +623,16 @@ name = "canto-canvas"
 version = "1.0.0-rc.2"
 dependencies = [
  "accesskit",
- "accesskit_winit",
  "arboard",
  "base64",
  "canto-animation",
  "canto-compositor",
  "canto-core",
  "canto-css",
+ "canto-desktop",
  "canto-events",
  "canto-gpu",
+ "canto-input",
  "canto-layout",
  "canto-paint",
  "canto-render",
@@ -640,17 +641,14 @@ dependencies = [
  "canto-text",
  "canto-theme",
  "canto-widgets",
+ "canto-window",
  "color",
  "cssparser",
  "femtovg",
- "gilrs",
- "global-hotkey",
  "image",
  "imgref",
  "kurbo",
  "memmap2",
- "mouse_position",
- "notify-rust",
  "png",
  "pollster 0.4.0",
  "portable-pty",
@@ -664,7 +662,6 @@ dependencies = [
  "serde",
  "serde_json",
  "taffy",
- "tray-icon",
  "tree-sitter",
  "tree-sitter-rust",
  "unicode-bidi",
@@ -676,7 +673,6 @@ dependencies = [
  "web-sys",
  "web-time",
  "wgpu",
- "window-vibrancy",
  "winit",
 ]
 
@@ -709,6 +705,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-desktop"
+version = "1.0.0-rc.2"
+dependencies = [
+ "accesskit",
+ "global-hotkey",
+ "mouse_position",
+ "notify-rust",
+ "rfd",
+ "roxmltree",
+ "serde",
+ "tray-icon",
+ "window-vibrancy",
+ "winit",
+]
+
+[[package]]
 name = "canto-events"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -732,6 +744,14 @@ dependencies = [
  "png",
  "resvg",
  "zune-jpeg",
+]
+
+[[package]]
+name = "canto-input"
+version = "1.0.0-rc.2"
+dependencies = [
+ "gilrs",
+ "winit",
 ]
 
 [[package]]
@@ -823,6 +843,21 @@ dependencies = [
  "canto-core",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "canto-window"
+version = "1.0.0-rc.2"
+dependencies = [
+ "accesskit",
+ "accesskit_winit",
+ "canto-gpu",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "wgpu",
+ "winit",
 ]
 
 [[package]]

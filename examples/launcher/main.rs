@@ -1,5 +1,9 @@
 //! A keyboard-operated native app chooser. The snapshot uses only built-in
 //! sample names. Search input is never executed or passed to a shell.
+use canto_canvas::desktop::global_hotkey::{
+    self, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
+    hotkey::{Code, HotKey, Modifiers},
+};
 use canto_canvas::{
     editor::Editor,
     paint::*,
@@ -7,10 +11,6 @@ use canto_canvas::{
     snapshot,
     ui::Ui,
     window::{self, Gpu, Scene},
-};
-use global_hotkey::{
-    GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
-    hotkey::{Code, HotKey, Modifiers},
 };
 use std::{
     fs,

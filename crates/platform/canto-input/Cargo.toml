@@ -1,0 +1,15 @@
+[package]
+name = "canto-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canto input services"
+
+[dependencies]
+winit.workspace = true
+
+[features]
+gamepad = ["dep:gilrs"]
+[target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
+gilrs = {workspace=true, optional=true}

@@ -7,7 +7,7 @@ pub mod choreography;
 pub mod compiler;
 mod css;
 #[cfg(feature = "desktop")]
-pub mod desktop;
+pub use canto_desktop as desktop;
 pub mod editor;
 pub mod inspector;
 mod keyframes;
@@ -27,9 +27,9 @@ pub mod widgets;
 pub mod app;
 pub mod application;
 pub mod design;
-pub mod input;
 #[cfg(feature = "desktop")]
-pub mod panel;
+pub use canto_desktop::panel;
+pub use canto_input as input;
 #[cfg(feature = "audio")]
 pub mod player;
 #[cfg(all(

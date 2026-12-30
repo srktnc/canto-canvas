@@ -1,5 +1,8 @@
 [workspace]
 members = [
+    "crates/platform/canto-window",
+    "crates/platform/canto-desktop",
+    "crates/platform/canto-input",
     "crates/ui/canto-theme",
     "crates/ui/canto-widgets",
     "crates/ui/canto-events",
@@ -26,6 +29,9 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-window = { path = "crates/platform/canto-window", version = "=1.0.0-rc.2" }
+canto-desktop = { path = "crates/platform/canto-desktop", version = "=1.0.0-rc.2" }
+canto-input = { path = "crates/platform/canto-input", version = "=1.0.0-rc.2" }
 canto-theme = { path = "crates/ui/canto-theme", version = "=1.0.0-rc.2" }
 canto-widgets = { path = "crates/ui/canto-widgets", version = "=1.0.0-rc.2" }
 canto-events = { path = "crates/ui/canto-events", version = "=1.0.0-rc.2" }
@@ -104,19 +110,16 @@ categories = ["gui", "graphics"]
 exclude = ["/integrations", "/bindings", "/comparisons", "/.github", "/.vscode", "/editors"]
 
 [features]
-gamepad = ["dep:gilrs"]
+gamepad = ["canto-input/gamepad"]
 terminal = ["dep:portable-pty","dep:vt100"]
 audio = ["dep:rodio","dep:rfd"]
 code = ["dep:tree-sitter", "dep:tree-sitter-rust", "dep:pulldown-cmark"]
 profiling = ["wgpu/counters","canto-paint/profiling"]
-desktop = ["dep:mouse_position", "dep:window-vibrancy", "dep:global-hotkey", "dep:rfd", "dep:notify-rust", "dep:tray-icon", "dep:accesskit", "dep:accesskit_winit"]
+desktop = ["dep:canto-desktop", "canto-window/desktop", "dep:accesskit", "dep:rfd"]
 
 [target.'cfg(any(target_os="macos",target_os="windows"))'.dependencies]
-tray-icon = { workspace = true, optional = true }
-mouse_position = { workspace = true, optional = true }
 
 [target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
-gilrs = { workspace = true, optional = true }
 portable-pty = { workspace = true, optional = true }
 vt100 = { workspace = true, optional = true }
 arboard.workspace = true
@@ -131,6 +134,9 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-window.workspace = true
+canto-desktop = { workspace = true, optional = true }
+canto-input.workspace = true
 canto-theme.workspace = true
 canto-widgets.workspace = true
 canto-events.workspace = true
@@ -147,8 +153,6 @@ base64.workspace = true
 canto-render.workspace = true
 canto-core.workspace = true
 rodio = { workspace = true, optional = true }
-window-vibrancy = { workspace = true, optional = true }
-global-hotkey = { workspace = true, optional = true }
 tree-sitter = { workspace = true, optional = true }
 tree-sitter-rust = { workspace = true, optional = true }
 pulldown-cmark = { workspace = true, optional = true }
@@ -159,9 +163,7 @@ unicode-bidi.workspace = true
 unicode-properties.workspace = true
 rustybuzz.workspace = true
 rfd = { workspace = true, optional = true }
-notify-rust = { workspace = true, optional = true }
 accesskit = { workspace = true, optional = true }
-accesskit_winit = { workspace = true, optional = true }
 kurbo.workspace = true
 resvg.workspace = true
 unicode-segmentation.workspace = true

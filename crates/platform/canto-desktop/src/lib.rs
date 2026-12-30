@@ -125,3 +125,5 @@ fn fractional_dpi_restores_logical_bounds_on_mixed_monitors() {
     );
     assert_eq!(p.fit([0, 0], [0, 1080], 1.5), None);
 }
+
+pub mod panel;

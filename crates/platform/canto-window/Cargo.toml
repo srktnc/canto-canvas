@@ -1,0 +1,24 @@
+[package]
+name = "canto-window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canto window services"
+
+[dependencies]
+winit.workspace = true
+wgpu.workspace = true
+canto-gpu.workspace = true
+
+accesskit = {workspace=true, optional=true}
+accesskit_winit = {workspace=true, optional=true}
+[features]
+desktop = ["dep:accesskit", "dep:accesskit_winit"]
+[target.'cfg(target_arch="wasm32")'.dependencies]
+web-time.workspace = true
+web-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+[target.'cfg(target_os="android")'.dependencies]
+winit = {workspace=true, features=["android-native-activity"]}
