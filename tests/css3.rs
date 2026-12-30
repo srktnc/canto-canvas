@@ -43,3 +43,10 @@ fn named_style_query_skips_shadowing_unnamed_ancestors() {
     ui.try_layout(240., 120.).unwrap();
     assert_eq!(ui.elements()[2].bounds.w, 10.);
 }
+
+#[test]
+fn repeated_anchors_can_match_different_parent_branches() {
+    let ui = sample("A,B{& + &{width:50px}} B,#special{&{height:18px}} Root B{height:30px}");
+    let b = ui.get("b").unwrap().bounds;
+    assert_eq!((b.w, b.h), (50., 18.));
+}

@@ -41,6 +41,40 @@ fn substitute(
 // Nested rules are expanded before matching. Preserve runs of declarations
 // on both sides of a nested block so equal-specificity source order survives.
 fn combine(parents: &[Vec<Part>], head: &[Part]) -> Result<Vec<Vec<Part>>, String> {
+    // Every & denotes the whole parent list. Using :is() keeps the maximum
+    // specificity and lets repeated anchors select distinct parent branches.
+    let grouped;
+    let parents = if parents.len() > 1 {
+        let location = parents[0][0].location;
+        let mut members = Vec::new();
+        let mut budget = MAX_BRANCHES;
+        for selector in parents {
+            if !members.is_empty() {
+                budget = budget.checked_sub(1).ok_or("nested selector too long")?;
+                members.push(Part {
+                    raw: ",".into(),
+                    children: vec![],
+                    location,
+                });
+            }
+            members.extend(substitute(selector, &[], 0, &mut budget)?);
+        }
+        grouped = [vec![
+            Part {
+                raw: ":".into(),
+                children: vec![],
+                location,
+            },
+            Part {
+                raw: "is(".into(),
+                children: members,
+                location,
+            },
+        ]];
+        grouped.as_slice()
+    } else {
+        parents
+    };
     let mut out = vec![];
     for child in head.split(|p| p.raw == ",") {
         let child = trim(child);
