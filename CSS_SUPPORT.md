@@ -160,7 +160,7 @@ The test consumes checked-in measurements and does not launch a browser.
 ## Modular CSS additions (267–276)
 
 The [incremental checks](tests/css_next.rs) cover these extensions. The
-[Chromium fixture](tests/chromium_geometry.json) compares 15 rectangle
+[Chromium fixture](tests/chromium_geometry.json) compares 19 rectangle
 measurements, regenerated with Chrome 159.0.8154.113. Run
 `cargo test -p canto-canvas --test css_next --test css_conformance`.
 The [style sweeps](comparisons/css-next/README.md) are separate CPU probes.
@@ -171,15 +171,38 @@ The [style sweeps](comparisons/css-next/README.md) are separate CPU probes.
   `dense` on one side of the slash.
 - An unnamed `@container style(--density:compact)` compares serialized custom
   property tokens on the direct parent. `style(--density)` checks existence.
-  Named style queries, boolean combinations and typed value equivalence remain open.
-- Nested selector functions can reference `&`. Expansion still uses individual
-  parent branches and their specificity. Layer rollback also clears matching
+  Named style queries use the closest matching named ancestor. Boolean combinations and typed value equivalence remain open.
+- Nested selector functions can reference `&`. Parent lists now share maximum
+  specificity and repeated anchors can address distinct members. Layer rollback also clears matching
   flex, gap, placement, overflow and alignment longhands within the same layer.
 - Mask and background origin and clip accept repeating border-box and
   padding-box lists. Mask clip additionally accepts no-clip. Each background
   blend uses its own geometry. The existing mask composition limits apply.
-- `rotate3d` accepts signed axis-aligned vectors, `scale3d` requires unit z and
+- `rotate3d` accepts nonzero axis vectors, `scale3d` requires unit z and
   `matrix3d` accepts planar affine matrices. The existing camera ordering and
   nested-plane flattening apply. These are not general 3D scene transforms.
 - Scroll timelines can target `self`, `root` or `nearest` with an optional
   axis in either order. Named timelines and view progress remain outside this subset.
+
+## CSS 3 development cycle (327–336)
+
+[Behavior tests](tests/css3.rs) and [CPU probes](comparisons/css3/README.md)
+cover these additions. The local browser fixture includes four new geometry
+cases for computed custom properties, safe alignment, named style queries
+and repeated nesting anchors.
+
+- Custom property aliases resolve in the declaring element before inheritance.
+  Expansion is bounded. CSS-wide registration with `@property` is not implemented.
+- `place-content`, `place-items` and `place-self` accept separate safety modifiers.
+  Plain-text min-content measurement distinguishes emergency `break-word`
+  breaks from `anywhere`. Rich text has its own layout path.
+- Image border source, repeat and slash-separated dimensions may appear in any
+  group order. The SVG filter chain accepts `SourceAlpha` and identity or linear
+  `feComponentTransfer` channels. Multi-input filter graphs remain unsupported.
+- A non-axis-aligned `rotate3d` is decomposed into camera yaw, pitch and planar
+  roll. Nested planes still flatten at the transform origin. This does not
+  introduce a depth buffer or arbitrary projective `matrix3d` support.
+- Set `animation-composition` after a shorthand. Its list repeats across tracks.
+  `replace` is the default. `add` supports opacity and affine transform tracks
+  via CPU sampling. Additive color, path and projection tracks and
+  `accumulate` are unsupported.

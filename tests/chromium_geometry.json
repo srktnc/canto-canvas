@@ -13,5 +13,9 @@
   ["Root{display:grid;grid:20px / dense auto-flow 42px}", [42, 0, 42, 20]],
   ["Root{--density:compact}@container style(--density:compact){B{width:52px;height:16px}}", [0, 0, 52, 16]],
   ["B{:is(&){width:37px;height:9px}}", [0, 0, 37, 9]],
-  ["Root{flex-direction:row}@layer base,override;@layer base{Root{gap:4px}A{width:20px}B{flex:1}}@layer override{Root{column-gap:45px;gap:revert-layer}B{flex-grow:0;flex-basis:50px;flex:revert-layer}}", [24, 0, 216, 120]]
+  ["Root{flex-direction:row}@layer base,override;@layer base{Root{gap:4px}A{width:20px}B{flex:1}}@layer override{Root{column-gap:45px;gap:revert-layer}B{flex-grow:0;flex-basis:50px;flex:revert-layer}}", [24, 0, 216, 120]],
+  ["Root{--x:30px;--alias:var(--x)} B{--x:100px;width:var(--alias);height:10px}", [0, 0, 30, 10]],
+  ["Root{display:grid;grid:60px 60px / 240px;place-items:safe center unsafe end} B{width:32px;height:12px}", [208, 84, 32, 12]],
+  ["Root{container-name:outer;--compact:yes}@container outer style(--compact:yes){B{width:55px;height:32px}}", [0, 0, 55, 32]],
+  ["A,B{& + &{width:50px}} B,#special{&{height:18px}} Root B{height:30px}", [0, 0, 50, 18]]
 ]

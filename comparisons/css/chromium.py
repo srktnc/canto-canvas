@@ -23,6 +23,10 @@ cases = [
     "Root{--density:compact}@container style(--density:compact){B{width:52px;height:16px}}",
     "B{:is(&){width:37px;height:9px}}",
     "Root{flex-direction:row}@layer base,override;@layer base{Root{gap:4px}A{width:20px}B{flex:1}}@layer override{Root{column-gap:45px;gap:revert-layer}B{flex-grow:0;flex-basis:50px;flex:revert-layer}}",
+    "Root{--x:30px;--alias:var(--x)} B{--x:100px;width:var(--alias);height:10px}",
+    "Root{display:grid;grid:60px 60px / 240px;place-items:safe center unsafe end} B{width:32px;height:12px}",
+    "Root{container-name:outer;--compact:yes}@container outer style(--compact:yes){B{width:55px;height:32px}}",
+    "A,B{& + &{width:50px}} B,#special{&{height:18px}} Root B{height:30px}",
 ]
 with tempfile.TemporaryDirectory() as d:
     page = Path(d) / "measure.html"
