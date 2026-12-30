@@ -29,3 +29,15 @@ touches. A separate IME replay covers Japanese, Turkish and emoji composition
 across keyboard dismissal. Before sign-off, repeat on physical Android and
 iOS devices, including multi-touch cancellation, background/resume, keyboard
 dismissal, memory pressure and rotation.
+
+## Screen readers (222)
+
+Run `cargo run -p canto-canvas --locked --features desktop --example reader_probe`.
+With VoiceOver on macOS, NVDA on Windows and Orca on Linux, tab to Mute
+audio, toggle it twice, adjust Volume and tab again. Record the reader,
+version, speech output, focus order and result. Expect the switch state and
+a polite Sound off/on announcement, a changing slider value and focus
+returning to Mute audio without stopping on Unavailable.
+
+The automated AccessKit action and keyboard replay passed at 1×, 1.25× and
+2×. No spoken output has been verified.
