@@ -233,3 +233,44 @@ pub fn shape_paragraph(faces: &[OutlineFace<'_>], text: &str, px: f32) -> Option
         })
         .collect()
 }
+
+/// A bounded MRU of short shaped runs. Owning the face makes stale font
+/// handles impossible. Create a new cache when changing the font or axes.
+pub struct ShapeCache<'a> {
+    face: OutlineFace<'a>,
+    limit: usize,
+    entries: std::collections::VecDeque<(String, u32, std::sync::Arc<ShapedRun>)>,
+}
+impl<'a> ShapeCache<'a> {
+    pub fn new(face: OutlineFace<'a>, limit: usize) -> Self {
+        Self {
+            face,
+            limit: limit.min(1024),
+            entries: Default::default(),
+        }
+    }
+    pub fn face(&self) -> &OutlineFace<'a> {
+        &self.face
+    }
+    pub fn shape(&mut self, text: &str, px: f32) -> Option<std::sync::Arc<ShapedRun>> {
+        let key = px.to_bits();
+        if let Some(i) = self
+            .entries
+            .iter()
+            .position(|(s, k, _)| *k == key && s == text)
+        {
+            let entry = self.entries.remove(i)?;
+            let hit = entry.2.clone();
+            self.entries.push_front(entry);
+            return Some(hit);
+        }
+        let run = std::sync::Arc::new(self.face.shape(text, px)?);
+        if self.limit > 0 && text.len() <= 4096 && run.glyphs.len() <= 4096 {
+            if self.entries.len() >= self.limit {
+                self.entries.pop_back();
+            }
+            self.entries.push_front((text.to_owned(), key, run.clone()));
+        }
+        Some(run)
+    }
+}

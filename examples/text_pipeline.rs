@@ -41,4 +41,13 @@ fn main() {
             canto_canvas::text::shape_paragraph(&faces, "Latin π e\u{301} אבג", 18.).unwrap(),
         );
     });
+    let mut cache =
+        canto_canvas::text::ShapeCache::new(OutlineFace::parse(SANS_FONT, 0).unwrap(), 64);
+    let run = cache.shape(line, 18.).unwrap();
+    measure("cached", || {
+        assert!(std::sync::Arc::ptr_eq(
+            &run,
+            &cache.shape(line, 18.).unwrap()
+        ));
+    });
 }
