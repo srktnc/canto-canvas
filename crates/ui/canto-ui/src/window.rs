@@ -1,5 +1,5 @@
 //! Bridge the public UI scene callbacks to the independent window host.
-pub use canto_window::{Gpu, attributes};
+pub use canto_window::{FramePacer, Gpu, attributes};
 #[cfg(not(target_arch = "wasm32"))]
 pub use canto_window::{LatestFrame, RenderWorker};
 #[cfg(not(target_arch = "wasm32"))]

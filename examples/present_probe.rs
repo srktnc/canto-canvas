@@ -18,6 +18,7 @@ struct Probe {
     cpu: Duration,
     wait: Duration,
     submitted: Instant,
+    pace: Option<window::FramePacer>,
 }
 impl Scene for Probe {
     fn mounted(&mut self, w: &Window) {
@@ -79,11 +80,15 @@ impl Scene for Probe {
         }
     }
     fn animating(&self) -> bool {
-        !self.live
+        !self.live && self.pace.is_none()
     }
     fn wake(&mut self, w: &Window) -> Option<Instant> {
         if !self.live {
-            return None;
+            let pace = self.pace.as_mut()?;
+            if pace.take_due(Instant::now()) {
+                w.request_redraw();
+            }
+            return Some(pace.deadline());
         }
         let end = self.start + Duration::from_secs(15);
         if Instant::now() >= end {
@@ -116,6 +121,9 @@ fn main() -> Result<(), String> {
                 start: Instant::now(),
                 input: None,
                 live,
+                pace: std::env::args()
+                    .any(|a| a == "--paced")
+                    .then(|| window::FramePacer::new(Instant::now(), 120).unwrap()),
                 count: 0,
                 fence: std::env::args().any(|s| s == "--fence"),
                 cpu: Duration::ZERO,

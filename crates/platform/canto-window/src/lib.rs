@@ -391,3 +391,42 @@ pub fn run_android<S: Scene>(
 mod worker;
 #[cfg(not(target_arch = "wasm32"))]
 pub use worker::{LatestFrame, RenderWorker};
+
+/// Optional frame deadline for Scene::wake. Input may request an earlier
+/// redraw. Skip missed slots instead of accumulating catch-up frames.
+pub struct FramePacer {
+    next: Instant,
+    period: std::time::Duration,
+}
+impl FramePacer {
+    pub fn new(now: Instant, hz: u32) -> Option<Self> {
+        if hz == 0 || hz > 1_000_000_000 {
+            return None;
+        }
+        Some(Self {
+            next: now,
+            period: std::time::Duration::from_secs_f64(1. / hz as f64),
+        })
+    }
+    pub fn deadline(&self) -> Instant {
+        self.next
+    }
+    pub fn take_due(&mut self, now: Instant) -> bool {
+        if now < self.next {
+            return false;
+        }
+        let late = now.duration_since(self.next).as_nanos() % self.period.as_nanos();
+        self.next = now + (self.period - std::time::Duration::from_nanos(late as u64));
+        true
+    }
+}
+#[test]
+fn pacing_keeps_phase_through_late_frames() {
+    use std::time::Duration;
+    let start = Instant::now();
+    let mut p = FramePacer::new(start, 100).unwrap();
+    assert!(p.take_due(start));
+    assert!(p.take_due(start + Duration::from_millis(42)));
+    assert_eq!(p.deadline(), start + Duration::from_millis(50));
+    assert!(!p.take_due(start + Duration::from_millis(49)));
+}

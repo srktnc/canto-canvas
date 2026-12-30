@@ -16,7 +16,7 @@ if args.release:cmd.append("--release")
 subprocess.run(cmd,check=True)
 exe=pathlib.Path(os.getenv("CARGO_TARGET_DIR","target"))/("release" if args.release else "debug")/"examples"/args.example
 start=time.monotonic()
-out=subprocess.check_output([str(exe)]+(["--phases"] if args.example=="render_sweep" else ["--timestamps","--csv"] if args.example=="profile" else []),text=True,timeout=90)
+out=subprocess.check_output([str(exe)]+(["--phases"] if args.example=="render_sweep" else ["--timestamps","--csv"] if args.example=="profile" else ["--paced"] if args.example=="present_probe" else []),text=True,timeout=90)
 rows=list(csv.reader(io.StringIO(out)))
 assert len(rows)>1 and all(len(row)==len(rows[0]) for row in rows), rows
 if args.example=="render_sweep":
