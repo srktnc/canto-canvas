@@ -14,13 +14,13 @@ target = Path(meta["target_directory"])
 packages = target / "package"
 assets = {
     "canto-canvas": ["llms.txt", "docs/ui-language.md", "recipes/mixer/view.ui", "tests/chromium_geometry.json"],
-    "canto-shadcn": ["src/components.css", "src/theme.css", "src/licenses/shadcn-MIT.txt"],
+    "canto-shadcn": ["src/components.css", "src/application.css", "src/theme.css", "src/licenses/shadcn-MIT.txt"],
     "canto-ui": ["src/design/mesh.wgsl", "src/ui.rs"],
-    "canto-rjx": ["Welcome.rjx", "Counter.rjx", "src/expr.rs", "src/view.rs"],
+    "canto-rjx": ["Welcome.rjx", "Counter.rjx", "Inbox.rjx", "src/expr.rs", "src/view.rs"],
     "canto-compiler": ["src/properties.txt"],
-    "canto-paint": ["fonts/inter.txt", "fonts/inter.ttf", "fonts/dmserifdisplay.txt",
+    "canto-paint": ["src/glyphs.wgsl", "fonts/inter.txt", "fonts/inter.ttf", "fonts/dmserifdisplay.txt",
                     "fonts/dmserifdisplay.ttf"],
-    "canto-render": ["src/boxes.wgsl"],
+    "canto-render": ["src/boxes.wgsl", "src/indirect.wgsl", "src/cull.wgsl"],
     "canto-shader": [f"src/{name}.wgsl" for name in ("plane", "plane_map", "tracks", "css-motion", "mesh", "liquid")],
 }
 # Cargo reports publish = false as an empty registry list. Binary-only tools
@@ -72,11 +72,18 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
     (consumer/"Cargo.lock").write_bytes((root/"Cargo.lock").read_bytes())
     counter = packages / ("canto-rjx-"+records["canto-rjx"]["version"]) / "Counter.rjx"
     (consumer/"Counter.rjx").write_bytes(counter.read_bytes())
+    (consumer/"Inbox.rjx").write_bytes(counter.with_name("Inbox.rjx").read_bytes())
     (consumer/"src/main.rs").write_text('''
 use canto_canvas::compiler::{Program,recipes::recipe};
 fn main()->Result<(),String>{
     let component = canto_canvas::compiler::compile_rjx(include_str!("../Counter.rjx"))?;
     assert!(component.rust.contains("pub fn dispatch"));
+    let inbox = canto_canvas::compiler::compile_rjx(include_str!("../Inbox.rjx"))?;
+    assert!(inbox.rust.contains("pub messages: Vec<Message>"));
+    let style = canto_canvas::shadcn::DARK.application("Button{height:30px}");
+    let mut view = canto_canvas::ui::Ui::parse("<Window><Button id='b'>Submit</Button></Window>", &style)?;
+    view.try_layout(280.,200.)?;
+    assert_eq!(view.get("b").unwrap().bounds.h,30.);
     let demo=recipe("mixer").unwrap();
     let program=Program::parse(demo["ui"].as_str().unwrap(),demo["css"].as_str().unwrap())?;
     let mut model=demo["props"].clone();

@@ -37,7 +37,7 @@ function select(button) {
 mode.addEventListener('click', () => {
   const dark = document.documentElement.classList.toggle('dark');
   mode.setAttribute('aria-pressed', String(dark));
-  mode.setAttribute('aria-label', dark ? 'Use light theme' : 'Use dark theme');
+  mode.title = dark ? 'Use light theme' : 'Use dark theme';
   display(document.querySelector('.picker [aria-pressed=true]'));
 });
 for (const button of document.querySelectorAll('.picker button')) {
