@@ -1,7 +1,15 @@
 //! Lower a single RJX markup component to ordinary Canto XML and scoped CSS.
-//! Embedded Rust code is deliberately outside this preview's grammar.
+//! Bindings are parsed as a typed expression subset. Never run arbitrary source.
+use canto_compiler::Bindings;
 use canto_compiler::{Backend, Generated, vocabulary::TAGS};
-use std::fmt::Write;
+use std::{collections::BTreeMap, fmt::Write};
+mod expr;
+
+#[derive(Default)]
+struct Model {
+    types: BTreeMap<String, String>,
+    bindings: Bindings,
+}
 
 fn block(value: &str) -> Result<&str, String> {
     value
@@ -18,7 +26,11 @@ fn escape(value: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
-fn render(node: roxmltree::Node<'_, '_>, out: &mut String) -> Result<(), String> {
+fn render(
+    model: &mut Model,
+    node: roxmltree::Node<'_, '_>,
+    out: &mut String,
+) -> Result<(), String> {
     if node.is_text() {
         let value = node.text().unwrap_or("");
         if !value.trim().is_empty()
@@ -28,7 +40,7 @@ fn render(node: roxmltree::Node<'_, '_>, out: &mut String) -> Result<(), String>
         {
             return Err("wrap text in a span and use Canto attributes for conditions".into());
         }
-        out.push_str(&escape(value));
+        out.push_str(&escape(&model.interpolate(value)?));
         return Ok(());
     }
     if !node.is_element() {
@@ -53,13 +65,17 @@ fn render(node: roxmltree::Node<'_, '_>, out: &mut String) -> Result<(), String>
     }
     out.push('>');
     for child in node.children() {
-        render(child, out)?;
+        render(model, child, out)?;
     }
     write!(out, "</{tag}>").unwrap();
     Ok(())
 }
 /// Lower required scalar props, a view and an optional scoped style.
 pub fn lower(source: &str) -> Result<String, String> {
+    parse(source).map(|(xml, _)| xml)
+}
+fn parse(source: &str) -> Result<(String, Model), String> {
+    let mut model = Model::default();
     let header = source
         .trim()
         .strip_prefix("component")
@@ -88,6 +104,9 @@ pub fn lower(source: &str) -> Result<String, String> {
             return Err(format!("unsupported RJX prop type {kind:?}"));
         }
         write!(out, "<Prop name=\"{key}\" type=\"{kind}\"/>").unwrap();
+        if model.types.insert(key.into(), kind.into()).is_some() {
+            return Err(format!("duplicate field {key}"));
+        }
         rest = remaining.trim_start();
     }
     let content = block(
@@ -122,13 +141,15 @@ pub fn lower(source: &str) -> Result<String, String> {
     {
         return Err("RJX view exceeds 128 levels".into());
     }
-    render(xml.root_element(), &mut out)?;
+    render(&mut model, xml.root_element(), &mut out)?;
     out.push_str("</Component>");
-    Ok(out)
+    Ok((out, model))
 }
 /// Use the host's existing CSS and binding validation before emitting Rust.
 pub fn compile<B: Backend>(source: &str) -> Result<Generated, String> {
-    canto_compiler::compile::<B>(&lower(source)?, "")
+    let (xml, model) = parse(source)?;
+    let (template, expanded) = canto_compiler::expand::<B>(&xml, "")?;
+    template.generate_with::<B>(expanded, &model.bindings)
 }
 
 #[cfg(test)]

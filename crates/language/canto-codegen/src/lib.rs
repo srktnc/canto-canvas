@@ -14,7 +14,13 @@ fn row_type(name: &str) -> String {
     format!("{}{}Row", name[..1].to_ascii_uppercase(), &name[1..])
 }
 
+/// Trusted Rust fragments supplied by a typed language frontend.
+#[derive(Default)]
+pub struct Bindings {
+    pub expressions: BTreeMap<String, String>,
+}
 struct Code<'a, B: Backend> {
+    bindings: &'a Bindings,
     sheet: B,
     props: &'a BTreeMap<String, String>,
     rows: &'a RowTypes,
@@ -61,7 +67,9 @@ impl<B: Backend> Code<'_, B> {
             }
             fmt.push_str(before);
             fmt.push_str("{}");
-            if binding.contains('.') {
+            if let Some(expr) = self.bindings.expressions.get(binding) {
+                write!(args, ",({expr})").unwrap();
+            } else if binding.contains('.') {
                 self.field(binding)?;
                 write!(args, ",local_{binding}").unwrap();
             } else if let Some((_, list)) = self.locals.iter().find(|(s, _)| s == binding) {
@@ -345,6 +353,13 @@ impl<B: Backend> Code<'_, B> {
 }
 
 pub fn generate<B: Backend>(template: Template, xml: String) -> Result<Generated, String> {
+    generate_with::<B>(template, xml, &Bindings::default())
+}
+pub fn generate_with<B: Backend>(
+    template: Template,
+    xml: String,
+    bindings: &Bindings,
+) -> Result<Generated, String> {
     let doc = Document::parse(&xml).map_err(|e| e.to_string())?;
     if doc
         .descendants()
@@ -362,6 +377,7 @@ pub fn generate<B: Backend>(template: Template, xml: String) -> Result<Generated
     }
     let (sheet, capacity) = B::validate(&doc, template.css(), template.dark())?;
     let mut code = Code::<B> {
+        bindings,
         props: template.props(),
         rows: template.rows(),
         sheet,

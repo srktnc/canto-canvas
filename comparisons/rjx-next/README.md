@@ -1,0 +1,3 @@
+# RJX compiler comparison
+
+From each phase run `cargo run --release --locked -p canto-rjx --example lower_bench -- PHASE`. The probe lowers a fixed Welcome component to XML, expands Canto markup and emits Rust using a headless pass-through CSS backend. It discards 100 warmups and times 500 single-component compiles. The median and p95 are in nanoseconds. This isolates frontend and code generation cost, excluding native CSS validation, Rust compilation, GPU work and file I/O. Runs on Apple silicon shared CPU time with independent build work. Treat the results as samples, not isolated speedup claims.

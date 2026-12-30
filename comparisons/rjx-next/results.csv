@@ -1,0 +1,3 @@
+phase,p50_ns,p95_ns,rust_bytes
+baseline,21625,24125,1542
+257,22333,24041,1542
