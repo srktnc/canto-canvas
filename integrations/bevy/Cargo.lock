@@ -339,12 +339,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
-name = "base64"
-version = "0.22.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
-
-[[package]]
 name = "bevy"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1129,6 +1123,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-animation"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "cssparser",
+ "serde_json",
+]
+
+[[package]]
 name = "canto-bevy"
 version = "0.1.0"
 dependencies = [
@@ -1141,9 +1144,24 @@ name = "canto-canvas"
 version = "1.0.0-rc.2"
 dependencies = [
  "arboard",
- "base64",
+ "canto-animation",
+ "canto-compiler",
+ "canto-compositor",
  "canto-core",
+ "canto-css",
+ "canto-editor",
+ "canto-events",
+ "canto-gpu",
+ "canto-input",
+ "canto-layout",
+ "canto-paint",
  "canto-render",
+ "canto-runtime",
+ "canto-shader",
+ "canto-text",
+ "canto-theme",
+ "canto-widgets",
+ "canto-window",
  "color",
  "cssparser",
  "femtovg",
@@ -1169,12 +1187,64 @@ dependencies = [
  "web-time",
  "wgpu",
  "winit",
- "zune-jpeg",
+]
+
+[[package]]
+name = "canto-compiler"
+version = "1.0.0-rc.2"
+dependencies = [
+ "roxmltree",
+]
+
+[[package]]
+name = "canto-compositor"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-gpu",
+ "canto-paint",
+ "canto-shader",
+ "femtovg",
+ "wgpu",
 ]
 
 [[package]]
 name = "canto-core"
 version = "1.0.0-rc.2"
+dependencies = [
+ "canto-math",
+ "canto-reactive",
+ "canto-virtual-list",
+]
+
+[[package]]
+name = "canto-css"
+version = "1.0.0-rc.2"
+dependencies = [
+ "cssparser",
+ "roxmltree",
+]
+
+[[package]]
+name = "canto-editor"
+version = "1.0.0-rc.2"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "canto-events"
+version = "1.0.0-rc.2"
+dependencies = [
+ "winit",
+]
+
+[[package]]
+name = "canto-gpu"
+version = "1.0.0-rc.2"
+dependencies = [
+ "pollster",
+ "wgpu",
+]
 
 [[package]]
 name = "canto-host"
@@ -1186,10 +1256,123 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-image"
+version = "1.0.0-rc.2"
+dependencies = [
+ "image",
+ "resvg",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "canto-input"
+version = "1.0.0-rc.2"
+dependencies = [
+ "winit",
+]
+
+[[package]]
+name = "canto-layout"
+version = "1.0.0-rc.2"
+dependencies = [
+ "cssparser",
+ "taffy",
+]
+
+[[package]]
+name = "canto-math"
+version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-paint"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "canto-gpu",
+ "canto-image",
+ "canto-render",
+ "canto-text",
+ "femtovg",
+ "imgref",
+ "memmap2",
+ "resvg",
+ "rgb",
+ "rustybuzz",
+ "unicode-properties",
+ "wgpu",
+]
+
+[[package]]
+name = "canto-reactive"
+version = "1.0.0-rc.2"
+
+[[package]]
 name = "canto-render"
 version = "1.0.0-rc.2"
 dependencies = [
  "wgpu",
+]
+
+[[package]]
+name = "canto-runtime"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "serde",
+ "serde_json",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "canto-shader"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-gpu",
+ "canto-paint",
+ "femtovg",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
+name = "canto-text"
+version = "1.0.0-rc.2"
+dependencies = [
+ "femtovg",
+ "resvg",
+ "rustybuzz",
+ "unicode-bidi",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "canto-theme"
+version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-virtual-list"
+version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-widgets"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "canto-window"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-gpu",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "wgpu",
+ "winit",
 ]
 
 [[package]]

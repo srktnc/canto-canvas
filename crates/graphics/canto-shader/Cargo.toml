@@ -9,6 +9,6 @@ description = "Canto shader passes, sampled materials, GPU keyframes and 3D view
 [dependencies]
 canto-gpu.workspace = true
 canto-paint.workspace = true
-femtovg.workspace = true
+femtovg = { workspace = true, features = ["wgpu"] }
 wgpu.workspace = true
 pollster.workspace = true

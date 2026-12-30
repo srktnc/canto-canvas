@@ -1,4 +1,21 @@
-//! Canto Canvas — native Rust UI experiments.
+//! Native Canto UI applications can import [`prelude`] and use the host adapters
+//! here. For window-independent work use the same underlying types directly.
+//!
+//! ```
+//! use canto_canvas::{Rect, paint, render};
+//! let bounds: paint::Rect = Rect::new(0., 0., 10., 20.);
+//! assert_eq!(bounds.center(), (5., 10.));
+//! assert!(render::Boxes::default().is_empty());
+//! ```
+pub use canto_animation as animation;
+pub use canto_compositor as compositor;
+pub use canto_core::Rect;
+pub use canto_events as events;
+pub use canto_gpu as gpu;
+pub use canto_render as render;
+pub use canto_runtime as runtime;
+pub use canto_text as text;
+pub use canto_theme as theme;
 pub mod paint;
 mod snapshot;
 pub mod window;

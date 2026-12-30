@@ -11,7 +11,7 @@ canto-core.workspace = true
 canto-gpu.workspace = true
 canto-render.workspace = true
 wgpu.workspace = true
-femtovg.workspace = true
+femtovg = { workspace = true, features = ["wgpu"] }
 resvg.workspace = true
 canto-image.workspace = true
 rgb.workspace = true

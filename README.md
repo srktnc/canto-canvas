@@ -10,6 +10,8 @@ A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU 
 
 ![Canto Studio editing code and a native preview side by side](docs/studio-source.png)
 
+See the [workspace map](docs/workspace.md) for package boundaries, optional features and isolated builds.
+
 ## Run from source
 
 Use stable Rust and a desktop GPU with a wgpu-compatible driver. The release candidate is available from GitHub. The project has been exercised on Apple silicon macOS. See [verification and platform limits](docs/release.md) before using it in production.

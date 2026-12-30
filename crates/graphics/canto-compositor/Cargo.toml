@@ -10,5 +10,5 @@ description = "Canto retained compositing graph with damage tracking and visible
 canto-gpu.workspace = true
 canto-paint.workspace = true
 canto-shader.workspace = true
-femtovg.workspace = true
+femtovg = { workspace = true, features = ["wgpu"] }
 wgpu.workspace = true

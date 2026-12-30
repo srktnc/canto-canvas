@@ -30,10 +30,14 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
       - name: GPU checks with Mesa software Vulkan
         if: runner.os == 'Linux'
-        run: cargo test --locked --all-features --lib --bin canto-mcp --bin canto-studio --example portable --example viewport3d --example dock_windows --example curve_studio --test cli_tools -- --ignored --test-threads=1
+        run: |
+          cargo test --workspace --locked --all-features --lib -- --ignored --test-threads=1
+          cargo test --locked --all-features -p canto-canvas --example portable --example viewport3d --example dock_windows --example curve_studio -- --ignored --test-threads=1
+          cargo test --locked --all-features -p canto-mcp -p canto-studio --bins -- --ignored --test-threads=1
+          cargo test --locked -p canto-cli --test cli_tools -- --ignored --test-threads=1
       - name: Check repeated and animated frames on software Vulkan
         if: runner.os == 'Linux'
-        run: cargo run --locked --example rhi_probe -- vulkan
+        run: cargo run --locked -p canto-canvas --example rhi_probe -- vulkan
       - name: Check native X11 and Wayland presentation
         if: runner.os == 'Linux'
         run: sh tools/linux-surfaces.sh
@@ -45,7 +49,7 @@ jobs:
       - name: Verify the source package locally
         if: runner.os == 'macOS'
         run: |
-          cargo package --workspace --all-features --locked
+          cargo package --workspace --exclude canto-cli --exclude canto-studio --exclude canto-mcp --exclude canto-3d --all-features --locked
           python3 tools/audit-release.py
   portable:
     runs-on: macos-latest
@@ -55,10 +59,10 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: rustup target add wasm32-unknown-unknown aarch64-linux-android aarch64-apple-ios-sim
-      - run: cargo check --locked --example orbit_android --target aarch64-linux-android
-      - run: cargo build --locked --example portable --target aarch64-apple-ios-sim
+      - run: cargo check --locked -p canto-canvas --example orbit_android --target aarch64-linux-android
+      - run: cargo build --locked -p canto-canvas --example portable --target aarch64-apple-ios-sim
       - run: python3 tools/ios-preview.py
-      - run: cargo build --locked --example portable --target wasm32-unknown-unknown
+      - run: cargo build --locked -p canto-canvas --example portable --target wasm32-unknown-unknown
   android-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30

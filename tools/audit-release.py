@@ -9,33 +9,46 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
-target = Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
-packages = target / "package"
 meta = json.loads(subprocess.check_output(["cargo","metadata","--locked","--format-version","1","--no-deps"]))
+target = Path(meta["target_directory"])
+packages = target / "package"
+assets = {
+    "canto-canvas": ["llms.txt", "docs/ui-language.md", "recipes/mixer/view.ui"],
+    "canto-compiler": ["src/properties.txt"],
+    "canto-paint": ["fonts/inter.txt", "fonts/inter.ttf", "fonts/dmserifdisplay.txt",
+                    "fonts/dmserifdisplay.ttf"],
+    "canto-render": ["src/boxes.wgsl"],
+    "canto-shader": [f"src/{name}.wgsl" for name in ("plane", "tracks", "css-motion", "mesh", "liquid")],
+}
+# Cargo reports publish = false as an empty registry list. Binary-only tools
+# are tested from the checkout and must not be dependencies of the consumer.
+publishable = [item for item in meta["packages"] if item["publish"] != []]
+missing = (set(assets) | {"canto-core"}) - {item["name"] for item in publishable}
+if missing:
+    raise SystemExit(f"missing release packages: {sorted(missing)}")
+head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 records = {}
-for item in meta["packages"]:
+for item in publishable:
     name, version = item["name"], item["version"]
     prefix = f"{name}-{version}"
     path = packages / (prefix + ".crate")
     required = ["Cargo.toml","src/lib.rs","LICENSE-MIT","LICENSE-APACHE"]
-    if name == "canto-canvas":
-        required.extend(["llms.txt","docs/ui-language.md","src/bin/canto/properties.txt",
-                         "recipes/mixer/view.ui","fonts/inter.txt","fonts/dmserifdisplay.txt"])
-    if name == "canto-render":
-        required.append("src/boxes.wgsl")
+    required.extend(assets.get(name, []))
+    # Check every packaged shader, font and license against its source.
+    source = Path(item["manifest_path"]).parent
     with tarfile.open(path, "r:gz") as archive:
         for file in required:
             data = archive.extractfile(prefix + "/" + file).read()
             if not data or data != (packages / prefix / file).read_bytes():
                 raise SystemExit(f"invalid packaged {name}/{file}")
+            if file != "Cargo.toml" and data != (source / file).read_bytes():
+                raise SystemExit(f"stale packaged file {name}/{file}")
             if file.startswith("LICENSE-") and data != (root/file).read_bytes():
                 raise SystemExit(f"license mismatch in {name}")
         revision = json.load(archive.extractfile(prefix + "/.cargo_vcs_info.json"))["git"]["sha1"]
-        if revision != subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip():
-            raise SystemExit(f"stale package {name}, rerun cargo package --workspace --locked --all-features")
+        if revision != head:
+            raise SystemExit(f"stale package {name}, rerun the workspace packaging step in docs/release.md")
     records[name] = dict(version=version, archive=path.name, sha256=hashlib.sha256(path.read_bytes()).hexdigest(), revision=revision)
-if set(records) != {"canto-canvas","canto-core","canto-render"}:
-    raise SystemExit("unexpected workspace members")
 
 with tempfile.TemporaryDirectory(dir=target) as tmp:
     consumer = Path(tmp)
@@ -45,7 +58,8 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
     for name, row in sorted(records.items()):
         package = packages / f"{name}-{row['version']}"
         patches.append(f'{name} = {{ path = {json.dumps(str(package))} }}')
-        dependencies.append(f'{name} = "={row["version"]}"')
+        if name == "canto-canvas":
+            dependencies.append(f'{name} = "={row["version"]}"')
     lines = ['[workspace]', '[package]', 'name="canto-consumer"', 'edition="2024"', 'version="0.0.0"',
              '[profile.dev]','debug=0','[dependencies]','serde_json="1"', *dependencies, '[patch.crates-io]', *patches]
     (consumer/"Cargo.toml").write_text("\n".join(lines)+"\n")
@@ -60,8 +74,8 @@ fn main()->Result<(),String>{
     ui.try_layout(440.,480.)?;
     ui.drive(&demo["steps"],Some((&program,&mut model)))?;
     assert_eq!(model["gain"],0.75);
-    assert_eq!(canto_core::Rect::new(0.,0.,20.,30.).center(),(10.,15.));
-    assert!(canto_render::Boxes::default().is_empty());
+    assert_eq!(canto_canvas::Rect::new(0.,0.,20.,30.).center(),(10.,15.));
+    assert!(canto_canvas::render::Boxes::default().is_empty());
     Ok(())
 }
 ''')

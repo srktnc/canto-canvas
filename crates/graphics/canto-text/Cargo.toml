@@ -11,4 +11,4 @@ unicode-segmentation.workspace = true
 unicode-bidi.workspace = true
 rustybuzz.workspace = true
 resvg.workspace = true
-femtovg = { version = "0.29.1", default-features = false, features = ["textlayout"] }
+femtovg.workspace = true

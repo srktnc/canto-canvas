@@ -80,7 +80,8 @@ def main():
         if binary == "canto-glfw":
             for scene in ("tetrahedron.gltf", "assembly.gltf", "swatches.gltf", "filtering.gltf", "transparency.gltf", "finishes.glb", "reed.glb", "bloom.glb", "bud.glb"):
                 shutil.copy2(ROOT / "integrations/glfw" / scene, resources)
-        for license_path in ["LICENSE-MIT", "LICENSE-APACHE", "fonts/inter.txt", "fonts/dmserifdisplay.txt"]:
+        for license_path in ["LICENSE-MIT", "LICENSE-APACHE", "crates/graphics/canto-paint/fonts/inter.txt",
+                             "crates/graphics/canto-paint/fonts/dmserifdisplay.txt"]:
             shutil.copy2(ROOT / license_path, resources)
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
         subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
