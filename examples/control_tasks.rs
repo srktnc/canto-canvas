@@ -140,4 +140,15 @@ fn main() {
     sample("restore_workspace", || {
         black_box(DockWindows::load_named(&saved, &keys).unwrap());
     });
+    let mut shortcuts = Shortcuts::default();
+    shortcuts.register("", "Ctrl+S", "save").unwrap();
+    shortcuts
+        .register("editor", "Ctrl+S", "save_source")
+        .unwrap();
+    sample("shortcut", || {
+        assert_eq!(
+            shortcuts.resolve(&["pane", "editor"], "ctrl+s"),
+            Some("save_source")
+        )
+    });
 }

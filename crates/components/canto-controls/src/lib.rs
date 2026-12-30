@@ -910,3 +910,4 @@ pub use commands::Commands;
 ))]
 mod terminal;
 pub use canto_behavior as behavior;
+pub use canto_commands::Shortcuts;

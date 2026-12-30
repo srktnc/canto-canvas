@@ -118,3 +118,66 @@ fn ranked_search_preserves_indices_and_wraps() {
     c.navigate(Navigation::End);
     assert_eq!(c.current(), None);
 }
+
+/// Host-dispatched shortcuts. The caller supplies scopes from most specific
+/// to least specific. The empty scope is application-wide.
+#[derive(Default)]
+pub struct Shortcuts {
+    by_scope: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+}
+fn chord(keys: &str) -> Option<String> {
+    let mut parts = keys
+        .split('+')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    let key = parts.pop()?;
+    if key.is_empty()
+        || matches!(key.as_str(), "ctrl" | "alt" | "shift" | "meta")
+        || !parts
+            .iter()
+            .all(|p| matches!(p.as_str(), "ctrl" | "alt" | "shift" | "meta"))
+    {
+        return None;
+    }
+    parts.sort_unstable();
+    if parts.windows(2).any(|p| p[0] == p[1]) {
+        return None;
+    }
+    parts.push(key);
+    Some(parts.join("+"))
+}
+impl Shortcuts {
+    pub fn register(&mut self, scope: &str, keys: &str, command: &str) -> Result<(), String> {
+        let k = chord(keys).ok_or("invalid shortcut")?;
+        if command.trim().is_empty() {
+            return Err("empty command".into());
+        }
+        let map = self.by_scope.entry(scope.into()).or_default();
+        if let Some(existing) = map.get(&k) {
+            return Err(format!("{k} already bound to {existing}"));
+        }
+        map.insert(k, command.into());
+        Ok(())
+    }
+    pub fn resolve(&self, scopes: &[&str], keys: &str) -> Option<&str> {
+        let k = chord(keys)?;
+        scopes
+            .iter()
+            .copied()
+            .chain([""])
+            .find_map(|scope| self.by_scope.get(scope)?.get(&k).map(String::as_str))
+    }
+    pub fn remove_scope(&mut self, name: &str) -> bool {
+        self.by_scope.remove(name).is_some()
+    }
+}
+#[test]
+fn scope_fallback_and_conflict() {
+    let mut s = Shortcuts::default();
+    s.register("", "Shift+Ctrl+S", "save").unwrap();
+    s.register("editor", "Ctrl+Shift+S", "save_as").unwrap();
+    assert!(s.register("editor", "Shift+CTRL+s", "oops").is_err());
+    assert_eq!(s.resolve(&["editor"], "shift+ctrl+s"), Some("save_as"));
+    assert!(s.remove_scope("editor"));
+    assert_eq!(s.resolve(&["editor"], "shift+ctrl+s"), Some("save"));
+}
