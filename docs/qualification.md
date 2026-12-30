@@ -55,7 +55,7 @@ The [import fixture](../tests/rc2_imports.rs) was derived by traversing named
 public module entries and explicit re-exports in macOS all-feature rustdoc
 JSON for tag v1.0.0-rc.2. All 93 imports resolve. The facade retains audio,
 code, desktop and profiling and adds optional terminal and gamepad support.
-The workspace graph has 26 publishable libraries and four private members.
+The workspace graph has 56 publishable libraries and four private members.
 C ABI v1 and v2 signatures in bindings/canto.h are unchanged from 41b376c.
 The bridge's three tests passed. Sessions agreed in C11, C++17, C#, Node
 and Python. LuaJIT was absent.
@@ -85,3 +85,22 @@ following against the same candidate revision.
 For the local reader bundle run
 `python3 tools/macos-bundles.py --only examples/reader_probe`. The script
 checks the signature and includes source and font licenses.
+
+## Phase 306 decision
+
+Keep the 1.0.0-rc.2 preview version. The public registry and signed distribution
+remain under maintainer control. Recheck the exact proposed release commit with
+`python3 tools/ci-status.py HEAD` and `sh tools/verify-packages.sh` before review.
+
+| Evidence | Scope and remaining work |
+| --- | --- |
+| Desktop | [Probe records](../comparisons/next/297.jsonl) cover real Metal at 2× and cross-target checks for Windows and Linux. Run `python3 tools/desktop-check.py` on each native desktop. Repeat with `--mixed-dpi` on a multi-monitor host. |
+| Mobile | [Build records](../comparisons/next/298.json) cover the simulation and device executables with ad-hoc signature checks and Android type checking. Reproduce with `sh tools/mobile-check.sh`. Android APK, physical devices and interactive testing remain open. |
+| Web | [Six browser probes](../comparisons/next/299.json) verified Orbit input, resize and changing pixels on Metal and SwiftShader. Use `sh tools/webgpu-check.sh` with installed toolchains. |
+| Accessibility | The automated tree, switch, slider and keyboard tests include explicit selection and tree level. Spoken feedback from VoiceOver, NVDA and Orca still needs human verification. |
+| Resources | [Thirty cycles](../comparisons/next/301.csv) returned to eight backend buffers and two textures after dropping four editors. Run `python3 tools/check-editor-soak.py comparisons/next/301.csv`. This bounded sample cannot establish leak freedom. |
+| API | [Adapter signatures](../tests/module_contracts.rs), the RC2 import fixture and isolated dependency checks passed. Complete method and behavior review remains open. |
+
+The platform checks used f668f3d. The later accessibility changes and final
+release tooling still require verification on the release revision. A queued
+workflow or absent physical-device evidence cannot qualify a stable build.
