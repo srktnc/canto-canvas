@@ -17,6 +17,7 @@ fn row_type(name: &str) -> String {
 /// Trusted Rust fragments supplied by a typed language frontend.
 #[derive(Default)]
 pub struct Bindings {
+    pub predicates: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, String>,
     pub expressions: BTreeMap<String, String>,
 }
@@ -176,8 +177,12 @@ impl<B: Backend> Code<'_, B> {
             return Err("component roots cannot be conditional or repeated".into());
         }
         if let Some(name) = conditional.filter(|name| !name.contains('.')) {
-            self.prop(name, "bool")?;
-            writeln!(self.body, "if props.{name} {{").unwrap();
+            if let Some(expr) = self.bindings.predicates.get(name) {
+                writeln!(self.body, "if {expr} {{").unwrap();
+            } else {
+                self.prop(name, "bool")?;
+                writeln!(self.body, "if props.{name} {{").unwrap();
+            }
         }
         let key = n.attribute("key");
         if key.is_some() && each.is_none() {

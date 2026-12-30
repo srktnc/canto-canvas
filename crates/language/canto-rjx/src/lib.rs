@@ -31,6 +31,7 @@ fn render(
     model: &mut Model,
     node: roxmltree::Node<'_, '_>,
     out: &mut String,
+    directive: &str,
 ) -> Result<(), String> {
     if node.is_text() {
         let value = node.text().unwrap_or("");
@@ -57,7 +58,7 @@ fn render(
         tag if TAGS.contains(&tag) => tag,
         unknown => return Err(format!("unsupported RJX element {unknown:?}")),
     };
-    write!(out, "<{tag}").unwrap();
+    write!(out, "<{tag}{directive}").unwrap();
     for attr in node.attributes() {
         if attr.namespace().is_some() {
             return Err("namespaced attributes are unsupported".into());
@@ -65,9 +66,7 @@ fn render(
         write!(out, " {}=\"{}\"", attr.name(), escape(attr.value())).unwrap();
     }
     out.push('>');
-    for child in node.children() {
-        render(model, child, out)?;
-    }
+    children(model, node, out)?;
     write!(out, "</{tag}>").unwrap();
     Ok(())
 }
@@ -156,7 +155,7 @@ fn parse(source: &str) -> Result<(String, Model), String> {
     {
         return Err("RJX view exceeds 128 levels".into());
     }
-    render(&mut model, xml.root_element(), &mut out)?;
+    render(&mut model, xml.root_element(), &mut out, "")?;
     out.push_str("</Component>");
     Ok((out, model))
 }
@@ -198,4 +197,85 @@ fn state_has_typed_initial_value() {
     assert!(model.states.contains("count"));
     assert_eq!(model.bindings.defaults["count"], "4");
     assert!(lower("component A { state count:i32 = true; view {<span/>} }").is_err());
+}
+
+fn children(
+    model: &mut Model,
+    parent: roxmltree::Node<'_, '_>,
+    out: &mut String,
+) -> Result<(), String> {
+    let mut directive = String::new();
+    let mut inverse = None;
+    let mut seen = false;
+    for child in parent.children() {
+        if child.is_element() {
+            render(model, child, out, &directive)?;
+            seen = true;
+            continue;
+        }
+        if !child.is_text() {
+            continue;
+        }
+        let mut text = child.text().unwrap_or_default().trim();
+        if text.is_empty() {
+            continue;
+        }
+        if !directive.is_empty() {
+            if !seen {
+                return Err("expected an element in RJX block".into());
+            }
+            text = text
+                .strip_prefix('}')
+                .ok_or("expected } after RJX block")?
+                .trim();
+            directive.clear();
+            if let Some(rest) = text.strip_prefix("else") {
+                if rest.trim() != "{" {
+                    return Err("expected else block".into());
+                }
+                directive = inverse.take().ok_or("unexpected else")?;
+                seen = false;
+                continue;
+            }
+            inverse = None;
+            if text.is_empty() {
+                continue;
+            }
+        }
+        if let Some(condition) = text.strip_prefix("if ").and_then(|s| s.strip_suffix('{')) {
+            let condition = condition.trim();
+            let name = condition.strip_prefix('!').unwrap_or(condition);
+            if model.types.get(name).map(String::as_str) != Some("bool") {
+                return Err(format!("{name} must be declared as bool"));
+            }
+            let positive = format!(" if=\"{name}\"");
+            let negative = format!(" if=\"!{name}\"");
+            model
+                .bindings
+                .predicates
+                .insert(format!("!{name}"), format!("!props.{name}"));
+            let (yes, no) = if name == condition {
+                (positive, negative)
+            } else {
+                (negative, positive)
+            };
+            directive = yes;
+            inverse = Some(no);
+            seen = false;
+        } else {
+            render(model, child, out, "")?;
+        }
+    }
+    if directive.is_empty() {
+        Ok(())
+    } else {
+        Err("unclosed RJX block".into())
+    }
+}
+#[test]
+fn branches_validate_booleans_and_resolve_else() {
+    let xml=lower("component A { state ok: bool=true; view {<div>if ok { <span>A</span> } else { <span>B</span> }</div>} }").unwrap();
+    assert!(xml.contains("if=\"ok\""));
+    assert!(xml.contains("if=\"!ok\""));
+    assert!(lower("component A {view {<div>if bad { <span/> }</div>}}").is_err());
 }
