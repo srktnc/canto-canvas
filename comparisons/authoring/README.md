@@ -1,6 +1,6 @@
 # Authoring pilot
 
-Run `sh comparisons/authoring/run.sh` from a trusted checkout. It uses Cargo, Node 22, npm, uv and Python. Dependencies are installed in target. Only run reviewed source fixtures. React and QML execute code.
+Run `sh comparisons/authoring/run.sh` from a trusted checkout. It uses Cargo, Node 22 (22.12.0 or later in that series), npm, uv and Python. Dependencies are installed in target. Only run reviewed source fixtures. React and QML execute code.
 
 Three equivalent interaction tasks use the same initial data from recipes. Each fixture supplies component code and styling. Canto uses the runtime program, React uses JSX in jsdom, and Qt Quick uses an offscreen QQmlEngine with the Basic style. The task inputs, interaction drivers, application host, build configuration and framework libraries are excluded from source counts.
 
