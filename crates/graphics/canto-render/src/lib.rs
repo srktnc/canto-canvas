@@ -596,3 +596,4 @@ mod tests {
         assert_eq!(changed_range(&[a, b], &[a, b, a]), 2..3);
     }
 }
+pub mod indirect;

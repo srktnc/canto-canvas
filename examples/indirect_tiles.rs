@@ -1,0 +1,44 @@
+use canto_canvas::{paint::Canvas, render::indirect::IndirectTiles, shader::viewport, window::Gpu};
+fn main() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut canvas = Canvas::new(&gpu);
+    let t = viewport(&gpu, &mut canvas, "indirect", 1280, 800).unwrap();
+    let tiles: Vec<_> = (0..10000)
+        .map(|i| {
+            let x = (i % 100) as f32 / 20. - 1.;
+            let y = (i / 100) as f32 / 20. - 1.;
+            [x, y, x + 0.04, y + 0.04, 0.8, 0.2, 0.2, 1.]
+        })
+        .collect();
+    let scene = IndirectTiles::new(&gpu.device, &tiles).unwrap();
+    let view = t.create_view(&Default::default());
+    let mut values = vec![];
+    for i in 0..110 {
+        let start = std::time::Instant::now();
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            scene.draw(&mut pass);
+        }
+        gpu.queue.submit([encoder.finish()]);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        if i >= 10 {
+            values.push(start.elapsed().as_nanos());
+        }
+    }
+    values.sort_unstable();
+    println!("tiles,p50_ns,p95_ns\n10000,{},{}", values[49], values[94]);
+}
