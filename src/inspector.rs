@@ -32,6 +32,12 @@ pub struct FrameSample {
     pub transforms: usize,
     pub sampled: usize,
     pub instance_buffer_bytes: u64,
+    pub host_instance_bytes: u64,
+    pub upload_bytes: u64,
+    /// Wall time blocked on a completion fence, including scheduling.
+    pub wait_ms: Option<f32>,
+    /// Only present when the host provided a valid GPU timestamp pair.
+    pub gpu_pass_ms: Option<f32>,
     pub last_styles_resolved: usize,
     pub last_layout_passes: usize,
     pub last_leaves_measured: usize,
@@ -147,6 +153,30 @@ impl Inspector {
             last.fenced_ms = Some(elapsed.as_secs_f32() * 1000.);
         }
     }
+    /// Attach the wait portion of a synchronized frame separately from CPU recording.
+    pub fn finish_wait(&mut self, elapsed: Duration, wait: Duration) {
+        self.finish_frame(elapsed);
+        if self.profiling()
+            && let Some(frame) = self.frames.back_mut()
+            && wait <= elapsed
+        {
+            frame.wait_ms = Some(wait.as_secs_f32() * 1000.);
+        }
+    }
+    /// Attach timestamps from the most recent frame before starting another one.
+    /// Pass the device queue timestamp period in nanoseconds per tick.
+    pub fn gpu_pass(&mut self, start: u64, end: u64, period_ns: f32) -> bool {
+        let ms = end.saturating_sub(start) as f64 * period_ns as f64 * 1e-6;
+        if self.profiling()
+            && (ms as f32).is_finite()
+            && ms > 0.
+            && let Some(frame) = self.frames.back_mut()
+        {
+            frame.gpu_pass_ms = Some(ms as f32);
+            return true;
+        }
+        false
+    }
     pub fn toggle_performance(&mut self) {
         if !self.visible {
             self.toggle();
@@ -248,6 +278,10 @@ impl Inspector {
             transforms: scene.transforms,
             sampled: scene.sampled,
             instance_buffer_bytes: c.instance_buffer_bytes(),
+            host_instance_bytes: c.host_instance_bytes(),
+            upload_bytes: c.instance_upload_bytes(),
+            wait_ms: None,
+            gpu_pass_ms: None,
             last_styles_resolved: layout.styles_resolved,
             last_layout_passes: layout.layout_passes,
             last_leaves_measured: layout.leaves_measured,
@@ -282,8 +316,12 @@ impl Inspector {
                     format!("{p50:.2} / {p95:.2} ms"),
                 ),
                 (
-                    "Instance bytes".into(),
-                    c.instance_buffer_bytes().to_string(),
+                    "Host / GPU bytes".into(),
+                    format!(
+                        "{} / {}",
+                        c.host_instance_bytes(),
+                        c.instance_buffer_bytes()
+                    ),
                 ),
                 (
                     "Prev CPU + GPU".into(),
@@ -302,9 +340,20 @@ impl Inspector {
                 ),
                 ("Paint".into(), paint_activity.into()),
                 ("Box draws".to_string(), b.draws.to_string()),
-                ("Instances".into(), b.instances.to_string()),
+                (
+                    "GPU pass / wait".into(),
+                    self.frames.iter().rev().nth(1).map_or_else(
+                        || "—".into(),
+                        |f| {
+                            let show = |ms: Option<f32>| {
+                                ms.map_or_else(|| "—".into(), |v| format!("{v:.2}"))
+                            };
+                            format!("{} / {} ms", show(f.gpu_pass_ms), show(f.wait_ms))
+                        },
+                    ),
+                ),
                 ("Retained".into(), b.reused.to_string()),
-                ("Uploaded".into(), b.uploaded_instances.to_string()),
+                ("Upload bytes".into(), c.instance_upload_bytes().to_string()),
                 ("Transforms".into(), scene.transforms.to_string()),
                 ("Motion samples".into(), scene.sampled.to_string()),
                 (
@@ -494,6 +543,21 @@ mod tests {
         inspector.times.extend((1..=60).rev().map(|x| x as f32));
         assert_eq!(inspector.cpu_percentiles(), Some([30., 57.]));
         assert_eq!(inspector.times[0], 60.);
+    }
+    #[test]
+    fn gpu_timing_requires_valid_device_samples() {
+        let mut inspector = Inspector::default();
+        inspector.toggle_performance();
+        assert!(!inspector.gpu_pass(1, 2, 1.));
+        inspector.frames.push_back(FrameSample::default());
+        inspector.finish_wait(Duration::from_millis(3), Duration::from_millis(1));
+        assert!(!inspector.gpu_pass(2, 1, 1.));
+        assert!(!inspector.gpu_pass(2, 4, f32::NAN));
+        assert_eq!(inspector.frames[0].gpu_pass_ms, None);
+        assert!(inspector.gpu_pass(100, 500100, 2.));
+        let trace = inspector.trace();
+        assert_eq!(trace["frames"][0]["wait_ms"], 1.);
+        assert_eq!(trace["frames"][0]["gpu_pass_ms"], 1.);
     }
     #[test]
     fn event_trace_is_bounded_and_opt_in() {
