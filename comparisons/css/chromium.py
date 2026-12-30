@@ -40,6 +40,6 @@ with tempfile.TemporaryDirectory() as d:
         text=True, timeout=30)
     rows = json.loads(html.unescape(re.search(r"<pre>(.*?)</pre>", out)[1]))
     assert [row[0] for row in rows] == cases
-    Path(__file__).with_name("geometry.json").write_text(
+    (Path(__file__).resolve().parents[2] / "tests/chromium_geometry.json").write_text(
         "[\n  " + ",\n  ".join(map(json.dumps,rows)) + "\n]\n")
     print(subprocess.check_output([browser, "--version"], text=True))

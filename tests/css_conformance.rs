@@ -165,7 +165,7 @@ fn filtered_sibling_positions_track_membership_and_specificity() {
 #[test]
 fn chromium_geometry() {
     let cases: Vec<(String, [f32; 4])> =
-        serde_json::from_str(include_str!("../comparisons/css/geometry.json")).unwrap();
+        serde_json::from_str(include_str!("chromium_geometry.json")).unwrap();
     assert_eq!(cases.len(), 10);
     for (css, expected) in cases {
         let mut ui = Ui::parse("<Root><A/><B id='b'/></Root>", &css).unwrap();

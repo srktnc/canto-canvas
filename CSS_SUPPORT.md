@@ -150,7 +150,7 @@ Run `cargo test --test css_coverage -- --nocapture` for the count. Run `cargo te
 
 ### Browser reference cases
 
-[Chromium geometry](comparisons/css/geometry.json) records the B element's
+[Chromium geometry](tests/chromium_geometry.json) records the B element's
 x, y, width and height at 240 × 120 CSS pixels. The ten cases align initial
 display, sizing and flex defaults explicitly. Regenerate with
 `python3 comparisons/css/chromium.py /path/to/chrome` and run
