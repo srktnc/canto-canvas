@@ -643,6 +643,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-atlas"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-image",
+ "canto-math",
+ "resvg",
+]
+
+[[package]]
 name = "canto-audio"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -839,6 +848,7 @@ dependencies = [
 name = "canto-paint"
 version = "1.0.0-rc.2"
 dependencies = [
+ "canto-atlas",
  "canto-core",
  "canto-gpu",
  "canto-image",
