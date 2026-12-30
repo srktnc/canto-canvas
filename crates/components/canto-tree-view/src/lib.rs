@@ -494,3 +494,50 @@ mod tests {
         assert_eq!(tree.visible()[0], (20, 0));
     }
 }
+
+impl Tree {
+    /// Expand loaded ancestors and reveal a known item by its stable ID.
+    pub fn reveal_path(&mut self, id: u64) -> bool {
+        let Some(node) = self.nodes.get(&id) else {
+            return false;
+        };
+        let mut parent = node.parent;
+        let mut changed = false;
+        while let Some(key) = parent {
+            let n = self.nodes.get_mut(&key).unwrap();
+            changed |= !n.expanded;
+            n.expanded = true;
+            parent = n.parent;
+        }
+        if changed {
+            self.rebuild();
+        }
+        self.select(id, false)
+    }
+}
+#[test]
+fn reveal_opens_hidden_parent() {
+    let mut tree = Tree::new(
+        vec![Item {
+            id: 1,
+            label: "root".into(),
+            branch: true,
+        }],
+        20.,
+    )
+    .unwrap();
+    assert!(tree.toggle(1));
+    tree.resolve(
+        1,
+        Some(vec![Item {
+            id: 2,
+            label: "file".into(),
+            branch: false,
+        }]),
+    )
+    .unwrap();
+    tree.toggle(1);
+    assert_eq!(tree.visible().len(), 1);
+    assert!(tree.reveal_path(2));
+    assert_eq!(tree.selection(), &[(2, 1)]);
+}

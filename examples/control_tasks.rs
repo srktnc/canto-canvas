@@ -52,4 +52,20 @@ fn main() {
             .collect();
         assert_eq!(table.edit_batch(&edits).unwrap(), 100);
     });
+    let mut tree = data::Tree::new(
+        (0..10000)
+            .map(|id| data::Item {
+                id,
+                label: id.to_string(),
+                branch: false,
+            })
+            .collect(),
+        24.,
+    )
+    .unwrap();
+    let mut id = 0;
+    sample("tree_reveal", || {
+        id = (id + 137) % 10000;
+        assert!(tree.reveal_path(id));
+    });
 }
