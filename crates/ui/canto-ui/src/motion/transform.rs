@@ -125,6 +125,38 @@ impl Transform {
             let (name, args) = s.split_once('(').ok_or("expected transform function")?;
             let (args, rest) = args.split_once(')').ok_or("unterminated transform")?;
             s = rest.trim_start();
+            // Preserve the existing plane composition order. A signed unit
+            // direction is enough for any axis-aligned rotate3d vector.
+            let mut sign = 1.;
+            let (name, args) = if name == "rotate3d" {
+                let mut fields = args.split(',');
+                let mut next = || scalar(fields.next().ok_or("missing rotation axis")?);
+                let (x, y, z) = (next()?, next()?, next()?);
+                let angle = fields.next().ok_or("missing rotation angle")?;
+                if fields.next().is_some() {
+                    return Err("extra rotation arguments".into());
+                }
+                let (axis, direction) = match (x, y, z) {
+                    (0., 0., 0.) => {
+                        self::angle(angle)?;
+                        continue;
+                    }
+                    (x, 0., 0.) => ("rotateX", x),
+                    (0., y, 0.) => ("rotateY", y),
+                    (0., 0., z) => ("rotateZ", z),
+                    _ => return Err("rotate3d requires an axis-aligned vector".into()),
+                };
+                sign = direction.signum();
+                (axis, angle)
+            } else if name == "scale3d" {
+                let (xy, z) = args.rsplit_once(',').ok_or("missing z scale")?;
+                if !xy.contains(',') || scalar(z)? != 1. {
+                    return Err("scale3d requires x,y,1".into());
+                }
+                ("scale", xy)
+            } else {
+                (name, args)
+            };
             let (name, args) = if name == "translate3d" {
                 if plane_order >= 2 {
                     return Err("translate3d must precede rotations and scaling".into());
@@ -167,8 +199,8 @@ impl Transform {
                         projection[3] = 1. / px.max(1.);
                     }
                     "translateZ" => projection[2] = dimension(args, "px")?,
-                    "rotateY" => projection[1] = angle(args)?,
-                    _ => projection[0] = angle(args)?,
+                    "rotateY" => projection[1] = sign * angle(args)?,
+                    _ => projection[0] = sign * angle(args)?,
                 }
                 plane_order = order;
                 continue;
@@ -203,7 +235,7 @@ impl Transform {
                     }
                 }
                 "rotate" | "rotateZ" => {
-                    let rad = angle(args)?;
+                    let rad = sign * angle(args)?;
                     out.angle += rad;
                     m.premultiply(&Transform2D::rotation(rad));
                 }
@@ -231,13 +263,20 @@ impl Transform {
                         0.,
                     ));
                 }
-                "matrix" => {
-                    let [i, j, k, l, x, y]: [f32; 6] = args
-                        .split(',')
-                        .map(scalar)
-                        .collect::<Result<Vec<_>, _>>()?
-                        .try_into()
-                        .map_err(|_| "expected six matrix coefficients")?;
+                "matrix" | "matrix3d" => {
+                    let values = args.split(',').map(scalar).collect::<Result<Vec<_>, _>>()?;
+                    let [i, j, k, l, x, y] = match (name, values.as_slice()) {
+                        ("matrix", &[i, j, k, l, x, y])
+                        | (
+                            "matrix3d",
+                            &[i, j, 0., 0., k, l, 0., 0., 0., 0., 1., 0., x, y, 0., 1.],
+                        ) => [i, j, k, l, x, y],
+                        _ => {
+                            return Err(
+                                "expected six matrix coefficients or a planar matrix3d".into()
+                            );
+                        }
+                    };
                     out.x += (a * x + c * y) * out.scale;
                     out.y += (b * x + d * y) * out.scale;
                     m.premultiply(&Transform2D::new(i, j, k, l, 0., 0.));

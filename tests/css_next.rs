@@ -84,3 +84,28 @@ fn independent_mask_boxes_and_clipping() {
     }
     assert!(Ui::parse("<Root><B/></Root>", "B{mask-clip:no-clip,unknown-box}").is_err());
 }
+
+#[test]
+fn planar_matrix3d_matches_affine_picking() {
+    for transform in [
+        "matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,50,0,0,1)",
+        "translateX(50px) rotate3d(0,0,-2,90deg) scale3d(1,1,1)",
+    ] {
+        let mut ui = Ui::parse(
+            "<Root><B/></Root>",
+            &format!("B{{width:20px;height:20px;transform:{transform}}}"),
+        )
+        .unwrap();
+        ui.try_layout(120., 60.).unwrap();
+        assert_eq!(ui.inspect_at(60., 10.), Some(1));
+        assert_eq!(ui.inspect_at(10., 10.), Some(0));
+    }
+    let mut ui = Ui::parse(
+        "<Root><B/></Root>",
+        "Root{perspective:500px}B{width:20px;height:20px;transform:rotate3d(0,-3,0,60deg)}",
+    )
+    .unwrap();
+    ui.try_layout(120., 60.).unwrap();
+    assert_eq!(ui.inspect_at(1., 10.), Some(0));
+    assert_eq!(ui.inspect_at(10., 10.), Some(1));
+}
