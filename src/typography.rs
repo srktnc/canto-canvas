@@ -1099,6 +1099,22 @@ mod tests {
     }
 
     #[test]
+    fn caret_maps_keep_grapheme_boundaries_for_simple_and_clustered_text() {
+        let fonts = Fonts::default();
+        let p = TextStyle::default().paint(&fonts, None, 14., 450., Color::white());
+        for text in ["abc", "İstanbul", "office", "e\u{301}X", "אבג"] {
+            let metrics = fonts.ctx.measure_text(0., 0., text, &p).unwrap();
+            let map = LineMap::new(text, &metrics);
+            for (i, g) in unicode_segmentation::UnicodeSegmentation::grapheme_indices(text, true) {
+                let end = i + g.len();
+                let center = map.caret(i).midpoint(map.caret(end));
+                assert!([i, end].contains(&map.hit(center)), "{text} at {i}");
+                assert_eq!(map.highlight(i..end).len(), 1);
+            }
+        }
+    }
+
+    #[test]
     fn layout_cache_invalidates_and_rtl_boundaries_reverse() {
         let fonts = Fonts::default();
         let mut style = TextStyle::default();

@@ -18,6 +18,9 @@ struct Cell {
 }
 impl LineMap {
     pub fn new(line: &str, metrics: &femtovg::TextMetrics) -> Self {
+        if line.is_ascii() {
+            return Self::directional(line, metrics, false);
+        }
         let levels = unicode_bidi::ParagraphBidiInfo::new(line, None).levels;
         Self::build(line, metrics, |i| levels[i].is_rtl())
     }
@@ -25,7 +28,35 @@ impl LineMap {
         Self::build(line, metrics, |_| rtl)
     }
     fn build(line: &str, metrics: &femtovg::TextMetrics, rtl_at: impl Fn(usize) -> bool) -> Self {
-        let mut stops = Vec::new();
+        // In ordinary source text one glyph corresponds to one grapheme.
+        // Verify the complete mapping instead of assuming byte or glyph counts
+        // imply alignment. Ligatures and reordered runs use cluster resolution.
+        let glyphs = &metrics.glyphs;
+        let mut stops = Vec::with_capacity(glyphs.len());
+        let mut graphemes = line.grapheme_indices(true);
+        for (i, g) in glyphs.iter().enumerate() {
+            let Some((start, grapheme)) = graphemes.next() else {
+                break;
+            };
+            if start != g.byte_index {
+                break;
+            }
+            let left = g.x - g.offset_x - metrics.x;
+            let next = glyphs
+                .get(i + 1)
+                .map_or(metrics.width(), |g| g.x - g.offset_x - metrics.x);
+            stops.push(Cell {
+                start,
+                end: start + grapheme.len(),
+                left,
+                right: left + (next - left),
+                rtl: rtl_at(start),
+            });
+        }
+        if stops.len() == glyphs.len() && graphemes.next().is_none() {
+            return Self { stops };
+        }
+        stops.clear();
         let mut boundaries: Vec<_> = line.grapheme_indices(true).map(|(i, _)| i).collect();
         if boundaries.is_empty() {
             return Self::default();
