@@ -34,3 +34,13 @@ on the matching XML `id`. Rename skips ambiguous IDs, color literals, comments a
 strings. Only simple static IDs in standalone stylesheets are edited. Inspect the
 edits before accepting them, especially for runtime ID strings in Rust. CSS spelling
 suggestions use UTF-16 positions and require no filesystem reads.
+
+## Native extension tests
+
+Build with `cargo build --locked -p canto-cli` and run
+`python3 editors/test-host.py '/Applications/Visual Studio Code.app/Contents/MacOS/Code' target/debug/canto`.
+The first argument may also point to the Cursor desktop executable. Each run uses
+temporary profile, extension and project directories. It starts the actual LSP
+server and verifies CSS definitions, inspected bounds and the GPU preview tab.
+The test profile trusts only its generated fixture and is removed on exit. The
+local Code 1.151.1 check passed on macOS. Cursor still needs a native run.

@@ -1,5 +1,5 @@
 const vscode = require('vscode');
-const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
+const { LanguageClient } = require('vscode-languageclient/node');
 
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
@@ -48,7 +48,8 @@ exports.activate = async function (context) {
     for (const [name,preview] of [['canto.preview',true],['canto.inspectTree',false]]) {
         context.subscriptions.push(vscode.commands.registerCommand(name, () => inspect(command,preview)));
     }
-    const server = { command, args: ['lsp'], transport: TransportKind.stdio };
+    // Explicit TransportKind.stdio appends --stdio. The executable default uses plain pipes.
+    const server = { command, args: ['lsp'] };
     client = new LanguageClient('canto-canvas', 'Canto Canvas', server, {
         documentSelector: [
             { scheme: 'file', language: 'canto-ui' },
