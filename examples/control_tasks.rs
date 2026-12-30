@@ -33,4 +33,23 @@ fn main() {
                 .unwrap(),
         );
     });
+    let mut table = data::Table::new(
+        &["Item"],
+        (0..10000).map(|row| (row, vec![row.to_string()])).collect(),
+        24.,
+    )
+    .unwrap();
+    let mut tick = false;
+    sample("grid_batch", || {
+        tick = !tick;
+        let edits: Vec<_> = (0..100)
+            .map(|row| {
+                (
+                    data::Cell { row, column: 0 },
+                    if tick { "one" } else { "two" },
+                )
+            })
+            .collect();
+        assert_eq!(table.edit_batch(&edits).unwrap(), 100);
+    });
 }
