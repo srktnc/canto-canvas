@@ -424,9 +424,7 @@ mod tests {
         assert!(Rc::ptr_eq(&previous, &p.layout(&fonts, &s, Some(100.))));
         assert!(!Rc::ptr_eq(&previous, &p.layout(&fonts, &s, Some(90.))));
         let before = p.layout(&fonts, &s, Some(100.));
-        fonts
-            .register("Custom", include_bytes!("../../fonts/dmserifdisplay.ttf"))
-            .unwrap();
+        fonts.register("Custom", canto_paint::SERIF_FONT).unwrap();
         let after = p.layout(&fonts, &s, Some(100.));
         assert!(!Rc::ptr_eq(&before, &after));
         assert_ne!(before.w, after.w);

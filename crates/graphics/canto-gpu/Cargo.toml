@@ -1,0 +1,11 @@
+[package]
+name = "canto-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Window-independent wgpu device setup and RGBA readback for Canto"
+
+[dependencies]
+wgpu.workspace = true
+pollster.workspace = true

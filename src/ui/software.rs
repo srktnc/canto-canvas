@@ -94,8 +94,7 @@ impl Ui {
         self.try_layout(width as f32 / scale, height as f32 / scale)?;
         self.update(time.as_secs_f64());
         let mut dst = Pixmap::new(width, height).ok_or("invalid bitmap")?;
-        let face =
-            Face::from_slice(include_bytes!("../../fonts/inter.ttf"), 0).ok_or("invalid font")?;
+        let face = Face::from_slice(canto_paint::SANS_FONT, 0).ok_or("invalid font")?;
         let mut stack = vec![(0, 1.)];
         while let Some((i, parent_alpha)) = stack.pop() {
             let e = &self.elements[i];

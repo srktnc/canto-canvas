@@ -74,7 +74,7 @@ impl Viewport3D {
     /// Blocking RGBA8 readback for screenshots or tests, outside the frame loop.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read_rgba(&self, gpu: &Gpu) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-        crate::snapshot::read_rgba(gpu, &self.color)
+        canto_gpu::read_rgba(gpu, &self.color)
     }
     pub fn texture(&self) -> &Texture {
         &self.color

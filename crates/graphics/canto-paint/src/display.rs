@@ -83,7 +83,8 @@ impl DisplayList {
         self.paint(c);
         Ok(())
     }
-    pub(super) fn validate(&self, c: &Canvas) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn validate(&self, c: &Canvas) -> Result<(), String> {
         for item in &self.items {
             match item {
                 Op::Image(_, name, _) if c.image(name).is_none() => {
@@ -95,7 +96,8 @@ impl DisplayList {
         }
         Ok(())
     }
-    pub(super) fn paint(&self, c: &mut Canvas) {
+    #[doc(hidden)]
+    pub fn paint(&self, c: &mut Canvas) {
         // Only enable at the frame root. Recursive clips mark the vector
         // context touched. Never cross a label, image or clip in one draw.
         let batch = c.can_batch();
@@ -151,7 +153,8 @@ impl DisplayList {
         }
     }
 }
-pub(super) fn blit(c: &mut Canvas, image: femtovg::ImageId, r: Rect, opacity: f32) {
+#[doc(hidden)]
+pub fn blit(c: &mut Canvas, image: femtovg::ImageId, r: Rect, opacity: f32) {
     if opacity > 0. && r.w > 0. && r.h > 0. {
         c.rect(
             r,
@@ -163,10 +166,10 @@ pub(super) fn blit(c: &mut Canvas, image: femtovg::ImageId, r: Rect, opacity: f3
 #[test]
 #[ignore = "requires a GPU"]
 fn clips_restore_and_missing_images_are_atomic() {
-    use crate::{snapshot::read_rgba, window::Gpu};
+    use canto_gpu::{Gpu, read_rgba};
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);
-    let target = crate::shader::viewport(&gpu, &mut c, "test", 48, 24).unwrap();
+    let target = crate::viewport(&gpu, &mut c, "test", 48, 24).unwrap();
     let mut list = DisplayList::default();
     let mut clipped = DisplayList::default();
     clipped.fill(Rect::new(0., 0., 48., 24.), 0., Color::white());
@@ -202,10 +205,10 @@ fn occlusion_respects_rounding_opacity_and_edges() {
 #[test]
 #[ignore = "requires a GPU"]
 fn batches_preserve_order_and_clip_boundaries() {
-    use crate::{snapshot::read_rgba, window::Gpu};
+    use canto_gpu::{Gpu, read_rgba};
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);
-    let target = crate::shader::viewport(&gpu, &mut c, "ordering", 64, 32).unwrap();
+    let target = crate::viewport(&gpu, &mut c, "ordering", 64, 32).unwrap();
     let mut list = DisplayList::default();
     let mut clipped = DisplayList::default();
     for _ in 0..16 {

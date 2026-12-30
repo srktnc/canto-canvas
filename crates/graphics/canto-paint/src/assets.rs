@@ -325,7 +325,7 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU"]
     fn same_size_updates_reuse_the_texture() {
-        let (gpu, _) = crate::window::Gpu::new(&wgpu::Instance::default(), None);
+        let (gpu, _) = canto_gpu::Gpu::new(&wgpu::Instance::default(), None);
         let mut c = Canvas::new(&gpu);
         let image = DecodedImage::decode(&encoded(ImageFormat::Png)).unwrap();
         image.install(&mut c, "x").unwrap();

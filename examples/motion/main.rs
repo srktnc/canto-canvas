@@ -62,9 +62,7 @@ fn scene() -> Ui {
         let data: &[u8] = match path.to_str() {
             Some("scene.css") => include_bytes!("scene.css"),
             Some("base.css") => include_bytes!("base.css"),
-            Some("../../fonts/dmserifdisplay.ttf") => {
-                include_bytes!("../../fonts/dmserifdisplay.ttf")
-            }
+            Some("../../fonts/dmserifdisplay.ttf") => canto_paint::SERIF_FONT,
             _ => return Err(format!("unknown motion asset {}", path.display())),
         };
         Ok(data.to_vec())

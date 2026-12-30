@@ -1,0 +1,31 @@
+[package]
+name = "canto-paint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canto 2D canvas, retained batches, image atlases and vector display lists"
+
+[dependencies]
+canto-core.workspace = true
+canto-gpu.workspace = true
+canto-render.workspace = true
+wgpu.workspace = true
+femtovg.workspace = true
+resvg.workspace = true
+image.workspace = true
+rgb.workspace = true
+imgref.workspace = true
+rustybuzz.workspace = true
+unicode-properties.workspace = true
+zune-jpeg.workspace = true
+
+[features]
+profiling = ["wgpu/counters", "canto-render/profiling"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+memmap2.workspace = true
+
+[dev-dependencies]
+jpeg-encoder.workspace = true
+png.workspace = true

@@ -146,7 +146,7 @@ mod tests {
         let child = dir.join("shared/theme.css");
         fs::write(&child,"@font-face{font-family:Test; src:url('face.ttf')} Text{font-family: Test; width:120px}").unwrap();
         let face = dir.join("shared/face.ttf");
-        fs::write(&face, include_bytes!("../fonts/dmserifdisplay.ttf")).unwrap();
+        fs::write(&face, canto_paint::SERIF_FONT).unwrap();
         let sheet = Stylesheet::load(&entry).unwrap();
         let mut ui = sheet.parse("<Box><Text>Hello</Text></Box>").unwrap();
         ui.try_layout(300., 120.).unwrap();

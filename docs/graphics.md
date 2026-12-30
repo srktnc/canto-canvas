@@ -2,14 +2,14 @@
 
 ![A circular lens displaces a turquoise mesh and points of light](materials.png)
 
-Run `cargo run --example materials` and move the pointer over the scene. Edit [the lens](../src/shader/liquid.wgsl) while it runs. The example checks for changed source every 400 ms. A failed edit prints the WGSL diagnostic and keeps the last good pipeline. Run `cargo run --example materials -- target/materials.png` for a deterministic frame with a fixed lens position.
+Run `cargo run --example materials` and move the pointer over the scene. Edit [the lens](../crates/graphics/canto-shader/src/liquid.wgsl) while it runs. The example checks for changed source every 400 ms. A failed edit prints the WGSL diagnostic and keeps the last good pipeline. Run `cargo run --example materials -- target/materials.png` for a deterministic frame with a fixed lens position.
 
 ## Composing effects
 
 The [example](../examples/materials/main.rs) renders two passes into reusable RGBA8 textures on the same GPU queue.
 
-1. `Shader::new` compiles [MESH](../src/shader/mesh.wgsl). It interpolates nine moving color controls, adds procedural grain and evaluates two independent particle fields in the fragment shader. Each cell computes its position and brightness from time and a hash. The particles have no persistent simulation state.
-2. `Shader::sampled` binds that output as an input for [LIQUID](../src/shader/liquid.wgsl). A radial displacement bends the source image with separate red and blue offsets. A twelve-tap bright pass adds local bloom. The lens radius uses logical pixels. `frame.controls.x` adjusts displacement and `frame.controls.y` adds to the glow weight.
+1. `Shader::new` compiles [MESH](../crates/graphics/canto-shader/src/mesh.wgsl). It interpolates nine moving color controls, adds procedural grain and evaluates two independent particle fields in the fragment shader. Each cell computes its position and brightness from time and a hash. The particles have no persistent simulation state.
+2. `Shader::sampled` binds that output as an input for [LIQUID](../crates/graphics/canto-shader/src/liquid.wgsl). A radial displacement bends the source image with separate red and blue offsets. A twelve-tap bright pass adds local bloom. The lens radius uses logical pixels. `frame.controls.x` adjusts displacement and `frame.controls.y` adds to the glow weight.
 3. The [stylesheet](../examples/materials/scene.css) uses `background-image: paint(liquid)`. The name resolves to a registered texture. The text is drawn on top and stays sharp.
 
 Write a custom WGSL function returning straight RGBA. The UV origin is at top left. Every shader has access to `frame.resolution`, `frame.scale`, `frame.time`, `frame.pointer` and `frame.controls`. Sampled shaders also receive a linear, clamp-to-edge sampler through `sample_source`.

@@ -1,5 +1,5 @@
 //! Shared metrics and wrapping for Taffy measurement and GPU text drawing.
-pub(crate) mod emoji;
+use canto_paint::emoji;
 mod mixed;
 pub(crate) use mixed::MixedLine;
 pub(crate) mod paragraph;
@@ -16,27 +16,7 @@ use std::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use resvg::tiny_skia::PathBuilder;
-use rustybuzz::ttf_parser::OutlineBuilder;
-
-pub(crate) struct Glyph(pub(crate) PathBuilder);
-impl OutlineBuilder for Glyph {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.0.move_to(x, y)
-    }
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.0.line_to(x, y)
-    }
-    fn quad_to(&mut self, a: f32, b: f32, x: f32, y: f32) {
-        self.0.quad_to(a, b, x, y)
-    }
-    fn curve_to(&mut self, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) {
-        self.0.cubic_to(a, b, c, d, x, y)
-    }
-    fn close(&mut self) {
-        self.0.close()
-    }
-}
+pub(crate) use canto_paint::Glyph;
 
 struct Face {
     key: u64,
@@ -56,12 +36,8 @@ pub(crate) struct Fonts {
 impl Default for Fonts {
     fn default() -> Self {
         let ctx = TextContext::default();
-        let sans = ctx
-            .add_font_mem(include_bytes!("../fonts/inter.ttf"))
-            .unwrap();
-        let serif = ctx
-            .add_font_mem(include_bytes!("../fonts/dmserifdisplay.ttf"))
-            .unwrap();
+        let sans = ctx.add_font_mem(canto_paint::SANS_FONT).unwrap();
+        let serif = ctx.add_font_mem(canto_paint::SERIF_FONT).unwrap();
         Self {
             ctx,
             revision: 0,
@@ -103,14 +79,7 @@ impl Fonts {
         if let Some(face) = self.extra.get(name) {
             return match canvas {
                 None => Some(face.metric_id),
-                Some(c) => {
-                    if let Some(&id) = c.fonts.get(&face.key) {
-                        return Some(id);
-                    }
-                    let id = c.vg.add_font_mem(&face.bytes).ok()?;
-                    c.fonts.insert(face.key, id);
-                    Some(id)
-                }
+                Some(c) => c.cached_font(face.key, &face.bytes),
             };
         }
         match name {
@@ -1152,9 +1121,7 @@ mod tests {
     #[test]
     fn dynamic_family_fallback_and_measurement() {
         let mut fonts = Fonts::default();
-        fonts
-            .register("Book", include_bytes!("../fonts/dmserifdisplay.ttf"))
-            .unwrap();
+        fonts.register("Book", canto_paint::SERIF_FONT).unwrap();
         let mut style = TextStyle::default();
         style
             .set("font-family", r#""Missing", Book, sans-serif"#)
@@ -1222,9 +1189,7 @@ mod tests {
         let wide = Rect { w: 300., ..r };
         let full = style.positioned(&fonts, wide, label, &p, Align::Left);
         assert_eq!(full[0].visible(label), label);
-        fonts
-            .register("Other", include_bytes!("../fonts/dmserifdisplay.ttf"))
-            .unwrap();
+        fonts.register("Other", canto_paint::SERIF_FONT).unwrap();
         let next = style.positioned(&fonts, wide, label, &p, Align::Left);
         assert!(!Rc::ptr_eq(&next, &full));
         style.set("letter-spacing", "2px").unwrap();

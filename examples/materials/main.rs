@@ -58,7 +58,8 @@ impl Materials {
             return;
         }
         self.checked = Instant::now();
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shader/liquid.wgsl");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/graphics/canto-shader/src/liquid.wgsl");
         if let Ok(code) = std::fs::read_to_string(path)
             && self.last_edit != code
         {

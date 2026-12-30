@@ -1,5 +1,5 @@
 //! Composite solid COLR/CPAL layers (e.g. Segoe UI Emoji) in font order.
-use crate::typography::Glyph;
+use crate::Glyph;
 use resvg::tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 use rustybuzz::ttf_parser::{self as ttf, GlyphId, RgbaColor, colr};
 
@@ -81,7 +81,7 @@ mod tests {
     use super::*;
     #[test]
     fn colr_palette_and_outline_order() {
-        let face = ttf::Face::parse(include_bytes!("../../../fonts/inter.ttf"), 0).unwrap();
+        let face = ttf::Face::parse(crate::SANS_FONT, 0).unwrap();
         // One COLR base glyph with two layers, backed by real Inter outlines.
         let mut table = vec![0, 0, 0, 1, 0, 0, 0, 14, 0, 0, 0, 20, 0, 2, 0, 1, 0, 0, 0, 2];
         for (ch, index) in [('O', 0u16), ('I', 1)] {

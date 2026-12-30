@@ -1,5 +1,7 @@
-use super::{Canvas, Gpu};
-use femtovg::{ImageFlags, ImageInfo, PixelFormat};
+#[cfg(test)]
+use super::Canvas;
+use super::Gpu;
+pub use canto_paint::{create_viewport, viewport};
 
 pub(super) const BINDINGS: &str = r#"
 @group(0) @binding(1) var source: texture_2d<f32>;
@@ -12,70 +14,6 @@ fn sample_source(uv: vec2f) -> vec4f {
 pub const MESH: &str = include_str!("mesh.wgsl");
 /// Displacement, refraction and bloom for Shader::sampled.
 pub const LIQUID: &str = include_str!("liquid.wgsl");
-
-/// Register a reusable RGBA8 color target for a native 3D renderer, a
-/// procedural paint pass, or a stream of decoded RGBA frames.
-pub fn viewport(
-    gpu: &Gpu,
-    canvas: &mut Canvas,
-    name: &str,
-    width: u32,
-    height: u32,
-) -> Result<wgpu::Texture, String> {
-    if canvas.image(name).is_some() {
-        return Err(format!("image already registered: {name}"));
-    }
-    let (target, id) = create_viewport(gpu, canvas, name, width, height)?;
-    canvas.register_image(name, id);
-    Ok(target)
-}
-
-pub(super) fn create_viewport(
-    gpu: &Gpu,
-    canvas: &mut Canvas,
-    name: &str,
-    width: u32,
-    height: u32,
-) -> Result<(wgpu::Texture, femtovg::ImageId), String> {
-    let limit = gpu.device.limits().max_texture_dimension_2d;
-    if width == 0
-        || height == 0
-        || width > limit
-        || height > limit
-        || u64::from(width) * u64::from(height) > 16_777_216
-    {
-        return Err("invalid shader image dimensions".into());
-    }
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(name),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    let info = ImageInfo::new(
-        ImageFlags::empty(),
-        width as usize,
-        height as usize,
-        PixelFormat::Rgba8,
-    );
-    let id = canvas
-        .vg
-        .create_image_from_native_texture(target.clone(), info)
-        .map_err(|e| e.to_string())?;
-    Ok((target, id))
-}
 
 /// Replace the pixels of a viewport with one tightly packed RGBA8 frame.
 pub fn upload_rgba(gpu: &Gpu, texture: &wgpu::Texture, pixels: &[u8]) -> Result<(), String> {
@@ -106,7 +44,7 @@ pub fn upload_rgba(gpu: &Gpu, texture: &wgpu::Texture, pixels: &[u8]) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shader::{Shader, ShaderParams};
+    use crate::{Shader, ShaderParams};
     #[test]
     #[ignore = "requires a GPU adapter"]
     fn sampled_material_and_transactional_reload() {
@@ -129,7 +67,7 @@ mod tests {
         assert!(pass.reload(&gpu, "invalid WGSL").is_err());
         pass.render(&gpu, &output, params).unwrap();
         assert_eq!(
-            crate::snapshot::read_rgba(&gpu, &output).unwrap(),
+            canto_gpu::read_rgba(&gpu, &output).unwrap(),
             vec![67; 48 * 32 * 4]
         );
         Shader::new(&gpu, MESH, format)
@@ -138,8 +76,8 @@ mod tests {
             .unwrap();
         pass.reload(&gpu, LIQUID).unwrap();
         pass.render(&gpu, &output, params).unwrap();
-        let pixels = crate::snapshot::read_rgba(&gpu, &output).unwrap();
-        assert_ne!(pixels, crate::snapshot::read_rgba(&gpu, &input).unwrap());
+        let pixels = canto_gpu::read_rgba(&gpu, &output).unwrap();
+        assert_ne!(pixels, canto_gpu::read_rgba(&gpu, &input).unwrap());
         assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     }
 }

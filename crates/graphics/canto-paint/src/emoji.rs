@@ -1,12 +1,13 @@
 //! System color glyphs. Keep the font across canvases, but never share a GPU handle.
 mod layers;
-use super::*;
+use super::{Canvas, Color, Paint, Rect};
 use femtovg::ImageId;
 use rustybuzz::{
     BufferFlags, Face, UnicodeBuffer,
     ttf_parser::{GlyphId, RasterImageFormat},
 };
 use std::sync::OnceLock;
+use std::{cell::RefCell, collections::HashMap};
 use unicode_properties::{UnicodeEmoji, emoji::EmojiStatus::*};
 
 #[cfg(target_os = "macos")]
@@ -91,7 +92,7 @@ fn shape(g: &str) -> Option<GlyphId> {
         .then_some(id)
 }
 
-pub(super) fn glyph(g: &str) -> Option<GlyphId> {
+pub fn glyph(g: &str) -> Option<GlyphId> {
     if g.len() > 128 || !presentation(g) {
         return None;
     }
@@ -130,7 +131,7 @@ pub(crate) struct Cache {
 impl Cache {
     // Keep the hottest pages. Do not overwrite any cell referenced by a
     // pending draw: short-lived overflow pages survive through submission.
-    pub(crate) fn trim(&mut self, vg: &mut crate::paint::Vectors) {
+    pub(crate) fn trim(&mut self, vg: &mut crate::Vectors) {
         if self.pages.len() > MAX_PAGES {
             self.pages
                 .sort_unstable_by_key(|page| std::cmp::Reverse(page.used));
@@ -144,7 +145,7 @@ impl Cache {
 
     fn cell(
         &mut self,
-        vg: &mut crate::paint::Vectors,
+        vg: &mut crate::Vectors,
         key: (GlyphId, u16),
         pixels: impl FnOnce() -> Option<resvg::tiny_skia::Pixmap>,
     ) -> Option<(ImageId, femtovg::Quad)> {
@@ -202,9 +203,9 @@ impl Cache {
 }
 
 #[derive(Default)]
-pub(super) struct Run(femtovg::GlyphDrawCommands);
+pub struct Run(femtovg::GlyphDrawCommands);
 impl Run {
-    pub(super) fn flush(&mut self, c: &mut Canvas, alpha: f32) {
+    pub fn flush(&mut self, c: &mut Canvas, alpha: f32) {
         if !self.0.color_glyphs.is_empty() {
             c.vg.draw_glyph_commands(
                 std::mem::take(&mut self.0),
@@ -212,7 +213,7 @@ impl Run {
             );
         }
     }
-    pub(super) fn push(&mut self, c: &mut Canvas, id: GlyphId, b: Rect, size: f32) -> Option<()> {
+    pub fn push(&mut self, c: &mut Canvas, id: GlyphId, b: Rect, size: f32) -> Option<()> {
         let px = (size * c.vg.transform().average_scale()).ceil() as u16;
         let face = font()?;
         let image = face.glyph_raster_image(id, px);
@@ -253,7 +254,7 @@ impl Run {
     }
 }
 
-pub(super) fn draw(c: &mut Canvas, id: GlyphId, b: Rect, size: f32, alpha: f32) -> Option<()> {
+pub fn draw(c: &mut Canvas, id: GlyphId, b: Rect, size: f32, alpha: f32) -> Option<()> {
     let mut run = Run::default();
     run.push(c, id, b, size)?;
     run.flush(c, alpha);
@@ -288,9 +289,9 @@ mod tests {
     #[test]
     #[ignore = "requires Metal and Apple Color Emoji"]
     fn adjacent_glyphs_share_texture_and_respect_alpha() {
-        let (gpu, _) = crate::window::Gpu::new(&wgpu::Instance::default(), None);
+        let (gpu, _) = canto_gpu::Gpu::new(&wgpu::Instance::default(), None);
         let mut canvas = Canvas::new(&gpu);
-        let target = crate::shader::viewport(&gpu, &mut canvas, "emoji", 96, 32).unwrap();
+        let target = crate::viewport(&gpu, &mut canvas, "emoji", 96, 32).unwrap();
         for _ in 0..2 {
             canvas.transparent_frame(&gpu, &target, 1., |c, _| {
                 let mut run = Run::default();
@@ -308,7 +309,7 @@ mod tests {
                 assert_eq!(c.emoji.cells.len(), 2);
                 run.flush(c, 0.5);
             });
-            let data = crate::snapshot::read_rgba(&gpu, &target).unwrap();
+            let data = canto_gpu::read_rgba(&gpu, &target).unwrap();
             let cell = |n: usize| {
                 data.as_chunks::<384>()
                     .0

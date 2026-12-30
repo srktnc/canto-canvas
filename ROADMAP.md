@@ -5,7 +5,7 @@ The [developer guide](https://srktnc.github.io/canto-canvas/) and [release check
 | Phase | Available to try | Limits and next checks |
 | --- | --- | --- |
 | 21. Native windows | [Canto Launch and Float](docs/desktop.md), native materials, global shortcut, draggable header and transparent hit regions | Test mixed-DPI placement, compositor restrictions and assistive tools on real Windows and Linux desktops |
-| 22. Rendering | [Parallel preview layouts, cached surfaces](src/ui/cache.rs), [GPU tracks](src/shader/tracks.rs), [sprite atlas](src/paint/atlas.rs) and a bounded texture pool | Layout of a single tree is serial. The font atlas belongs to FemtoVG. GPU tracks cover eased rectangles, not every CSS animation. Some performance targets are open |
+| 22. Rendering | [Parallel preview layouts, cached surfaces](src/ui/cache.rs), [GPU tracks](crates/graphics/canto-shader/src/tracks.rs), [sprite atlas](crates/graphics/canto-paint/src/atlas.rs) and a bounded texture pool | Layout of a single tree is serial. The font atlas belongs to FemtoVG. GPU tracks cover eased rectangles, not every CSS animation. Some performance targets are open |
 | 23. CSS | [Coverage matrix](CSS_SUPPORT.md), responsive ranges, SVG paths and markers, named keyframes, corners, image borders and CSS math | Browser parity, general nested 3D transforms and full SVG filters remain open. Track draft properties separately |
 | 24. Components | [Design system](src/design.rs) with four palettes, shared tokens, validation, vector icons, mesh gradients and the Aster dashboard | Expand the component set and accessibility coverage |
 | 25. Text | [Canto Code](docs/widgets.md), multiple cursors, search, selection, tree-sitter analysis, folds, completion and Markdown highlighting | Large files skip full analysis. Completion is lexical. Rich document layout, color emoji and broad IME coverage need further work |
@@ -21,7 +21,7 @@ These changes follow RC2. The final column tracks what still needs implementatio
 
 | Phase | Available to try | Open work |
 | --- | --- | --- |
-| 29. Rendering | [Retained GPU bundles](src/paint/boxes.rs) and buffer invalidation | Frame budgets, input latency and memory measurements across adapters |
+| 29. Rendering | [Retained GPU bundles](crates/graphics/canto-paint/src/boxes.rs) and buffer invalidation | Frame budgets, input latency and memory measurements across adapters |
 | 30. Applications | [Journal](docs/application.md), routes, typed settings, scopes, asynchronous resources and undo | Broader application lifecycle and recovery testing |
 | 31. Components | [Named slots and bindings](docs/components.md), static component reload | Rebuilds for generated Rust types |
 | 32. CSS | [343 CSS names, 42 draft names and one extension](CSS_SUPPORT.md), containment, local filters and plane projection | 400-name goal, general perspective and browser compatibility |
@@ -78,7 +78,7 @@ These are scoped implementation and validation results on the development branch
 | Phase | Available | Scope and next checks |
 | --- | --- | --- |
 | 56. Display lists | [Recorded fills, labels, images and clips](docs/rendering.md) | Opt-in recording. Conservative occlusion handles covered fills. |
-| 57. Compositor | [Ordered GPU passes](src/paint/graph.rs) share cached inputs and update alpha and bounds separately | RGBA8 or RGBA16Float layers. Presentation color management belongs to the host. |
+| 57. Compositor | [Ordered GPU passes](crates/graphics/canto-compositor/src/lib.rs) share cached inputs and update alpha and bounds separately | RGBA8 or RGBA16Float layers. Presentation color management belongs to the host. |
 | 58. Memory | Shared box pipelines, bounded idle runs, transient buffer recycling and indexed animation tracks | Total VRAM and zero-allocation frames remain unverified. |
 | 59. Invalidation | [Class, variable, state and inline changes](src/ui/cascade.rs) | Relational selectors can scan the whole view. Compiled views retain static selector metadata. |
 | 60. CSS | [Opt-in diagnostics and state selectors](CSS_SUPPORT.md) | 343 standard names plus drafts and an extension. Unsupported values can still fail. |
@@ -103,7 +103,7 @@ See [measurements, commands and caveats](comparisons/render/README.md). Results 
 | --- | --- | --- |
 | 73 | Architecture review | Rasterizer, Vello, Graphite, GPUI. No cross-engine ranking. |
 | 74 | CPU encoding, fenced frame and resource profiling | GPU timestamps need valid samples from the driver. |
-| 75 | [canto-render](crates/canto-render/src/lib.rs) | Independent instanced wgpu primitive backend. Canvas, graph, font and platform adapters stay in canto-canvas. |
+| 75 | [canto-render](crates/graphics/canto-render/src/lib.rs) | Independent instanced wgpu primitive backend. Canvas, graph, font and platform adapters stay in canto-canvas. |
 | 76 | Sparse instance writes | Split a large dirty span around a stable center, at most two writes per [vertex stream](docs/rendering.md#inspect-instance-uploads). |
 | 77 | Batching across UI and display lists | Ordered runs of 16+ compatible fills. Clips and unsupported paints retain vector fallback. |
 | 78 | SDF edge and stroke specialization | Circular radii, isotropic transforms. |

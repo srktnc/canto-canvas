@@ -24,7 +24,7 @@ In the main demo press **F1** for computed styles and bounds. **F2** switches to
 
 With the desktop feature, capture `WindowPlacement` in `Scene::closing` and use `restore` in `mounted`. The host controls persistence. Positions are relative to monitor origins and clamped to the available display bounds. Compositors may ignore positioning.
 
-[Video](../src/shader/video.rs) requires FFmpeg on PATH and a trusted local file. Each blocking call reads one scaled RGBA frame. The sample decodes up to 120 frames without audio. A player must supply timing and schedule decoding away from UI input.
+[Video](../crates/graphics/canto-shader/src/video.rs) requires FFmpeg on PATH and a trusted local file. Each blocking call reads one scaled RGBA frame. The sample decodes up to 120 frames without audio. A player must supply timing and schedule decoding away from UI input.
 
 ## CPU and foreign hosts
 

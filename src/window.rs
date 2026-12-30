@@ -12,32 +12,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-pub struct Gpu {
-    pub device: wgpu::Device,
-    pub queue: wgpu::Queue,
-}
-
-impl Gpu {
-    pub fn new(
-        instance: &wgpu::Instance,
-        surface: Option<&wgpu::Surface<'_>>,
-    ) -> (Self, wgpu::Adapter) {
-        Self::try_new(instance, surface).expect("GPU initialization failed")
-    }
-    pub fn try_new(
-        instance: &wgpu::Instance,
-        surface: Option<&wgpu::Surface<'_>>,
-    ) -> Result<(Self, wgpu::Adapter), String> {
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: surface,
-            ..Default::default()
-        }))
-        .map_err(|e| format!("GPU adapter: {e}"))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-            .map_err(|e| format!("GPU device: {e}"))?;
-        Ok((Self { device, queue }, adapter))
-    }
-}
+pub use canto_gpu::Gpu;
 
 #[cfg(feature = "desktop")]
 type UserEvent = accesskit_winit::Event;

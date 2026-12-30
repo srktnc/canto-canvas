@@ -194,9 +194,9 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU"]
     fn svg_duplicates_batch_in_paint_order() {
-        let (gpu, _) = crate::window::Gpu::new(&wgpu::Instance::default(), None);
+        let (gpu, _) = canto_gpu::Gpu::new(&wgpu::Instance::default(), None);
         let mut canvas = Canvas::new(&gpu);
-        let target = crate::shader::viewport(&gpu, &mut canvas, "icons", 64, 16).unwrap();
+        let target = crate::viewport(&gpu, &mut canvas, "icons", 64, 16).unwrap();
         let red=br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#;
         let blue=br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="blue"/></svg>"#;
         let atlas = Atlas::load(&mut canvas, &[red, blue, red]).unwrap();
@@ -215,7 +215,7 @@ mod tests {
                 )
                 .unwrap()
         });
-        let data = crate::snapshot::read_rgba(&gpu, &target).unwrap();
+        let data = canto_gpu::read_rgba(&gpu, &target).unwrap();
         let pixel = |i: usize| &data[4 * i..4 * i + 4];
         assert_eq!(pixel(8), [255, 0, 0, 255]);
         assert_eq!(pixel(24), [0, 0, 255, 255]);

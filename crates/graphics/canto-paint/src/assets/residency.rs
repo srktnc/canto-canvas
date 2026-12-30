@@ -93,7 +93,7 @@ impl Canvas {
 #[test]
 #[ignore = "requires a GPU"]
 fn lru_tracks_actual_reads_and_preserves_pinned_names() {
-    use crate::window::Gpu;
+    use canto_gpu::Gpu;
     use resvg::tiny_skia::Pixmap;
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);

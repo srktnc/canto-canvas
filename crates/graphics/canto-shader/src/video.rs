@@ -1,6 +1,6 @@
 //! Decode local video frames with an installed FFmpeg executable. Call on an IO
 //! thread when realtime rendering must continue while the decoder blocks.
-use crate::window::Gpu;
+use canto_gpu::Gpu;
 use std::{
     io::{self, Read},
     path::Path,
