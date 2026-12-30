@@ -108,3 +108,15 @@ fn oblique_child_rotation_matches_projected_corners_and_backface() {
     );
     assert_ne!(hidden.inspect_at(30., 10.), Some(2));
 }
+
+#[test]
+fn additive_tracks_preserve_the_underlying_transform() {
+    let mut ui = sample(
+        "B{width:20px;height:10px;transform:translateX(50px);animation:slide 1s linear forwards;animation-composition:add}@keyframes slide{to{transform:translateX(100%)}}",
+    );
+    for (ms, x) in [(0, 50.), (500, 60.), (1000, 70.)] {
+        ui.advance_animations(std::time::Duration::from_millis(ms));
+        assert_eq!(ui.inspect_at(x + 1., 5.), Some(2));
+        assert_ne!(ui.inspect_at(x - 1., 5.), Some(2));
+    }
+}

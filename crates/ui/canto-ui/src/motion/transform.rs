@@ -119,6 +119,33 @@ fn oblique_rotation(axis: [f32; 3], angle: f32) -> Result<[f32; 3], String> {
 }
 
 impl Transform {
+    /// Append an affine animation in local coordinates. Keep width/height
+    /// translation factors symbolic until the final layout is known.
+    pub(crate) fn append(self, effect: Self) -> Self {
+        let linear = |t: Self| {
+            let [a, b, c, d] = t.linear;
+            let mut m = Transform2D::new(a, b, c, d, 0., 0.);
+            m.scale(t.scale, t.scale);
+            m.rotate(t.angle);
+            m
+        };
+        let base = linear(self);
+        let [a, b, c, d, _, _] = (linear(effect) * base).0;
+        let (tx, ty) = base.transform_point(effect.x, effect.y);
+        let mut out = Self {
+            x: self.x + tx,
+            y: self.y + ty,
+            linear: [a, b, c, d],
+            projection: self.projection,
+            ..Self::default()
+        };
+        for i in [0, 2] {
+            let (x, y) = base.transform_point(effect.relative[i], effect.relative[i + 1]);
+            out.relative[i] = self.relative[i] + x;
+            out.relative[i + 1] = self.relative[i + 1] + y;
+        }
+        out
+    }
     pub(super) fn offset_anchor(&mut self, anchor: Origin) {
         match anchor.0 {
             Axis::Fraction(x) => self.relative[0] -= x,

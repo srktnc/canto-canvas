@@ -158,6 +158,7 @@ impl Animations {
                     && a.forwards == b.forwards
                     && a.backwards == b.backwards
                     && a.paused == b.paused
+                    && a.additive == b.additive
                     && a.scroll.is_none()
                     && b.scroll.is_none()
             })
@@ -299,6 +300,7 @@ struct Animation {
     forwards: bool,
     backwards: bool,
     paused: bool,
+    additive: bool,
     scroll: Option<(usize, usize)>,
     range: [f32; 2],
     frames: Keyframes,
@@ -331,6 +333,7 @@ impl Animation {
             forwards: false,
             backwards: false,
             paused: false,
+            additive: false,
             scroll: None,
             range: [0., 1.],
             frames,
@@ -367,6 +370,20 @@ impl Animation {
     }
     fn set(&mut self, key: &str, field: &str) -> Result<(), String> {
         match (key, field) {
+            ("animation-composition", "replace") => self.additive = false,
+            ("animation-composition", "add") => {
+                if self.frames.1.bg
+                    || self.frames.1.distance
+                    || self
+                        .frames
+                        .0
+                        .iter()
+                        .any(|stop| stop.patch.transform.is_some_and(|t| t.has_projection()))
+                {
+                    return Err("additive tracks support opacity and affine transforms".into());
+                }
+                self.additive = true;
+            }
             ("animation-delay", _) => self.timing.delay = time(field)?,
             ("animation-duration", _) => {
                 self.timing.seconds = time(field)?;
@@ -454,15 +471,31 @@ impl Animation {
         // A compositor-only animation should never scan unrelated property stops.
         let properties = self.frames.1;
         if properties.opacity {
-            v.opacity = self
-                .frames
-                .sample(progress, v.opacity, self.timing, |p| p.opacity)
-                .clamp(0., 1.);
+            let (base, underlying) = if self.additive {
+                (0., v.opacity)
+            } else {
+                (v.opacity, 0.)
+            };
+            v.opacity = (underlying
+                + self
+                    .frames
+                    .sample(progress, base, self.timing, |p| p.opacity))
+            .clamp(0., 1.);
         }
         if properties.transform {
-            v.transform = self
+            let base = if self.additive {
+                Default::default()
+            } else {
+                v.transform
+            };
+            let effect = self
                 .frames
-                .sample(progress, v.transform, self.timing, |p| p.transform);
+                .sample(progress, base, self.timing, |p| p.transform);
+            v.transform = if self.additive {
+                v.transform.append(effect)
+            } else {
+                effect
+            };
         }
         if properties.distance {
             v.distance = self
@@ -492,6 +525,9 @@ impl Animations {
             let [a] = self.0.as_slice() else {
                 return Err("one GPU animation per box".into());
             };
+            if a.additive {
+                return Err("additive tracks need UI sampling".into());
+            }
             if a.scroll.is_some() || a.frames.1.distance {
                 return Err("scroll and path motion need UI sampling".into());
             }

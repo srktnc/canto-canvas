@@ -220,7 +220,7 @@ const STANDARD: &[(&str, &str)] = &[
         animation-iteration-count: 3; animation-direction: alternate;
         animation-timing-function: ease-in-out; animation-fill-mode: forwards;
         animation-range: 10% 90%; animation-range-start: 15%; animation-range-end: 80%;
-        animation-play-state: running; animation-timeline: scroll();
+        animation-play-state: running; animation-composition:replace; animation-timeline: scroll();
     "#,
     ),
 ];
@@ -332,7 +332,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (345, 42, 1)
+        (346, 42, 1)
     );
 }
 
