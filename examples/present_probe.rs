@@ -14,6 +14,10 @@ struct Probe {
     input: Option<Instant>,
     live: bool,
     count: usize,
+    fence: bool,
+    cpu: Duration,
+    wait: Duration,
+    submitted: Instant,
 }
 impl Scene for Probe {
     fn mounted(&mut self, w: &Window) {
@@ -36,6 +40,7 @@ impl Scene for Probe {
         if !self.live {
             self.input = Some(Instant::now());
         }
+        let start = Instant::now();
         self.canvas.frame(g, t, scale, |c, r| {
             self.ui.try_layout(r.w, r.h).unwrap();
             if self.input.is_some() {
@@ -47,10 +52,29 @@ impl Scene for Probe {
             }
             self.ui.draw(c, |_, _| {});
         });
+        self.cpu = start.elapsed();
+        let wait = Instant::now();
+        if self.fence {
+            g.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+        self.submitted = Instant::now();
+        self.wait = if self.fence {
+            self.submitted - wait
+        } else {
+            Duration::ZERO
+        };
     }
     fn presented(&mut self) {
         if let Some(input) = self.input.take() {
-            println!("{},{}", self.count, input.elapsed().as_nanos());
+            let now = Instant::now();
+            println!(
+                "{},{},{},{},{}",
+                self.count,
+                (now - input).as_nanos(),
+                self.cpu.as_nanos(),
+                self.wait.as_nanos(),
+                (now - self.submitted).as_nanos()
+            );
             self.count += 1;
         }
     }
@@ -79,7 +103,7 @@ impl Scene for Probe {
 }
 fn main() -> Result<(), String> {
     let live = std::env::args().any(|a| a == "--live");
-    println!("frame,input_to_present_ns");
+    println!("frame,input_to_present_ns,cpu_ns,fence_ns,present_ns");
     window::try_run_windows(
         vec![window::attributes("Canto · Input latency")],
         |g, _| {
@@ -93,6 +117,10 @@ fn main() -> Result<(), String> {
                 input: None,
                 live,
                 count: 0,
+                fence: std::env::args().any(|s| s == "--fence"),
+                cpu: Duration::ZERO,
+                wait: Duration::ZERO,
+                submitted: Instant::now(),
             })
         },
     )
