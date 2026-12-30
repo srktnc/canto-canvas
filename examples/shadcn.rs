@@ -64,7 +64,7 @@ impl Planner {
         .columns .panel{gap:18px;height:390px} .details{flex:1 1 0%} .dates{width:328px}
         .week Text{flex:1 1 0%;font-size:12px;text-align:center;color:var(--muted-foreground)}
         .calendar{height:168px} .actions{margin-top:0;flex-grow:1;align-items:flex-end}
-        .tabs .tab{flex:1 1 0%} .success{background:#daf9ed;color:#11694d}
+        .tabs .tab{flex:1 1 0%} .badge.success{background:#daf9ed;color:#11694d}
         .copy{font-size:14px} .day.primary{background:#087e65;color:white}
         "#,
         );

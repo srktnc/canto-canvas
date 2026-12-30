@@ -125,3 +125,32 @@ fn custom_theme_retains_application_priority() {
 
 mod controls;
 pub use controls::*;
+
+/// Native painters use the same state colors as the XML controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonStyle {
+    pub fill: &'static str,
+    pub ink: &'static str,
+    pub border: &'static str,
+    pub radius: u8,
+}
+impl Tokens {
+    pub const fn button(self, selected: bool, hovered: bool, focused: bool) -> ButtonStyle {
+        ButtonStyle {
+            fill: if selected {
+                self.primary
+            } else if hovered {
+                self.hover
+            } else {
+                self.secondary
+            },
+            ink: if selected {
+                self.on_primary
+            } else {
+                self.foreground
+            },
+            border: if focused { self.ring } else { self.border },
+            radius: 7,
+        }
+    }
+}
