@@ -2,45 +2,9 @@ use super::Model;
 
 impl Model {
     pub(super) fn expression(&self, value: &str) -> Result<String, String> {
-        let field = value.strip_prefix("self.").unwrap_or(value);
-        if let Some((name, method)) = field.split_once('.')
-            && method.ends_with("()")
-        {
-            let ty = self
-                .types
-                .get(name)
-                .ok_or_else(|| format!("unknown field {name}"))?;
-            match (ty.as_str(), method) {
-                ("String", "to_uppercase()" | "to_lowercase()" | "len()") => {
-                    return Ok(format!("props.{name}.{method}"));
-                }
-                _ => return Err(format!("unsupported method {method} on {ty}")),
-            }
-        }
-        if let Some((pos, op)) = field
-            .char_indices()
-            .find(|(_, c)| matches!(c, '+' | '-' | '*'))
-        {
-            let name = field[..pos].trim();
-            let rhs = field[pos + 1..].trim();
-            let ty = self
-                .types
-                .get(name)
-                .ok_or_else(|| format!("unknown field {name}"))?;
-            if !matches!(ty.as_str(), "i32" | "usize" | "u32" | "f32") {
-                return Err(format!("{name} must be numeric"));
-            }
-            let rhs = if self.types.get(rhs) == Some(ty) {
-                format!("props.{rhs}")
-            } else {
-                literal(ty, rhs)?
-            };
-            return Ok(format!("props.{name} {op} {rhs}"));
-        }
-        if !self.types.contains_key(field) {
-            return Err(format!("unknown field {field}"));
-        }
-        Ok(format!("props.{field}"))
+        super::ast::Expr::parse(value, 0)?
+            .lower(self, None)
+            .map(|(rust, _)| rust)
     }
     pub(super) fn interpolate(&mut self, value: &str) -> Result<String, String> {
         let mut text = String::new();
@@ -49,7 +13,8 @@ impl Model {
             text.push_str(before);
             let (name, after) = tail.split_once('}').ok_or("unclosed RJX binding")?;
             let name = name.trim();
-            if name.contains(['(', ')', '+', '*', '-']) || name.starts_with("self.") {
+            if name.contains(['(', ')', '+', '*', '-', '=', '<', '>']) || name.starts_with("self.")
+            {
                 let rust = self.expression(name)?;
                 self.bindings.expressions.insert(name.into(), rust);
             }

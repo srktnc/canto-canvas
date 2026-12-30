@@ -3,6 +3,7 @@
 use canto_compiler::Bindings;
 use canto_compiler::{Backend, Generated, vocabulary::TAGS};
 use std::{collections::BTreeMap, fmt::Write};
+mod ast;
 mod expr;
 mod view;
 
