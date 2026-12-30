@@ -7,6 +7,7 @@ mod expr;
 
 #[derive(Default)]
 struct Model {
+    states: std::collections::BTreeSet<String>,
     types: BTreeMap<String, String>,
     bindings: Bindings,
 }
@@ -91,15 +92,29 @@ fn parse(source: &str) -> Result<(String, Model), String> {
     }
     let mut out = String::from("<Component>");
     let mut rest = body;
-    while let Some(next) = rest
-        .strip_prefix("prop")
-        .filter(|v| v.starts_with(char::is_whitespace))
+    while let Some((keyword, next)) = rest
+        .split_once(char::is_whitespace)
+        .filter(|(k, _)| matches!(*k, "prop" | "state"))
     {
         let (field, remaining) = next.split_once(';').ok_or("expected prop name: type;")?;
         let (key, kind) = field.split_once(':').ok_or("expected prop name: type;")?;
         let key = key.trim();
         canto_parser::identifier(key)?;
-        let kind = kind.trim();
+        let (kind, init) = kind
+            .split_once('=')
+            .map_or((kind.trim(), None), |(ty, s)| (ty.trim(), Some(s.trim())));
+        if keyword == "state" {
+            if init.is_none() {
+                return Err(format!("state {key} needs an initializer"));
+            }
+            model.states.insert(key.into());
+        }
+        if let Some(value) = init {
+            model
+                .bindings
+                .defaults
+                .insert(key.into(), expr::literal(kind, value)?);
+        }
         if !matches!(kind, "String" | "i32" | "f32" | "u32" | "usize" | "bool") {
             return Err(format!("unsupported RJX prop type {kind:?}"));
         }
@@ -167,7 +182,7 @@ mod tests {
     #[test]
     fn rejects_unimplemented_syntax_and_extra_roots() {
         for bad in [
-            "component A {state a:i32=0;view{<span/>}}",
+            "component A {state a:i32;view{<span/>}}",
             "component A{view{<Foo/>}}",
             "component A{view{<div/><span/>}}",
             "component A{view{<button @click={save}/>}}",
@@ -175,4 +190,12 @@ mod tests {
             assert!(lower(bad).is_err());
         }
     }
+}
+
+#[test]
+fn state_has_typed_initial_value() {
+    let (_,model)=parse("component A { prop active:bool = false; state count:i32 = 4; view {<span>{count}</span>} }").unwrap();
+    assert!(model.states.contains("count"));
+    assert_eq!(model.bindings.defaults["count"], "4");
+    assert!(lower("component A { state count:i32 = true; view {<span/>} }").is_err());
 }

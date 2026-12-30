@@ -63,6 +63,15 @@ impl Model {
 pub(super) fn literal(ty: &str, value: &str) -> Result<String, String> {
     let invalid = || format!("expected {ty} literal, found {value:?}");
     Ok(match ty {
+        "bool" => value.parse::<bool>().map_err(|_| invalid())?.to_string(),
+        "String" => {
+            let text = value
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .filter(|s| !s.contains(['"', '\\']))
+                .ok_or_else(invalid)?;
+            format!("{text:?}.to_owned()")
+        }
         "i32" => value.parse::<i32>().map_err(|_| invalid())?.to_string(),
         "u32" => value.parse::<u32>().map_err(|_| invalid())?.to_string(),
         "usize" => value.parse::<usize>().map_err(|_| invalid())?.to_string(),
