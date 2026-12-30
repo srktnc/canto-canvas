@@ -175,3 +175,42 @@ fn indexed_pan_matches_full_traversal() {
         assert!(render(true) == render(false));
     }
 }
+
+impl GraphIndex<'_> {
+    /// Topmost node body at a viewport-relative point. Port picking remains
+    /// separate. Each node occupies one entry in the queried bucket.
+    pub fn node_at(&self, point: [f32; 2], offset: [f32; 2]) -> Option<u64> {
+        let [x, y] = self
+            .graph
+            .local([point[0] - offset[0], point[1] - offset[1]]);
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let ids = self.nodes.cells.get(&(bucket(x), bucket(y)));
+        ids.into_iter()
+            .flatten()
+            .rev()
+            .find(|id| {
+                let [u, v] = self.graph.nodes[id].at;
+                contains(Rect::new(u, v, 150., 72.), (x, y))
+            })
+            .copied()
+    }
+}
+#[test]
+fn picking_obeys_paint_order_and_pan() {
+    let mut g = Graph::default();
+    for i in 0..100 {
+        g.nodes.insert(
+            i,
+            Node {
+                title: String::new(),
+                at: [-1., 500.],
+            },
+        );
+    }
+    let index = g.index();
+    assert_eq!(index.node_at([25., 540.], [20., 5.]), Some(99));
+    assert_eq!(index.node_at([149., 540.], [0., 0.]), None);
+    assert_eq!(index.node_at([f32::NAN, 0.], [0., 0.]), None);
+}

@@ -5,3 +5,4 @@ phase,task,p50_ns,p95_ns
 360,shortcut,708,750
 361,transaction,2167,2709
 362,preset,41,42
+363,indexed_pick_50k,3750,7625

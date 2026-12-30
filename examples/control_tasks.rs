@@ -179,4 +179,24 @@ fn main() {
                 .unwrap(),
         );
     });
+    let mut big = graph::Graph::default();
+    for id in 0..50000 {
+        big.nodes.insert(
+            id,
+            graph::Node {
+                title: String::new(),
+                at: [(id % 100) as f32 * 180., (id / 100) as f32 * 100.],
+            },
+        );
+    }
+    let index = big.index();
+    let mut selected = 0;
+    sample("indexed_pick_50k", || {
+        selected = (selected + 117) % 50000;
+        let point = [
+            (selected % 100) as f32 * 180. + 5.,
+            (selected / 100) as f32 * 100. + 5.,
+        ];
+        assert_eq!(index.node_at(point, [0., 0.]), Some(selected));
+    });
 }
