@@ -199,3 +199,72 @@ fn probe_290_style() {
         }
     });
 }
+
+impl Project {
+    /// Count visible, partially or fully out-of-bounds layers in the base layout.
+    fn overflow(&self, ui: &mut Ui) -> Result<Vec<usize>, String> {
+        self.boards
+            .iter()
+            .map(|&[w, h]| {
+                let (w, h) = (f32::from(w), f32::from(h));
+                ui.try_layout(w, h)?;
+                Ok(self
+                    .layers
+                    .iter()
+                    .zip(ui.elements().iter().skip(1))
+                    .filter(|(layer, el)| {
+                        let b = el.bounds;
+                        !layer.hidden
+                            && (b.x < -0.5
+                                || b.y < -0.5
+                                || b.x + b.w > w + 0.5
+                                || b.y + b.h > h + 0.5)
+                    })
+                    .count())
+            })
+            .collect()
+    }
+}
+impl Studio {
+    pub fn review_boards(&mut self) {
+        let result = self
+            .project
+            .view()
+            .and_then(|mut view| self.project.overflow(&mut view));
+        match result {
+            Ok(counts) => {
+                let n = counts.len();
+                let next = (1..=n)
+                    .map(|i| (self.board_index + i) % n)
+                    .find(|&i| counts[i] > 0);
+                if let Some(index) = next {
+                    self.board_index = index;
+                    self.fit();
+                    self.message = format!(
+                        "Board {} of {n} · {} layer(s) outside layout bounds · F8 next",
+                        index + 1,
+                        counts[index]
+                    );
+                } else {
+                    self.message = format!("All {n} boards fit at layout time");
+                }
+            }
+            Err(e) => self.message = e,
+        }
+    }
+}
+
+#[test]
+fn probe_294_boards() {
+    let mut studio = Studio::new();
+    studio.project.layers = vec![Layer::new("fixed", [420., 40., 200., 80.], COLORS[0])];
+    studio.project.layers[0].pixels = [true; 4];
+    let mut ui = studio.project.view().unwrap();
+    assert_eq!(studio.project.overflow(&mut ui).unwrap(), [0, 1]);
+    studio.review_boards();
+    assert_eq!(studio.board_index, 1);
+    assert!(studio.undo.is_empty());
+    measure(294, "check_two_boards", || {
+        studio.project.overflow(&mut ui).unwrap()
+    });
+}

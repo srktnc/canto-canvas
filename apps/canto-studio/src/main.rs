@@ -1098,6 +1098,7 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Named(NamedKey::F8) if !event.repeat => s.review_boards(),
                     Key::Named(NamedKey::F7) if !s.preview && !event.repeat => {
                         let id = s.view.elements()[s.selected + 1].id.clone();
                         s.begin_source();
