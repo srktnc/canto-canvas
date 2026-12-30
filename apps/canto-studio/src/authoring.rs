@@ -378,3 +378,49 @@ fn probe_368_distribute() {
     assert_eq!(s.project.layers[1].x, 120.);
     measure(368, "distribute_layers", || s.distribute(false));
 }
+
+impl Studio {
+    pub fn auto_stack(&mut self, column: bool) {
+        if self.selection.len() < 2
+            || self
+                .selection
+                .iter()
+                .any(|&i| !self.project.layers[i].groups.is_empty())
+        {
+            self.message = "Select at least two ungrouped layers".into();
+            return;
+        }
+        let id = self.project.free_group();
+        self.checkpoint();
+        for &i in &self.selection {
+            self.project.layers[i].groups.push(id);
+        }
+        self.project.stacks.insert(
+            id,
+            Stack {
+                column,
+                gap: self.gap.round().clamp(0., 200.) as u16,
+            },
+        );
+        self.rebuild();
+        self.message = "Live stack created · edit gap in inspector".into();
+    }
+}
+#[test]
+fn probe_369_auto_stack() {
+    let mut s = Studio::new();
+    s.select(4);
+    s.toggle(5);
+    s.gap = 7.;
+    let initial = s.project.source();
+    s.auto_stack(true);
+    let l = &s.project.layers[4];
+    assert_eq!(s.project.layers[5].y, l.y + l.h + 7.);
+    assert_eq!(s.undo.len(), 1);
+    s.restore(true);
+    assert_eq!(initial, s.project.source());
+    measure(369, "stack_reflow", || {
+        s.auto_stack(false);
+        s.restore(true)
+    });
+}

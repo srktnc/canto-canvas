@@ -1129,6 +1129,14 @@ impl Scene for App {
                     {
                         s.distribute(s.mods.shift_key())
                     }
+                    Key::Character("a" | "A")
+                        if !s.preview
+                            && !event.repeat
+                            && !s.mods.control_key()
+                            && !s.mods.super_key() =>
+                    {
+                        s.auto_stack(s.mods.shift_key())
+                    }
                     Key::Named(NamedKey::F4) if !s.preview && !event.repeat => s.copy_style(),
                     Key::Named(NamedKey::F5) if !s.preview && !event.repeat => s.paste_style(),
                     Key::Character("l" | "L") if !s.preview && !event.repeat => {
