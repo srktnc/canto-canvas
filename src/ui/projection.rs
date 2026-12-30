@@ -225,3 +225,121 @@ mod tests {
         assert!((camera.rotation[1].to_degrees() - 10.).abs() < 0.001);
     }
 }
+
+impl Ui {
+    /// Project a host-rendered element texture through its current ancestor
+    /// transforms. The result maps normalized texture coordinates to viewport
+    /// fractions. Use MappedPlane to draw and PlaneMap::unproject to pick.
+    /// This opt-in pass excludes fixed/sticky positioning and ancestor clips.
+    pub fn plane_map(&self, index: usize) -> Option<crate::shader::PlaneMap> {
+        let (width, height) = self.size?;
+        let leaf = self.elements.get(index)?;
+        let r = leaf.bounds;
+        if width <= 0. || height <= 0. || r.w <= 0. || r.h <= 0. {
+            return None;
+        }
+        let mut basis = [
+            [r.x, r.y, 0., 1.],
+            [r.x + r.w, r.y, 0., 1.],
+            [r.x, r.y + r.h, 0., 1.],
+        ];
+        let mut next = Some(index);
+        while let Some(i) = next {
+            let el = &self.elements[i];
+            if el.style.hidden
+                || el.style.layout.display == taffy::Display::None
+                || matches!(
+                    el.style.layout.position,
+                    taffy::Position::Sticky | taffy::Position::Fixed
+                )
+            {
+                return None;
+            }
+            let [a, b, c, d, e, f] = el.visual.matrix(el.bounds).0;
+            let (ox, oy) = el.visual.origin.point(el.bounds);
+            let [rx, ry, depth, focal] = el.visual.transform.projection().unwrap_or_default();
+            let (sx, cx) = rx.sin_cos();
+            let (sy, cy) = ry.sin_cos();
+            next = el.parent;
+            for p in &mut basis {
+                let [x, y, z, w] = *p;
+                let (x, y) = (x * a + y * c + (e - ox) * w, x * b + y * d + (f - oy) * w);
+                let (y, z) = (y * cx - z * sx, y * sx + z * cx);
+                let (x, mut z) = (x * cy + z * sy, z * cy - x * sy + depth * w);
+                let mut w = w - z * focal;
+                let (mut x, mut y) = (x + ox * w, y + oy * w);
+                if let Some(j) = next {
+                    let parent = &self.elements[j];
+                    let (px, py) = parent.style.perspective_origin.point(parent.bounds);
+                    let delta = z * parent.style.inverse_perspective;
+                    x -= px * delta + parent.scroll.0 * w;
+                    y -= py * delta + parent.scroll.1 * w;
+                    w -= delta;
+                    if !parent.style.preserve_depth {
+                        z = 0.;
+                    }
+                }
+                *p = [x, y, z, w];
+            }
+        }
+        crate::shader::PlaneMap::from_basis(
+            basis.map(|[x, y, _, w]| [x / width, y / height, w]),
+            leaf.style.hide_back,
+        )
+    }
+}
+
+#[test]
+fn nested_rotations_compose_and_reject_backfaces() {
+    let mut ui=Ui::parse("<Root><Mid><Leaf id='leaf'/></Mid></Root>","Root{perspective:400px} Mid{height:120px;transform-style:preserve-3d;transform:rotateY(35deg)}Leaf{height:120px;transform:rotateY(-35deg);backface-visibility:hidden}").unwrap();
+    ui.try_layout(240., 120.).unwrap();
+    let map = ui.plane_map(2).unwrap();
+    let [u, v] = map.unproject([0.2, 0.75]).unwrap();
+    assert!((u - 0.2).abs() < 1e-5 && (v - 0.75).abs() < 1e-5);
+    ui.set_property("leaf", "transform", "rotateY(100deg)")
+        .unwrap();
+    ui.try_layout(240., 120.).unwrap();
+    ui.update(0.);
+    assert!(ui.plane_map(2).is_none());
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn nested_plane_readback_matches_inverse_hit_coordinates() {
+    use crate::{
+        paint::Canvas,
+        shader::{MappedPlane, Shader, ShaderParams, viewport},
+        window::Gpu,
+    };
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = viewport(&gpu, &mut c, "output", 240, 160).unwrap();
+    let source = viewport(&gpu, &mut c, "card", 180, 128).unwrap();
+    let shader = Shader::new(
+        &gpu,
+        "fn shade(uv:vec2f)->vec4f{return vec4f(uv,0.,1.);}",
+        source.format(),
+    )
+    .unwrap();
+    shader
+        .render(&gpu, &source, ShaderParams::default())
+        .unwrap();
+    let pass = MappedPlane::new(&gpu, target.format(), &source).unwrap();
+    let mut ui=Ui::parse("<Root><Mid><Leaf/></Mid></Root>","Root{perspective:300px;padding:16px 30px}Mid{transform-style:preserve-3d;transform:rotateY(-30deg)} Leaf{height:128px;transform:translateZ(12px) rotateX(20deg)}").unwrap();
+    ui.try_layout(240., 160.).unwrap();
+    let map = ui.plane_map(2).unwrap();
+    pass.render(&gpu, &target, map).unwrap();
+    let pixels = crate::snapshot::read_rgba(&gpu, &target).unwrap();
+    for (x, y) in [(64, 54), (120, 80), (164, 88), (1, 1)] {
+        let i = (y * 240 + x) * 4;
+        let uv = map.unproject([(x as f32 + 0.5) / 240., (y as f32 + 0.5) / 160.]);
+        if x == 1 {
+            assert!(uv.is_none());
+            assert_eq!(pixels[i + 3], 0);
+            continue;
+        }
+        for (actual, expected) in pixels[i..i + 2].iter().zip(uv.unwrap()) {
+            assert!((*actual as f32 / 255. - expected).abs() < 0.01);
+        }
+    }
+}
