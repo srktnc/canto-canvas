@@ -424,3 +424,54 @@ fn probe_369_auto_stack() {
         s.restore(true)
     });
 }
+
+impl Studio {
+    pub fn insert_component(&mut self, key: &str) {
+        if self.project.layers.len() > 126 {
+            self.message = "128 layer limit".into();
+            return;
+        }
+        let t = canto_canvas::shadcn::DARK;
+        let (name, label, bg, fg, w, h) = match key {
+            "1" => ("Button", "Continue", t.primary, t.on_primary, 136., 40.),
+            "2" => ("Badge", "Published", t.secondary, t.success, 100., 28.),
+            "3" => ("Alert", "Check your details", t.card, t.danger, 212., 56.),
+            _ => return,
+        };
+        let [bw, bh] = self.project.boards[0];
+        let (x, y) = ((bw as f32 - w) * 0.5, (bh as f32 - h) * 0.5);
+        let mut panel = Layer::new(name, [x, y, w, h], &format!("#{bg}"));
+        panel.radius = if key == "2" { 14. } else { 8. };
+        let mut title = Layer::label(
+            "Label",
+            [x + 12., y + 0.5 * h - 10., w - 24., 20.],
+            14.,
+            label,
+        );
+        title.color = format!("#{fg}");
+        let id = self.project.free_group();
+        panel.groups.push(id);
+        title.groups.push(id);
+        self.checkpoint();
+        self.project.layers.extend([panel, title]);
+        self.pick_group(id);
+        self.rebuild();
+        self.message = format!("Inserted {name} · editable shadcn layers");
+    }
+}
+#[test]
+fn probe_370_components() {
+    let mut s = Studio::new();
+    let n = s.project.layers.len();
+    for key in ["1", "2", "3"] {
+        s.insert_component(key);
+        assert_eq!(s.selection.len(), 2);
+        s.project.view().unwrap();
+        s.restore(true);
+        assert_eq!(s.project.layers.len(), n);
+    }
+    measure(370, "insert_and_undo", || {
+        s.insert_component("1");
+        s.restore(true)
+    });
+}

@@ -1137,6 +1137,9 @@ impl Scene for App {
                     {
                         s.auto_stack(s.mods.shift_key())
                     }
+                    Key::Character(k @ ("1" | "2" | "3")) if !s.preview && !event.repeat => {
+                        s.insert_component(k)
+                    }
                     Key::Named(NamedKey::F4) if !s.preview && !event.repeat => s.copy_style(),
                     Key::Named(NamedKey::F5) if !s.preview && !event.repeat => s.paste_style(),
                     Key::Character("l" | "L") if !s.preview && !event.repeat => {

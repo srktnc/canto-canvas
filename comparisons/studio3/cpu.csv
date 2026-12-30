@@ -2,3 +2,4 @@ phase,operation,median_ns,p95_ns
 367,apply_theme_selection,30896333,35215125
 368,distribute_layers,29435833,29749292
 369,stack_reflow,59567334,60863792
+370,insert_and_undo,60064875,60757250
