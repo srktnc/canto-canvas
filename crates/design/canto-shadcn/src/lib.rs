@@ -76,3 +76,49 @@ fn native_colors_match_the_bundled_css() {
         }
     }
 }
+
+impl Tokens {
+    /// Namespaced properties avoid overwriting existing application variables.
+    pub fn variables(&self) -> String {
+        let mut css = String::from(":root{");
+        for (key, value) in [
+            ("bg", self.background),
+            ("fg", self.foreground),
+            ("card", self.card),
+            ("primary", self.primary),
+            ("on-primary", self.on_primary),
+            ("secondary", self.secondary),
+            ("hover", self.hover),
+            ("muted", self.muted),
+            ("border", self.border),
+            ("ring", self.ring),
+            ("danger", self.danger),
+            ("success", self.success),
+        ] {
+            if value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                css.push_str(&format!("--cn-{key}:#{value};"));
+            }
+        }
+        css.push('}');
+        css
+    }
+    /// Apply the native control palette without changing application geometry.
+    pub fn application(&self, app: &str) -> String {
+        [
+            self.variables().as_str(),
+            include_str!("application.css"),
+            app,
+        ]
+        .concat()
+    }
+}
+#[test]
+fn custom_theme_retains_application_priority() {
+    let t = Tokens {
+        primary: "0f766e",
+        ..LIGHT
+    };
+    let css = t.application("Button{height:42px}");
+    assert!(css.contains("--cn-primary:#0f766e"));
+    assert!(css.ends_with("height:42px}"));
+}

@@ -1,0 +1,6 @@
+/* Native application chrome. Geometry belongs to the host layout. */
+Button { color: var(--cn-fg); background: var(--cn-secondary); border-radius: 7px; font-weight: 520; }
+Button:hover { background: var(--cn-hover); }
+Button:focus-visible { box-shadow: 0 0 0 2px var(--cn-ring); }
+Button:disabled { opacity: 0.48; }
+Button.primary { color: var(--cn-on-primary); background: var(--cn-primary); }

@@ -23,4 +23,7 @@ fn main() {
             black_box(if black_box(i) % 2 == 0 { DARK } else { LIGHT });
         }
     });
+    sample("app_css", || {
+        black_box(DARK.application("Window{gap:16px}"));
+    });
 }
