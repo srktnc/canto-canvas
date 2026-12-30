@@ -18,116 +18,31 @@ pub enum Theme {
     Minimal,
 }
 
-/// Color tokens used by both canvas callbacks and generated CSS.
-#[derive(Clone, Copy)]
-pub struct Palette {
-    pub ground: Color,
-    pub panel: Color,
-    pub raised: Color,
-    pub ink: Color,
-    pub muted: Color,
-    pub edge: Color,
-    pub accent: Color,
-    pub positive: Color,
-    pub negative: Color,
-    pub secondary: Color,
-}
+/// Semantic tokens mapped to the native canvas color type.
+pub type Palette = canto_theme::Palette<Color>;
 impl Theme {
     pub const ALL: [Self; 4] = [Self::Glass, Self::Dark, Self::Light, Self::Minimal];
-    pub fn name(self) -> &'static str {
+    fn preset(self) -> canto_theme::Preset {
+        use canto_theme::Preset;
         match self {
-            Self::Dark => "Dark",
-            Self::Light => "Light",
-            Self::Glass => "Glass",
-            Self::Minimal => "Minimal",
+            Self::Dark => Preset::Dark,
+            Self::Glass => Preset::Glass,
+            Self::Light => Preset::Light,
+            Self::Minimal => Preset::Minimal,
         }
+    }
+    pub fn name(self) -> &'static str {
+        self.preset().name()
     }
     pub fn is_dark(self) -> bool {
-        matches!(self, Self::Dark | Self::Glass)
+        self.preset().is_dark()
     }
     pub fn palette(self) -> Palette {
-        let [
-            ground,
-            panel,
-            raised,
-            ink,
-            muted,
-            edge,
-            accent,
-            positive,
-            negative,
-            secondary,
-        ] = match self {
-            Self::Dark => [
-                "121418", "1b1f25", "292e37", "f6f7fa", "afb6c2", "363b45", "ffbc72", "6ce2af",
-                "ff8b8b", "a897ff",
-            ],
-            Self::Glass => [
-                "101922", "121f2cd8", "2a3a4c", "f8fafc", "a6bbce", "a0bfd134", "ffbd73", "69e0be",
-                "ff8e91", "b1a6ff",
-            ],
-            Self::Light => [
-                "f1f3f7", "ffffff", "f1f4f9", "17202e", "546275", "dce1ea", "ae5314", "08765e",
-                "bf3742", "6652bc",
-            ],
-            Self::Minimal => [
-                "fbfbfa", "fbfbfa", "eaeae7", "141514", "535853", "d0d1ce", "1b5147", "14745a",
-                "af3b31", "5468a1",
-            ],
-        }
-        .map(Color::hex);
-        Palette {
-            ground,
-            panel,
-            raised,
-            ink,
-            muted,
-            edge,
-            accent,
-            positive,
-            negative,
-            secondary,
-        }
+        self.preset().map_palette(Color::hex)
     }
-    /// Create a full stylesheet. Unlayered application rules can override
-    /// the palette, measurements and motion tokens in the foundation layer.
+    /// Build the foundation layer followed by application overrides.
     pub fn stylesheet(self, css: &str) -> String {
-        let preset = match self {
-            Self::Dark => include_str!("design/dark.css"),
-            Self::Glass => include_str!("design/glass.css"),
-            Self::Light => include_str!("design/light.css"),
-            Self::Minimal => include_str!("design/minimal.css"),
-        };
-        let p = self.palette();
-        let mut out = String::from("@layer canto { :root {");
-        for (name, c) in [
-            ("ground", p.ground),
-            ("panel", p.panel),
-            ("raised", p.raised),
-            ("ink", p.ink),
-            ("muted", p.muted),
-            ("edge", p.edge),
-            ("accent", p.accent),
-            ("positive", p.positive),
-            ("negative", p.negative),
-            ("secondary", p.secondary),
-        ] {
-            write!(
-                &mut out,
-                "--cc-{name}:#{:02x}{:02x}{:02x}{:02x};",
-                (c.r * 255.).round() as u8,
-                (c.g * 255.).round() as u8,
-                (c.b * 255.).round() as u8,
-                (c.a * 255.).round() as u8
-            )
-            .unwrap();
-        }
-        out.push_str("}\n");
-        out.push_str(include_str!("design/components.css"));
-        out.push_str(preset);
-        out.push_str("}\n");
-        out.push_str(css);
-        out
+        self.preset().stylesheet(css)
     }
     pub fn parse(self, xml: &str, css: &str) -> Result<Ui, String> {
         let mut ui = Ui::parse(xml, &self.stylesheet(css))?;

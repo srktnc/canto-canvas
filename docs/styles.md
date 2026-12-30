@@ -74,7 +74,7 @@ let view = theme.parse(
 validate("125", &[Rule::Required, Rule::Range { min: 1., max: 500. }])?;
 ```
 
-[Theme](../src/design.rs) builds a named CSS layer. Normal unlayered rules have priority. The [shared stylesheet](../src/design/components.css) uses the following tokens and classes.
+[Theme](../src/design.rs) builds a named CSS layer. Normal unlayered rules have priority. The [shared stylesheet](../crates/ui/canto-theme/src/design/components.css) uses the following tokens and classes.
 
 | Purpose | Names |
 | --- | --- |
