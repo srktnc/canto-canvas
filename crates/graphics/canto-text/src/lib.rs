@@ -177,3 +177,5 @@ fn mixed_direction_offsets() {
     assert_eq!(map.caret(4), 18.);
     assert_eq!(map.highlight(4..6), vec![(10., 8.)]);
 }
+
+pub use canto_vector::outline::{Coverage, OutlineFace, Placement, ShapedRun};

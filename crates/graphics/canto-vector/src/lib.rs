@@ -38,3 +38,6 @@ mod tests {
         assert!(rasterize_svg(oversize).is_err());
     }
 }
+
+#[cfg(feature = "glyph")]
+pub mod outline;
