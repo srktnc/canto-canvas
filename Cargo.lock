@@ -619,6 +619,7 @@ dependencies = [
  "base64",
  "canto-compositor",
  "canto-core",
+ "canto-css",
  "canto-gpu",
  "canto-paint",
  "canto-render",
@@ -683,6 +684,14 @@ dependencies = [
  "canto-math",
  "canto-reactive",
  "canto-virtual-list",
+]
+
+[[package]]
+name = "canto-css"
+version = "1.0.0-rc.2"
+dependencies = [
+ "cssparser",
+ "roxmltree",
 ]
 
 [[package]]

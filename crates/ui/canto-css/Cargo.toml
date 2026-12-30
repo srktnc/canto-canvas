@@ -1,0 +1,11 @@
+[package]
+name = "canto-css"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CSS tokenization, declarations and selector matching for Canto Canvas"
+
+[dependencies]
+cssparser.workspace = true
+roxmltree.workspace = true
