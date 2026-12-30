@@ -1,6 +1,7 @@
 //! Optional local Rust and Markdown analysis. No server, network or workspace crawl.
-use super::{Document, Span, rust_syntax};
-use crate::paint::Color;
+use super::{Span, rust_syntax};
+use canto_editor::Document;
+use femtovg::Color;
 use pulldown_cmark::{Event, Parser as Markdown, Tag};
 use std::{
     collections::{BTreeSet, HashMap},

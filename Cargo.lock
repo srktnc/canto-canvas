@@ -686,6 +686,7 @@ dependencies = [
  "canto-render",
  "canto-runtime",
  "canto-shader",
+ "canto-syntax",
  "canto-terminal",
  "canto-text",
  "canto-theme",
@@ -701,7 +702,6 @@ dependencies = [
  "memmap2",
  "png",
  "pollster 0.4.0",
- "pulldown-cmark",
  "resvg",
  "rfd",
  "rgb",
@@ -710,8 +710,6 @@ dependencies = [
  "serde",
  "serde_json",
  "taffy",
- "tree-sitter",
- "tree-sitter-rust",
  "unicode-bidi",
  "unicode-properties",
  "unicode-segmentation",
@@ -728,6 +726,7 @@ name = "canto-cli"
 version = "1.0.0-rc.2"
 dependencies = [
  "canto-canvas",
+ "canto-lsp",
  "image",
  "roxmltree",
  "serde",
@@ -889,6 +888,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-lsp"
+version = "1.0.0-rc.2"
+dependencies = [
+ "roxmltree",
+ "serde_json",
+]
+
+[[package]]
 name = "canto-math"
 version = "1.0.0-rc.2"
 
@@ -1003,6 +1010,19 @@ dependencies = [
  "serde_json",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "canto-syntax"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-editor",
+ "femtovg",
+ "pulldown-cmark",
+ "serde_json",
+ "tree-sitter",
+ "tree-sitter-rust",
+ "unicode-segmentation",
 ]
 
 [[package]]

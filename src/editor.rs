@@ -5,9 +5,7 @@ mod view;
 pub use view::{Editor, Highlighter, Span, rust_syntax};
 
 #[cfg(feature = "code")]
-mod analysis;
-#[cfg(feature = "code")]
-pub use analysis::{Analysis, Language, Section};
+pub use canto_syntax::{Analysis, Language, Section};
 
 #[cfg(feature = "code")]
 mod workspace;

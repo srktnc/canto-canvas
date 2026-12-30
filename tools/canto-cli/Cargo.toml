@@ -11,6 +11,7 @@ name = "canto"
 path = "src/main.rs"
 
 [dependencies]
+canto-lsp.workspace = true
 canto-canvas.workspace = true
 image.workspace = true
 roxmltree.workspace = true

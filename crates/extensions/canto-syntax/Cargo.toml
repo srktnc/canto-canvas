@@ -1,0 +1,19 @@
+[package]
+name = "canto-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Line highlighting and optional incremental Rust and Markdown analysis"
+
+[dependencies]
+femtovg.workspace = true
+unicode-segmentation.workspace = true
+canto-editor = {workspace=true,optional=true}
+tree-sitter = {workspace=true,optional=true}
+tree-sitter-rust = {workspace=true,optional=true}
+pulldown-cmark = {workspace=true,optional=true}
+serde_json = {workspace=true,optional=true}
+
+[features]
+code = ["dep:canto-editor","dep:tree-sitter","dep:tree-sitter-rust","dep:pulldown-cmark","dep:serde_json"]
