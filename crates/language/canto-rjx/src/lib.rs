@@ -9,6 +9,8 @@ mod view;
 #[derive(Default)]
 struct Model {
     components: std::collections::BTreeSet<String>,
+    methods: BTreeMap<String, String>,
+    click_count: usize,
     states: std::collections::BTreeSet<String>,
     types: BTreeMap<String, String>,
     bindings: Bindings,
@@ -91,6 +93,37 @@ fn render(
         if attr.namespace().is_some() {
             return Err("namespaced attributes are unsupported".into());
         }
+        if attr.name() == "rjx-click" {
+            if tag != "Button" || node.has_attribute("on-click") {
+                return Err("@click requires a Button with no on-click".into());
+            }
+            model.click_count += 1;
+            let number = model.click_count;
+            if !node.has_attribute("id") {
+                write!(out, " id=\"rjx-button-{number}\"").unwrap();
+            }
+            let value = attr.value();
+            let event = if value.starts_with(|c: char| c.is_ascii_uppercase()) {
+                if value.starts_with("RjxClick") {
+                    return Err("reserved RJX event".into());
+                }
+                value.to_string()
+            } else {
+                let statements = if let Some(body) = model.methods.get(value) {
+                    body.clone()
+                } else {
+                    model.assign(value)?
+                };
+                let event = format!("RjxClick{number}");
+                model.bindings.handlers.insert(event.clone(), statements);
+                event
+            };
+            write!(out, " on-click=\"{}\"", escape(&event)).unwrap();
+            continue;
+        }
+        if attr.name() == "on-click" && attr.value().starts_with("RjxClick") {
+            return Err("reserved RJX event".into());
+        }
         write!(out, " {}=\"{}\"", attr.name(), escape(attr.value())).unwrap();
     }
     out.push('>');
@@ -160,6 +193,24 @@ fn parse_with(
         write!(out, "<Prop name=\"{key}\" type=\"{}\"/>", escape(kind)).unwrap();
         if model.types.insert(key.into(), kind.into()).is_some() {
             return Err(format!("duplicate field {key}"));
+        }
+        rest = remaining.trim_start();
+    }
+    while let Some(method) = rest.strip_prefix("fn ") {
+        let (head, body) = method.split_once('{').ok_or("missing method body")?;
+        let (body, remaining) = body.split_once('}').ok_or("unclosed method body")?;
+        let name = head
+            .trim()
+            .strip_suffix("(&mut self)")
+            .ok_or("expected fn name(&mut self)")?
+            .trim();
+        canto_parser::identifier(name)?;
+        if model
+            .methods
+            .insert(name.into(), model.assign(body.trim())?)
+            .is_some()
+        {
+            return Err(format!("duplicate method {name}"));
         }
         rest = remaining.trim_start();
     }
@@ -368,7 +419,8 @@ pub fn compile_components<B: Backend>(
         }
         if name == entry {
             bindings = model.bindings;
-        } else if !model.bindings.expressions.is_empty()
+        } else if !model.bindings.handlers.is_empty()
+            || !model.bindings.expressions.is_empty()
             || !model.bindings.predicates.is_empty()
             || !model.bindings.defaults.is_empty()
         {
@@ -391,4 +443,12 @@ fn component_inputs_are_bound_and_prefixed() {
     )
     .unwrap();
     assert!(xml.contains("<Include src=\"Card.ui\" prop-title=\"label\" prefix=\"first\"/>"));
+}
+
+#[test]
+fn counter_handlers_are_typed_and_props_are_read_only() {
+    let (_, model) = parse(include_str!("../Counter.rjx")).unwrap();
+    assert_eq!(model.bindings.handlers["RjxClick1"], "props.count += 1;");
+    assert_eq!(model.bindings.handlers["RjxClick2"], "props.count = 0;");
+    assert!(lower("component A{prop n:i32;view{<button @click={n += 1}/>}}").is_err());
 }

@@ -18,6 +18,7 @@ fn row_type(name: &str) -> String {
 #[derive(Default)]
 pub struct Bindings {
     pub predicates: BTreeMap<String, String>,
+    pub handlers: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, String>,
     pub expressions: BTreeMap<String, String>,
 }
@@ -474,6 +475,23 @@ pub fn generate_with<B: Backend>(
             writeln!(rust, "{prop}:{init},").unwrap();
         }
         rust.push_str("} } }\n");
+    }
+    if !bindings.handlers.is_empty() {
+        rust.push_str(
+            "pub fn dispatch(props:&mut Props,action:&::canto_canvas::ui::Action)->bool{\n",
+        );
+        if !code.initial.is_empty() {
+            rust.push_str("let changed=update(props,action);\n");
+        } else {
+            rust.push_str("let changed=false;\n");
+        }
+        rust.push_str("match event(action){\n");
+        for (event, body) in &bindings.handlers {
+            if code.events.contains_key(event) {
+                writeln!(rust, "Some(Event::{event})=>{{{body} true}},").unwrap();
+            }
+        }
+        rust.push_str("_=>changed,} }\n");
     }
     let (css, dependencies) = template.into_sources();
     Ok(Generated {

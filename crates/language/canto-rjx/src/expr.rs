@@ -105,3 +105,41 @@ fn type_checks_before_emission() {
         assert!(model.expression(bad).is_err());
     }
 }
+
+impl Model {
+    pub(super) fn assign(&self, body: &str) -> Result<String, String> {
+        let mut statements = String::new();
+        for statement in body.trim_end_matches(';').split(';') {
+            let (left, right) = statement
+                .split_once('=')
+                .ok_or("expected a state assignment")?;
+            let left = left.trim();
+            let (left, op) = if let Some(name) = left.strip_suffix('+') {
+                (name, "+=")
+            } else if let Some(name) = left.strip_suffix('-') {
+                (name, "-=")
+            } else {
+                (left, "=")
+            };
+            let left = left.trim();
+            let name = left.strip_prefix("self.").unwrap_or(left);
+            if !self.states.contains(name) {
+                return Err(format!("{name} is not mutable state"));
+            }
+            let ty = &self.types[name];
+            if op != "=" && matches!(ty.as_str(), "bool" | "String") {
+                return Err(format!("invalid {op} on {ty}"));
+            }
+            let value = right.trim();
+            let right = if ty == "bool"
+                && (value == format!("!{name}") || value == format!("!self.{name}"))
+            {
+                format!("!props.{name}")
+            } else {
+                literal(ty, value)?
+            };
+            statements.push_str(&format!("props.{name} {op} {right};"));
+        }
+        Ok(statements)
+    }
+}

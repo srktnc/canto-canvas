@@ -11,6 +11,11 @@ pub(super) fn attributes(view: &str) -> Result<String, String> {
                 result.push_str("&amp;");
                 continue;
             }
+            '@' if tag && input.starts_with("click") => {
+                result.push_str("rjx-click");
+                input = &input[5..];
+                continue;
+            }
             '<' => tag = true,
             '>' => tag = false,
             '"' | '\'' if tag => {
