@@ -1,6 +1,8 @@
 //! Local application state. The host owns navigation, plugin lifetimes and
 //! background work. No global registry, executor or window is required.
+mod plugins;
 use canto_core::reactive::{Effect, Scope, Signal, effect, signal};
+pub use plugins::Plugin;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     any::{Any, TypeId},
@@ -127,6 +129,7 @@ impl<R: Clone + PartialEq> Router<R> {
 /// borrow their parent, so a parent's teardown cannot run before its children.
 #[derive(Default)]
 pub struct Context<'a> {
+    installed: HashSet<String>,
     pub scope: Scope,
     services: HashMap<TypeId, Box<dyn Any>>,
     parent: Option<&'a Context<'a>>,

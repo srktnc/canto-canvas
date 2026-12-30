@@ -217,4 +217,27 @@ fn main() {
             c.selected = Some(0);
         }
     });
+    use canto_canvas::runtime::{Context, Plugin};
+    let plugins = [
+        Plugin {
+            id: "app",
+            requires: &["layout"],
+            install: |_| {},
+        },
+        Plugin {
+            id: "layout",
+            requires: &["tokens"],
+            install: |_| {},
+        },
+        Plugin {
+            id: "tokens",
+            requires: &[],
+            install: |_| {},
+        },
+    ];
+    sample("plugin_plan", || {
+        let mut ctx = Context::default();
+        ctx.install_plugins(&plugins).unwrap();
+        assert!(ctx.has_plugin("app"));
+    });
 }

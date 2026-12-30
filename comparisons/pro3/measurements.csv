@@ -7,3 +7,4 @@ phase,task,p50_ns,p95_ns
 362,preset,41,42
 363,indexed_pick_50k,3750,7625
 364,duplicate_keys,3875,3958
+365,plugin_plan,3083,3125
