@@ -227,3 +227,29 @@ fn retained_damage_matches_full_rgba_repaint() {
     let expected = render(&mut g, reference);
     assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn multiple_outputs_share_one_schedule() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut g = RenderGraph::new(&gpu, 65536);
+    let a = g.add([8, 8], Pass::List(DisplayList::default())).unwrap();
+    let layer = Layer {
+        source: a,
+        bounds: Rect::new(0., 0., 8., 8.),
+        opacity: 1.,
+    };
+    let b = g.add([8, 8], Pass::Composite(vec![layer])).unwrap();
+    let c = g.add([8, 8], Pass::Composite(vec![layer])).unwrap();
+    assert!(g.render_many(&[], 1., Duration::ZERO).is_err());
+    assert!(g.render_many(&[b, 99], 1., Duration::ZERO).is_err());
+    assert_eq!(
+        g.render_many(&[c, b, b], 1., Duration::ZERO).unwrap().drawn,
+        3
+    );
+    assert_eq!(g.schedule(), &[a, b, c]);
+    assert_eq!(
+        g.render_many(&[c, b], 1., Duration::ZERO).unwrap().reused,
+        3
+    );
+}

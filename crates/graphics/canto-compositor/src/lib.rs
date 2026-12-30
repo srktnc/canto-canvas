@@ -105,7 +105,7 @@ pub struct RenderGraph<V> {
     gpu: Gpu,
     nodes: Vec<Node<V>>,
     schedule: Vec<usize>,
-    scheduled_output: Option<usize>,
+    scheduled_outputs: Vec<usize>,
     revision: u64,
     format: wgpu::TextureFormat,
     bytes: u64,
@@ -132,7 +132,7 @@ impl<V: GraphView> RenderGraph<V> {
             },
             nodes: vec![],
             schedule: vec![],
-            scheduled_output: None,
+            scheduled_outputs: vec![],
             revision: 0,
             format: wgpu::TextureFormat::Rgba8Unorm,
             bytes: 0,
@@ -236,7 +236,7 @@ impl<V: GraphView> RenderGraph<V> {
     pub fn replace(&mut self, id: usize, pass: Pass<V>) -> Result<(), String> {
         self.check(&pass, id)?;
         let node = self.nodes.get_mut(id).ok_or("unknown render pass")?;
-        self.scheduled_output = None;
+        self.scheduled_outputs.clear();
         node.pass = pass;
         node.damage = Damage::Full;
         Ok(())
@@ -257,7 +257,7 @@ impl<V: GraphView> RenderGraph<V> {
             let old_visible = previous.visible(&node.target, self.scale);
             let new_visible = layer.visible(&node.target, self.scale);
             if old_visible != new_visible || (new_visible && previous.source != layer.source) {
-                self.scheduled_output = None;
+                self.scheduled_outputs.clear();
             }
             *previous = layer;
             if old_visible {
@@ -294,7 +294,7 @@ impl<V: GraphView> RenderGraph<V> {
         }
         self.bytes = 0;
         self.schedule.clear();
-        self.scheduled_output = None;
+        self.scheduled_outputs.clear();
         self.revision = 0;
     }
     /// Output time is absolute. Always invalidate dependents, including
@@ -305,6 +305,17 @@ impl<V: GraphView> RenderGraph<V> {
         scale: f32,
         time: Duration,
     ) -> Result<GraphStats, String> {
+        self.render_many(&[output], scale, time)
+    }
+
+    /// Render the union of reachable passes once, even for shared animated inputs.
+    pub fn render_many(
+        &mut self,
+        outputs: &[usize],
+        scale: f32,
+        time: Duration,
+    ) -> Result<GraphStats, String> {
+        let output = *outputs.iter().max().ok_or("no render outputs")?;
         if output >= self.nodes.len() || !scale.is_finite() || scale <= 0. {
             return Err("invalid output or scale".into());
         }
@@ -313,13 +324,15 @@ impl<V: GraphView> RenderGraph<V> {
                 node.damage = Damage::Full;
             }
             self.scale = scale;
-            self.scheduled_output = None;
+            self.scheduled_outputs.clear();
         }
-        if self.scheduled_output != Some(output) {
+        if self.scheduled_outputs != outputs {
             // The graph is topologically ordered. Collect reachable nodes once,
             // clearing the marks as we visit them so no full reset is needed.
             self.schedule.clear();
-            self.nodes[output].needed = true;
+            for &id in outputs {
+                self.nodes[id].needed = true;
+            }
             for i in (0..=output).rev() {
                 let (inputs, tail) = self.nodes.split_at_mut(i);
                 let n = &mut tail[0];
@@ -338,7 +351,8 @@ impl<V: GraphView> RenderGraph<V> {
                 }
             }
             self.schedule.reverse();
-            self.scheduled_output = Some(output);
+            self.scheduled_outputs.clear();
+            self.scheduled_outputs.extend_from_slice(outputs);
         }
         // Validate every fallible pass before writing any output. Otherwise
         // a bad sibling could leave a clean parent with an obsolete texture.
