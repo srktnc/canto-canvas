@@ -151,4 +151,18 @@ fn main() {
             Some("save_source")
         )
     });
+    let mut history = canto_canvas::application::History::new(vec![0u32; 1000], 16);
+    sample("transaction", || {
+        assert!(
+            history
+                .transaction(|v| {
+                    for n in v {
+                        *n += 1;
+                    }
+                    Ok::<_, ()>(())
+                })
+                .unwrap()
+        );
+        assert!(history.undo());
+    });
 }
