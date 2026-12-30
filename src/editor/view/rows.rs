@@ -295,3 +295,46 @@ fn multiple_editors_keep_independent_surfaces() {
         last = pixels;
     }
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn scaled_scroll_across_partial_and_aligned_rows() {
+    use crate::window::Gpu;
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let t = crate::shader::viewport(&gpu, &mut c, "scaled", 720, 480).unwrap();
+    let text: String = (0..60)
+        .map(|i| format!("let title = \"İstanbul\"; // editor {i}\n"))
+        .collect();
+    let mut cached = Editor::new(&text, true);
+    let mut direct = Editor::new(&text, true);
+    direct.font = Some(c.sans);
+    for (scale, top) in [
+        (1., 0.),
+        (1., 36.),
+        (2., 36.),
+        (2., 48.),
+        (2., 72.),
+        (2., 192.),
+        (2., 216.),
+        (2., 192.),
+    ] {
+        let mut render = |editor: &mut Editor| {
+            editor.highlight = Some(rust_syntax);
+            editor.line_numbers = true;
+            editor.focus = true;
+            editor.scroll_to_y(top);
+            c.frame(&gpu, &t, scale, |c, r| editor.draw(c, r));
+            canto_gpu::read_rgba(&gpu, &t).unwrap()
+        };
+        let a = render(&mut cached);
+        let b = render(&mut direct);
+        assert!(
+            a.iter().zip(&b).all(|(x, y)| x.abs_diff(*y) <= 1),
+            "scale={scale}, top={top}"
+        );
+        if scale == 2. && (top == 72. || top == 216.) {
+            assert_eq!(cached.painted_rows(), 1);
+        }
+    }
+}
