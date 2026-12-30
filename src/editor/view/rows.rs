@@ -53,7 +53,7 @@ impl Rows {
             .as_ref()
             .is_some_and(|s| s.matches(canvas, size, scale));
         if resize {
-            self.surface = Surface::new(canvas, size, scale, self.surface.take());
+            self.surface = Surface::new(canvas, size, scale);
         }
         let Some(surface) = &mut self.surface else {
             draw(canvas, &mut |i| Some(style(i, editor.document.line(i))));
@@ -108,7 +108,7 @@ impl Rows {
             }
         }
         if dirty > 0 {
-            surface.update(|c| {
+            surface.update(canvas, |c| {
                 let bg = Color::hex("111119");
                 if all {
                     c.vg.clear_rect(0, 0, size[0], size[1], bg);
@@ -184,5 +184,41 @@ fn retained_rows_match_uncached_editing() {
             .filter(|(a, b)| a.abs_diff(**b) > 1)
             .count();
         assert_eq!(diff, 0, "frame {frame}");
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn multiple_editors_keep_independent_surfaces() {
+    use crate::window::Gpu;
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut canvas = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut canvas, "two", 720, 480).unwrap();
+    let mut left = Editor::new(&"first\n".repeat(60), true);
+    let mut right = Editor::new(&"second\n".repeat(60), true);
+    let mut last = Vec::new();
+    for frame in 0..3 {
+        if frame == 2 {
+            left.document.insert("changed");
+        }
+        canvas.frame(&gpu, &target, 1., |c, _| {
+            left.draw(c, Rect::new(0., 0., 360., 480.));
+            right.draw(c, Rect::new(360., 0., 360., 480.));
+        });
+        let pixels = canto_gpu::read_rgba(&gpu, &target).unwrap();
+        if frame > 0 {
+            assert_eq!(right.painted_rows(), 0);
+            assert_eq!(left.painted_rows(), usize::from(frame == 2));
+            assert!(
+                pixels
+                    .as_chunks::<2880>()
+                    .0
+                    .iter()
+                    .zip(last.as_chunks::<2880>().0.iter())
+                    .all(|(a, b)| a[360 * 4..] == b[360 * 4..])
+            );
+            assert_eq!(pixels == last, frame == 1);
+        }
+        last = pixels;
     }
 }

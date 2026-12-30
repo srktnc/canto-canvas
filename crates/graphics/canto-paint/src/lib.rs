@@ -81,6 +81,7 @@ pub struct Canvas {
     builtin_sans: FontId,
     builtin_serif: FontId,
     identity: std::sync::Arc<()>,
+    surface_canvas: Option<Box<Canvas>>,
     surfaces: Vec<(std::sync::Weak<()>, femtovg::ImageId)>,
     pub serif: FontId,
     pub(crate) emoji: emoji::Cache,
@@ -131,6 +132,7 @@ impl Canvas {
             builtin_sans: sans,
             builtin_serif: serif,
             identity: Default::default(),
+            surface_canvas: None,
             surfaces: Vec::new(),
             serif,
             residency: Default::default(),
@@ -313,6 +315,9 @@ impl Canvas {
                 true
             }
         });
+        if self.surfaces.is_empty() {
+            self.surface_canvas = None;
+        }
         self.emoji.trim(&mut self.vg);
         let size = (w, h, scale.to_bits());
         if self.size != Some(size) {
