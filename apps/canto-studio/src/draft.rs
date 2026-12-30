@@ -195,6 +195,21 @@ impl Studio {
         }
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state.is_pressed()
+            && draft.tab == 1
+            && self.mods.alt_key()
+            && let Key::Named(key @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) = event.logical_key
+        {
+            let step = if self.mods.shift_key() { 10. } else { 1. };
+            let step = if key == NamedKey::ArrowDown {
+                -step
+            } else {
+                step
+            };
+            draft.step_css(step, self.assets.len());
+            return;
+        }
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state.is_pressed()
             && matches!(event.logical_key, Key::Named(NamedKey::F6))
             && let Some(id) = &draft.selected_id
             && let Some(range) = source::next_value(
@@ -394,4 +409,45 @@ fn probe_293_roundtrip() {
     draft.selected_id = draft.caret_layer();
     studio.apply_source();
     assert_eq!(studio.selected, 2);
+}
+
+impl Draft {
+    fn step_css(&mut self, delta: f32, assets: usize) {
+        let d = &mut self.editors[1].document;
+        let value = d.selected_text();
+        let unit = if value.ends_with("px") {
+            "px"
+        } else if value.ends_with('%') {
+            "%"
+        } else {
+            ""
+        };
+        let Ok(n) = value[..value.len() - unit.len()].parse::<f32>() else {
+            return;
+        };
+        if !n.is_finite() {
+            return;
+        }
+        let replacement = format!("{}{unit}", ((n + delta) * 100.).round() / 100.);
+        let start = d.selection().start;
+        d.insert(&replacement);
+        d.select(start..start + replacement.len());
+        self.refresh(assets);
+    }
+}
+#[test]
+fn probe_371_css_step() {
+    let mut d = Draft::new(&Project::default()).unwrap();
+    let src = &mut d.editors[1].document;
+    let i = src.text().find("border-radius: ").unwrap() + "border-radius: ".len();
+    let n = src.text()[i..].find(';').unwrap();
+    let old = src.text()[i..i + n - 2].parse::<f32>().unwrap();
+    src.select(i..i + n);
+    d.step_css(1., 0);
+    assert_eq!(
+        d.editors[1].document.selected_text(),
+        format!("{}px", old + 1.)
+    );
+    assert!(d.error.is_none(), "{:?}", d.error);
+    super::authoring::measure(371, "css_step_preview", || d.step_css(1., 0));
 }
