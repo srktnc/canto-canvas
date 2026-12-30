@@ -25,7 +25,7 @@ struct LabelRun {
     owner: std::sync::Weak<()>,
     scale: f32,
     size: f32,
-    color: Color,
+    spans: Vec<(Color, std::ops::Range<usize>)>,
     coords: Vec<i16>,
     glyphs: Vec<femtovg::PositionedGlyph>,
 }
@@ -126,13 +126,13 @@ impl DisplayList {
         };
         let scale = c.frame.as_ref().unwrap().scale;
         let (size, color) = (*size, *color);
-        // Cache only a leading fill group followed by uniformly painted labels.
+        // Cache only a leading fill group followed by same-size labels in contiguous color runs.
         // A custom fixed face has no axis coordinates. IDs are canvas-local.
         if labels.len() < 16
             || size * scale > 90.
             || !labels
                 .iter()
-                .all(|op| matches!(op,Op::Label(_,_,s,ink,_) if *s==size && *ink==color))
+                .all(|op| matches!(op,Op::Label(_,_,s,_,_) if *s==size))
             || (c.sans != c.builtin_sans
                 && !c
                     .vg
@@ -144,8 +144,9 @@ impl DisplayList {
         let mut paint = c.font(color, size, 500., false);
         paint.set_text_baseline(super::Baseline::Middle);
         let mut glyphs = Vec::new();
+        let mut spans: Vec<(Color, std::ops::Range<usize>)> = Vec::new();
         for item in labels {
-            let Op::Label(r, value, _, _, align) = item else {
+            let Op::Label(r, value, _, ink, align) = item else {
                 unreachable!()
             };
             paint.set_text_align(*align);
@@ -158,6 +159,7 @@ impl DisplayList {
             let Ok(layout) = c.vg.measure_text(x, cy, value, &paint) else {
                 return Prepared::General;
             };
+            let begin = glyphs.len();
             for g in layout.glyphs.into_iter().filter(|g| !g.c.is_control()) {
                 if g.font_id != c.sans || g.glyph_id == 0 || glyphs.len() >= 16384 {
                     return Prepared::General;
@@ -167,6 +169,15 @@ impl DisplayList {
                     y: g.y,
                     glyph_id: g.glyph_id,
                 });
+            }
+            if begin != glyphs.len() {
+                if let Some((prev, range)) = spans.last_mut()
+                    && prev == ink
+                {
+                    range.end = glyphs.len();
+                } else {
+                    spans.push((*ink, begin..glyphs.len()));
+                }
             }
         }
         if glyphs.is_empty() {
@@ -190,7 +201,7 @@ impl DisplayList {
             owner: Arc::downgrade(&c.identity),
             scale,
             size,
-            color,
+            spans,
             coords,
             glyphs,
         }))
@@ -208,9 +219,16 @@ impl DisplayList {
                 if run.prefix > 0 {
                     Self::paint_items(&self.items[..run.prefix], c);
                 }
-                let paint = c.font(run.color, run.size, 500., false);
-                c.vg.fill_glyph_run(c.sans, &run.coords, run.glyphs.iter().cloned(), &paint)
+                for (color, range) in &run.spans {
+                    let paint = c.font(*color, run.size, 500., false);
+                    c.vg.fill_glyph_run(
+                        c.sans,
+                        &run.coords,
+                        run.glyphs[range.clone()].iter().cloned(),
+                        &paint,
+                    )
                     .expect("text rendering");
+                }
                 return Ok(());
             }
             if let Prepared::Fills(id) = *prepared {
@@ -441,7 +459,7 @@ fn prepared_labels_match_vector_reference() {
             Rect::new(1.25, i as f32 * 24., 245., 22.),
             ["Inspector • Transform", "Çığ Şehir", "File 123"][i % 3],
             14.,
-            Color::rgba(220, 210, 180, 200),
+            Color::rgba(if i < 8 { 220 } else { 80 }, 210, 180, 200),
             [Align::Left, Align::Center, Align::Right][i % 3],
         );
     }
