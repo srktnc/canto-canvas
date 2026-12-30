@@ -276,15 +276,20 @@ impl Sheet {
                 },
             )
         });
-        let mut out = Vec::<(State, &Decl, usize)>::with_capacity(props.len());
-        for (state, d, layer, _) in props {
+        let mut out = Vec::<(State, &Decl, usize, bool)>::with_capacity(props.len());
+        for (state, d, layer, inline) in props {
             if d.value.len() == 1 && d.value[0].raw == "revert-layer" {
-                out.retain(|(s, v, l)| *s != state || v.name != d.name || *l != layer);
+                out.retain(|(s, v, l, local)| {
+                    *s != state
+                        || *l != layer
+                        || *local != inline
+                        || !super::wide::resets(&d.name, &v.name)
+                });
             } else {
-                out.push((state, d, layer));
+                out.push((state, d, layer, inline));
             }
         }
-        out.into_iter().map(|(s, d, _)| (s, d)).collect()
+        out.into_iter().map(|(s, d, _, _)| (s, d)).collect()
     }
 }
 

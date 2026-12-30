@@ -20,9 +20,49 @@ pub(super) fn inherited(k: &str) -> bool {
             | "user-select"
     )
 }
+fn edges(key: &str) -> Option<[&'static str; 4]> {
+    Some(match key {
+        "margin" => ["margin-top", "margin-right", "margin-bottom", "margin-left"],
+        "padding" => [
+            "padding-top",
+            "padding-right",
+            "padding-bottom",
+            "padding-left",
+        ],
+        "inset" => ["top", "right", "bottom", "left"],
+        _ => return None,
+    })
+}
+
+pub(super) fn resets(key: &str, other: &str) -> bool {
+    key == other
+        || edges(key).is_some_and(|names| names.contains(&other))
+        || (key == "all" && other != "direction" && !other.starts_with("--"))
+}
+
+// Record after variable and math substitution. A subsequent longhand replaces
+// its individual slot, including when a child inherits the whole shorthand.
+pub(super) fn remember_edges(style: &mut Style, key: &str, value: &str) {
+    let Some(names) = edges(key) else { return };
+    let mut words = value.split_whitespace();
+    let Some(top) = words.next() else { return };
+    let right = words.next().unwrap_or(top);
+    let bottom = words.next().unwrap_or(top);
+    let left = words.next().unwrap_or(right);
+    for (name, v) in names.into_iter().zip([top, right, bottom, left]) {
+        style.computed.insert(name.into(), v.into());
+    }
+}
+
 pub(super) fn resolve(value: String, key: &str, parent: Option<&Style>) -> Result<String, String> {
     match value.as_str() {
         "inherit" | "unset" | "revert" if value == "inherit" || inherited(key) => {
+            if let (Some(p), Some(names)) = (parent, edges(key)) {
+                let default = if key == "inset" { "auto" } else { "0" };
+                return Ok(names
+                    .map(|n| p.computed.get(n).map_or(default, String::as_str))
+                    .join(" "));
+            }
             if let Some(v) = parent.and_then(|p| p.computed.get(key)) {
                 return Ok(v.clone());
             }

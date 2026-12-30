@@ -443,6 +443,7 @@ impl Sheet {
                         }
                         return Err(message);
                     }
+                    wide::remember_edges(&mut s, k, v);
                     s.computed.insert(k.into(), v.into());
                 }
             }
