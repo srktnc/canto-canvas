@@ -108,4 +108,11 @@ fn main() {
             .is_some()
         );
     });
+    let mut track = canto_canvas::choreography::Timeline::default();
+    for i in 0..1000 {
+        track.key(i as f32 / 24., 0., "linear").unwrap();
+    }
+    sample("frame_grid", || {
+        black_box(track.clone().quantize(60.).unwrap());
+    });
 }
