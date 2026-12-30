@@ -11,6 +11,11 @@ pub(super) fn attributes(view: &str) -> Result<String, String> {
                 result.push_str("&amp;");
                 continue;
             }
+            'b' if tag && input.starts_with("ind:") && result.ends_with(char::is_whitespace) => {
+                result.push_str("bind-");
+                input = &input[4..];
+                continue;
+            }
             '@' if tag && input.starts_with("click") => {
                 result.push_str("rjx-click");
                 input = &input[5..];

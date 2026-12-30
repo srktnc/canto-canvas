@@ -99,6 +99,23 @@ fn render(
         if attr.namespace().is_some() {
             return Err("namespaced attributes are unsupported".into());
         }
+        if let Some(kind) = attr.name().strip_prefix("bind-") {
+            let field = attr.value();
+            let expected = match (tag, kind) {
+                ("Slider", "value") => "f32",
+                ("Button", "checked") => "bool",
+                _ => return Err(format!("unsupported binding {} on {tag}", attr.name())),
+            };
+            if !node.has_attribute("id")
+                || !model.states.contains(field)
+                || model.types[field] != expected
+            {
+                return Err(format!(
+                    "{} requires id and mutable {expected} state",
+                    attr.name()
+                ));
+            }
+        }
         if attr.name() == "rjx-click" {
             if tag != "Button" || node.has_attribute("on-click") {
                 return Err("@click requires a Button with no on-click".into());
@@ -503,4 +520,13 @@ fn ordered_computations_are_immutable_and_typed() {
     assert_eq!(m.bindings.predicates["!show"], "!rjx_computed_show");
     assert!(lower(&source.replace("n+2", "total+2")).is_err());
     assert!(m.assign("total=3").is_err());
+}
+
+#[test]
+fn controlled_inputs_require_mutable_fields_and_ids() {
+    let src = "component A {state x:f32=0.25;state on:bool=false;view{<div><Slider id='gain' bind:value={x}/><button id='mute' bind:checked={on}>Mute</button></div>}}";
+    let xml = lower(src).unwrap();
+    assert!(xml.contains("bind-value=\"x\""));
+    assert!(lower(&src.replace("state x", "prop x")).is_err());
+    assert!(lower(&src.replace("checked={on}", "checked={x}")).is_err());
 }
