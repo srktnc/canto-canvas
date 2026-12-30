@@ -165,4 +165,18 @@ fn main() {
         );
         assert!(history.undo());
     });
+    let mut level = 1.;
+    let mut property = Property {
+        id: 1,
+        label: "Level",
+        field: Field::Scalar(&mut level, 0.0..=1.),
+    };
+    sample("preset", || {
+        tick = !tick;
+        black_box(
+            property
+                .set_value(PropertyValue::Scalar(if tick { 1. } else { 0. }))
+                .unwrap(),
+        );
+    });
 }

@@ -262,3 +262,39 @@ fn mixed_inspector_rejects_stale_entries() {
     assert_eq!(check(&[0, 1]).unwrap(), None);
     assert!(check(&[0, 1, 3]).is_err());
 }
+
+impl Property<'_> {
+    /// Restore a typed inspector value or apply a validated preset. Read-only,
+    /// mismatched and out-of-range fields are left untouched.
+    pub fn set_value(&mut self, next: PropertyValue) -> Result<bool, String> {
+        fn set<T: PartialEq>(v: &mut T, next: T) -> bool {
+            if *v == next {
+                return false;
+            }
+            *v = next;
+            true
+        }
+        match (&mut self.field, next) {
+            (Field::Toggle(v), PropertyValue::Toggle(b)) => Ok(set(*v, b)),
+            (Field::Integer(v, r), PropertyValue::Integer(n)) if r.contains(&n) => Ok(set(*v, n)),
+            (Field::Scalar(v, r), PropertyValue::Scalar(x)) if x.is_finite() && r.contains(&x) => {
+                Ok(set(*v, x))
+            }
+            (Field::Choice(v, opts), PropertyValue::Choice(i)) if i < opts.len() => Ok(set(*v, i)),
+            _ => Err(format!("invalid preset for {}", self.label)),
+        }
+    }
+}
+#[test]
+fn reject_invalid_inspector_presets() {
+    let mut x = 1.;
+    let mut field = Property {
+        id: 42,
+        label: "Opacity",
+        field: Field::Scalar(&mut x, 0.0..=1.),
+    };
+    assert_eq!(field.set_value(PropertyValue::Scalar(0.25)), Ok(true));
+    assert!(field.set_value(PropertyValue::Scalar(f32::NAN)).is_err());
+    assert!(field.set_value(PropertyValue::Integer(1)).is_err());
+    assert_eq!(x, 0.25);
+}
