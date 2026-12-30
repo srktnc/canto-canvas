@@ -845,7 +845,7 @@ pub mod data;
 pub mod graph;
 
 mod docking;
-pub use docking::{DockLayout, DockWindows, Placement};
+pub use docking::{DockDrag, DockLayout, DockWindows, Placement};
 
 #[test]
 #[ignore = "requires a GPU"]

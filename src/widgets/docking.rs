@@ -235,3 +235,117 @@ impl Panel<'_> {
         }
     }
 }
+
+/// Transfer data owned by the host for the lifetime of one native drag.
+/// Drop it to cancel. A drop rechecks the current layout.
+#[derive(Clone, Copy)]
+pub struct DockDrag {
+    source: usize,
+    tab: usize,
+}
+impl Widgets {
+    /// Call on the source after a cursor move, before native capture changes.
+    pub fn dock_drag(&self, id: u64, slot: usize, tab_count: usize) -> Option<DockDrag> {
+        let (key, tab) = self.down?;
+        let distance =
+            (self.pointer.0 - self.pressed_at.0).hypot(self.pointer.1 - self.pressed_at.1);
+        (key == id && tab < tab_count && distance > 4.).then_some(DockDrag { source: slot, tab })
+    }
+    /// Supply destination-local logical coordinates on hover and release.
+    /// Uses the destination's last hit map, including its split stack bounds.
+    pub fn receive_tab(
+        &mut self,
+        id: u64,
+        destination: usize,
+        windows: &mut DockWindows,
+        drag: DockDrag,
+        point: (f32, f32),
+        released: bool,
+    ) -> bool {
+        self.dock_preview = None;
+        if destination == drag.source {
+            return false;
+        }
+        let Some(hit) = self
+            .hits
+            .iter()
+            .rev()
+            .find(|h| h.key.0 == id && contains(h.bounds, point))
+        else {
+            return false;
+        };
+        let r = hit.bounds;
+        let part = hit.key.1;
+        let (tab, placement, rect) = if part > usize::MAX / 2 {
+            let dx = (point.0 - r.x) / r.w;
+            let dy = (point.1 - r.y) / r.h;
+            let edge = if dx < 0.2 {
+                Some(Dock::Left)
+            } else if dx > 0.8 {
+                Some(Dock::Right)
+            } else if dy < 0.2 {
+                Some(Dock::Top)
+            } else if dy > 0.8 {
+                Some(Dock::Bottom)
+            } else {
+                None
+            };
+            match edge {
+                Some(edge) => (
+                    usize::MAX - part,
+                    Placement::Split(edge, 0.5),
+                    edge.parts(r, 0.5).0,
+                ),
+                None => (usize::MAX - part, Placement::After, r),
+            }
+        } else {
+            let after = point.0 > r.center().0;
+            (
+                part,
+                if after {
+                    Placement::After
+                } else {
+                    Placement::Before
+                },
+                Rect::new(if after { r.x + r.w - 4. } else { r.x }, r.y, 4., r.h),
+            )
+        };
+        let transfer = |w: &mut DockWindows| {
+            w.transfer(drag.source, destination, drag.tab, Some((tab, placement)))
+        };
+        if released {
+            return transfer(windows);
+        }
+        if !transfer(&mut windows.clone()) {
+            return false;
+        }
+        self.dock_preview = Some(rect);
+        true
+    }
+}
+#[test]
+fn cross_window_drop_preview_and_release() {
+    let mut w = DockWindows::new(3);
+    assert!(w.transfer(0, 1, 2, None));
+    let mut source = Widgets::default();
+    let mut dest = Widgets::default();
+    source.hits.push(Hit {
+        key: (1, 1),
+        bounds: Rect::new(0., 0., 120., 30.),
+    });
+    dest.hits.push(Hit {
+        key: (9, usize::MAX - 2),
+        bounds: Rect::new(0., 30., 400., 300.),
+    });
+    source.pointer(10., 10., Pointer::Down);
+    assert!(source.dock_drag(1, 0, 3).is_none());
+    source.pointer(24., 10., Pointer::Move);
+    let drag = source.dock_drag(1, 0, 3).unwrap();
+    let old = w.clone();
+    assert!(dest.receive_tab(9, 1, &mut w, drag, (30., 60.), false));
+    assert!(dest.dock_preview.unwrap().w < 200.);
+    assert_eq!(w, old);
+    assert!(dest.receive_tab(9, 1, &mut w, drag, (30., 60.), true));
+    assert!(!dest.receive_tab(9, 1, &mut w, drag, (30., 60.), true));
+    assert!(DockWindows::from_json(&w.to_json(), 3).is_ok());
+}

@@ -214,6 +214,30 @@ impl DockWindows {
         }
         Ok(workspace)
     }
+    /// Recover a saved workspace after one or more native windows disappeared.
+    /// Fold unavailable layouts into the first live slot without discarding tabs.
+    /// Malformed saves are rejected, leaving the caller's current layout intact.
+    pub fn restore_slots(source: &str, count: usize, live: &[usize]) -> Result<Self, String> {
+        let &home = live.first().ok_or("no live dock windows")?;
+        let mut result = Self::from_json(source, count)?;
+        let missing: Vec<_> = result
+            .layouts
+            .keys()
+            .copied()
+            .filter(|id| !live.contains(id))
+            .collect();
+        for id in missing {
+            if result.layouts.contains_key(&home) {
+                if !result.merge(id, home, Dock::Right, 0.4) {
+                    return Err("cannot recover dock slot".into());
+                }
+            } else {
+                let layout = result.layouts.remove(&id).unwrap();
+                result.layouts.insert(home, layout);
+            }
+        }
+        Ok(result)
+    }
     /// Move a tab to another window. Pass no destination anchor only when
     /// starting an empty window. The final tab removes its previous window slot.
     pub fn transfer(
@@ -391,4 +415,19 @@ mod tests {
         assert!(d.float(1, Rect::new(1., 2., 3., 4.)));
         assert!(!d.float(0, Rect::new(1., 2., 3., 4.)));
     }
+}
+
+#[test]
+fn recover_unavailable_native_slots() {
+    let mut w = DockWindows::new(4);
+    assert!(w.transfer(0, 1, 2, None));
+    assert!(w.transfer(0, 2, 3, None));
+    let saved = w.to_json();
+    for slots in [&[3][..], &[1, 0][..]] {
+        let restored = DockWindows::restore_slots(&saved, 4, slots).unwrap();
+        assert!(restored.layouts.keys().all(|id| slots.contains(id)));
+        assert!(DockWindows::from_json(&restored.to_json(), 4).is_ok());
+    }
+    assert!(DockWindows::restore_slots(&saved, 4, &[]).is_err());
+    assert!(DockWindows::restore_slots(&saved, 3, &[1]).is_err());
 }
