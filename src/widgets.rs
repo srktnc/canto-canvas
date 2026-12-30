@@ -111,6 +111,39 @@ impl Widgets {
         }
         under.is_some() || self.drag.is_some()
     }
+    /// Enumerate visible targets for a host accessibility tree. The host
+    /// supplies role and label from its model. Bounds are logical pixels.
+    /// A popup temporarily excludes targets outside its control.
+    pub fn targets(&self) -> impl Iterator<Item = (u64, usize, Rect, bool)> + '_ {
+        self.hits
+            .iter()
+            .filter(|hit| self.popup.is_none_or(|id| hit.key.0 == id))
+            .map(|hit| {
+                (
+                    hit.key.0,
+                    hit.key.1,
+                    hit.bounds,
+                    self.focus == Some(hit.key),
+                )
+            })
+    }
+
+    /// Route an accessibility focus or default action through the keyboard
+    /// path. A stale target cannot activate a replacement outside the popup.
+    pub fn focus_target(&mut self, id: u64, part: usize, activate: bool) -> bool {
+        if !self.targets().any(|(key, n, _, _)| (key, n) == (id, part)) {
+            return false;
+        }
+        self.focus = Some((id, part));
+        self.down = None;
+        self.drag = None;
+        self.step = 0;
+        self.click = activate.then_some((id, part));
+        if self.popup == Some(id) && part > 0 {
+            self.highlight = part - 1;
+        }
+        true
+    }
     pub fn focused(&self) -> Option<u64> {
         self.focus.map(|v| v.0)
     }
@@ -176,7 +209,8 @@ impl Widgets {
             return true;
         }
         match key {
-            NamedKey::Tab => self.next_focus(),
+            NamedKey::Tab if !self.hits.is_empty() => self.next_focus(),
+            NamedKey::Tab => return false,
             NamedKey::Escape => self.clear_focus(),
             NamedKey::Enter | NamedKey::Space if self.focus.is_some() && !repeat => {
                 self.click = self.focus
@@ -276,6 +310,11 @@ impl Widgets {
         };
         let output = draw(&mut panel);
         panel.overlays();
+        if let Some(focus) = self.focus
+            && !self.hits.iter().any(|h| h.key == focus)
+        {
+            self.focus = None;
+        }
         self.drag = None;
         self.click = None;
         self.step = 0;
@@ -752,6 +791,29 @@ impl Panel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn accessible_targets_obey_modal_and_keyboard_order() {
+        let mut w = Widgets::default();
+        assert!(!w.key(NamedKey::Tab, false, false));
+        for key in [(1, 0), (2, 0), (2, 1), (2, 2)] {
+            w.hits.push(Hit {
+                key,
+                bounds: Rect::new(0., 0., 20., 20.),
+            });
+        }
+        w.popup = Some(2);
+        w.menu_len = 2;
+        assert_eq!(w.targets().count(), 3);
+        assert!(!w.focus_target(1, 0, true));
+        assert!(w.focus_target(2, 2, false));
+        assert_eq!(w.highlight, 1);
+        assert!(w.key(NamedKey::Enter, false, false));
+        assert_eq!(w.click, Some((2, 2)));
+        assert!(w.key(NamedKey::Escape, false, false));
+        assert!(!w.focus_target(2, 2, true));
+        assert!(w.focus_target(1, 0, true));
+        assert_eq!(w.click, Some((1, 0)));
+    }
     #[test]
     fn routing_respects_topmost_hit_release_bounds_and_keyboard_order() {
         let mut w = Widgets::default();
