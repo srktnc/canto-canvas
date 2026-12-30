@@ -3,3 +3,4 @@ phase,operation,median_ns,p95_ns
 288,drop_and_undo,55829375,58213416
 289,hierarchy_up_down,8250,8459
 290,apply_appearance_128,1750,1750
+291,css_value_navigation,94208,97375

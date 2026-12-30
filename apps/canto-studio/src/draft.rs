@@ -193,6 +193,26 @@ impl Studio {
             draft.editors[draft.tab].focus(w, true);
             return;
         }
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state.is_pressed()
+            && matches!(event.logical_key, Key::Named(NamedKey::F6))
+            && let Some(id) = &draft.selected_id
+            && let Some(range) = source::next_value(
+                draft.editors[1].document.text(),
+                id,
+                draft.editors[1].document.selection().end,
+            )
+        {
+            if draft.tab != 1 {
+                draft.editors[0].focus(w, false);
+            }
+            draft.tab = 1;
+            let css = &mut draft.editors[1];
+            css.document.select(range);
+            css.reveal_caret();
+            css.focus(w, true);
+            return;
+        }
         let active = &mut draft.editors[draft.tab];
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state.is_pressed()

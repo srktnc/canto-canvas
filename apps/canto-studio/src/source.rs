@@ -479,3 +479,31 @@ mod tests {
         assert!(Project::from_sources("<Window><Box><Text/></Box></Window>", css).is_err());
     }
 }
+
+/// Values borrow the original CSS source, including all multibyte offsets.
+pub fn next_value(css: &str, id: &str, after: usize) -> Option<std::ops::Range<usize>> {
+    let rules = blocks(css).ok()?;
+    let body = rules.get(format!("#{id}").as_str())?;
+    let fields = declarations(body).ok()?;
+    let spans = fields.values().map(|value| {
+        let offset = value.as_ptr() as usize - css.as_ptr() as usize;
+        offset..offset + value.len()
+    });
+    spans.min_by_key(|r| (r.start < after, r.start))
+}
+
+#[test]
+fn probe_291_css_values() {
+    let css = "/* 🎨 */ #title2 { color: blue; } #title { width: 45px; color: red; }";
+    let width = next_value(css, "title", 0).unwrap();
+    assert_eq!(&css[width.clone()], "45px");
+    let color = next_value(css, "title", width.end).unwrap();
+    assert_eq!(&css[color.clone()], "red");
+    assert_eq!(next_value(css, "title", color.end), Some(width));
+    assert!(next_value(css, "missing", 0).is_none());
+    let (_, css) = Project::default().source();
+    assert!(next_value(&css, "layer3", 0).is_some());
+    super::authoring::measure(291, "css_value_navigation", || {
+        next_value(&css, "layer3", 0)
+    });
+}

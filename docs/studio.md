@@ -176,3 +176,5 @@ Drag a layer name onto another row in the flat layer list to take its stack posi
 Alt+Up expands selection to the nearest containing group. Alt+Down descends toward the original primary layer. Navigation expands the corresponding branch without adding history entries.
 
 F4 samples the primary layer’s appearance. F5 applies it to the entire selection as one undoable edit. Text, image and shape layers require a matching source kind. Position, content, links and animation keys stay intact.
+
+In Source, click an element in the preview. F6 selects the next CSS value in its ID rule and wraps at the end. Type to replace the selected value. Invalid drafts keep the last valid preview.

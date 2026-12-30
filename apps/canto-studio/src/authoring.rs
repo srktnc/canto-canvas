@@ -2,7 +2,7 @@
 use super::*;
 
 #[cfg(test)]
-fn measure<T>(phase: u16, label: &str, mut operation: impl FnMut() -> T) {
+pub(super) fn measure<T>(phase: u16, label: &str, mut operation: impl FnMut() -> T) {
     let mut samples = Vec::with_capacity(31);
     for i in 0..35 {
         let start = Instant::now();
