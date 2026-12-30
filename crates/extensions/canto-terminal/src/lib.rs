@@ -124,3 +124,120 @@ fn read_ansi_on_a_real_pty() {
     }
     panic!("missing terminal output")
 }
+
+pub use vt100::{Color as TerminalColor, Screen};
+/// Half-open cell endpoints (row, column) at a particular scrollback offset.
+/// Valid until output, scrollback eviction or a resize changes the content.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TerminalSelection {
+    pub offset: usize,
+    pub start: (u16, u16),
+    pub end: (u16, u16),
+}
+impl TerminalSelection {
+    pub fn text(&self, screen: &Screen) -> Option<String> {
+        let (h, w) = screen.size();
+        if self.offset != screen.scrollback()
+            || [self.start, self.end]
+                .iter()
+                .any(|&(y, x)| y >= h.get() || x > w.get())
+        {
+            return None;
+        }
+        let ((a, b), (c, d)) = (self.start.min(self.end), self.start.max(self.end));
+        Some(screen.contents_between(a, b, c, d))
+    }
+    pub fn contains(&self, row: u16, col: u16) -> bool {
+        (self.start.min(self.end)..self.start.max(self.end)).contains(&(row, col))
+    }
+}
+impl Terminal {
+    /// Search physical rows newest first. Select a result with scroll_to(hit.offset).
+    pub fn search(&mut self, needle: &str, limit: usize) -> Vec<TerminalSelection> {
+        search(self.vt.screen_mut(), needle, limit)
+    }
+    /// A completed process can still have unread output. Continue polling to drain it.
+    pub fn exit_code(&mut self) -> std::io::Result<Option<u32>> {
+        self.child.try_wait().map(|s| s.map(|v| v.exit_code()))
+    }
+    pub fn clear_scrollback(&mut self) {
+        self.vt.screen_mut().clear_scrollback();
+    }
+}
+fn search(screen: &mut Screen, needle: &str, limit: usize) -> Vec<TerminalSelection> {
+    let mut hits = Vec::new();
+    if needle.is_empty() || limit == 0 {
+        return hits;
+    }
+    let original = screen.scrollback();
+    let (rows, cols) = screen.size();
+    let mut offset = 0;
+    let mut count = usize::from(rows.get());
+    'pages: loop {
+        screen.set_scrollback(offset);
+        for row in (0..count as u16).rev() {
+            let mut text = String::new();
+            let mut map = Vec::new();
+            for col in 0..cols.get() {
+                let cell = screen.cell(row, col).unwrap();
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                let start = text.len();
+                if cell.has_contents() {
+                    text.push_str(cell.contents())
+                } else {
+                    text.push(' ')
+                }
+                map.resize(
+                    text.len(),
+                    (
+                        col,
+                        col.saturating_add(if cell.is_wide() { 2 } else { 1 })
+                            .min(cols.get()),
+                    ),
+                );
+                debug_assert!(text.len() > start);
+            }
+            for (pos, _) in text.rmatch_indices(needle) {
+                hits.push(TerminalSelection {
+                    offset,
+                    start: (row, map[pos].0),
+                    end: (row, map[pos + needle.len() - 1].1),
+                });
+                if hits.len() == limit {
+                    break 'pages;
+                }
+            }
+        }
+        count = (screen.scrollback_len() - offset).min(usize::from(rows.get()));
+        if count == 0 {
+            break;
+        }
+        offset += count;
+    }
+    screen.set_scrollback(original);
+    hits
+}
+#[test]
+fn search_scrollback_preserves_view_and_wide_cell_bounds() {
+    let mut vt = vt100::Parser::new(
+        NonZeroU16::new(3).unwrap(),
+        NonZeroU16::new(16).unwrap(),
+        20,
+    );
+    vt.process("古 first\r\nsecond\r\nthird\r\nfourth\r\nfifth\r\nsixth\r\n古 last".as_bytes());
+    let screen = vt.screen_mut();
+    screen.set_scrollback(1);
+    let hits = search(screen, "古", 4);
+    assert_eq!(screen.scrollback(), 1);
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].offset, 0);
+    for hit in hits {
+        assert_eq!(hit.end.1, 2);
+        screen.set_scrollback(hit.offset);
+        assert_eq!(hit.text(screen).as_deref(), Some("古"));
+    }
+    let first = search(screen, "first", 1)[0];
+    assert_eq!(first.start.1, 3);
+}
