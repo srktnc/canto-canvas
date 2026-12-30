@@ -170,3 +170,5 @@ draft clears the original summary. Apply creates one undo checkpoint.
 ## Advanced authoring
 
 Hold Shift while dragging the resize handle to preserve the starting aspect ratio. Both dimensions remain at least eight board units.
+
+Drag a layer name onto another row in the flat layer list to take its stack position. The outlined row shows the destination. Dropping outside the list or pressing Escape cancels the drag. Group membership is preserved.

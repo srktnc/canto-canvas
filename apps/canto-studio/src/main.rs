@@ -739,7 +739,7 @@ impl Studio {
         let dy = self.pointer.1 - d.origin.1;
         let (x, y) = (dx / self.zoom, dy / self.zoom);
         let r = d.initial;
-        if d.tool.inserts() || matches!(d.tool, Tool::Marquee) {
+        if d.tool.inserts() || matches!(d.tool, Tool::Marquee | Tool::Select(_)) {
             return;
         }
         if let Tool::KeyAt(original) = d.tool {
@@ -1041,7 +1041,15 @@ impl Scene for App {
                         && (!matches!(t, Tool::Move | Tool::Resize)
                             || inside(s.viewport, s.pointer))
                 }) {
-                    if tool.inserts() {
+                    if matches!(tool, Tool::Select(_)) && !s.mods.shift_key() && !s.library {
+                        s.click(&mut self.canvas, tool);
+                        s.drag = Some(Drag {
+                            tool,
+                            origin: s.pointer,
+                            initial: Rect::default(),
+                            value: 0.,
+                        });
+                    } else if tool.inserts() {
                         s.drag = Some(Drag {
                             tool,
                             origin: s.pointer,
@@ -1137,7 +1145,7 @@ impl Scene for App {
                     Key::Named(NamedKey::Space) => s.start(),
                     Key::Named(NamedKey::Escape)
                         if s.drag.is_some_and(|d| {
-                            d.tool.inserts() || matches!(d.tool, Tool::Marquee)
+                            d.tool.inserts() || matches!(d.tool, Tool::Marquee | Tool::Select(_))
                         }) =>
                     {
                         s.drag = None

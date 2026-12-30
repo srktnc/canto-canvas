@@ -39,3 +39,49 @@ fn probe_287_resize() {
             .sum::<f32>()
     });
 }
+
+impl Studio {
+    /// A drop takes the destination layer's stack index, not its group.
+    pub fn drop_layer(&mut self, from: usize) {
+        let Some(to) = self
+            .targets
+            .iter()
+            .rev()
+            .find_map(|(bounds, tool)| match tool {
+                Tool::Select(to) if inside(*bounds, self.pointer) => Some(*to),
+                _ => None,
+            })
+        else {
+            return;
+        };
+        if from == to || from >= self.project.layers.len() || to >= self.project.layers.len() {
+            return;
+        }
+        self.checkpoint();
+        let layer = self.project.layers.remove(from);
+        self.project.layers.insert(to, layer);
+        self.select(to);
+        self.rebuild();
+    }
+}
+
+#[test]
+fn probe_288_stack_drop() {
+    let mut s = Studio::new();
+    let original = s.project.source();
+    s.targets
+        .push((Rect::new(0., 0., 80., 30.), Tool::Select(2)));
+    s.pointer = (10., 10.);
+    s.drop_layer(0);
+    assert_eq!(s.selected, 2);
+    s.restore(true);
+    assert_eq!(s.project.source(), original);
+    s.pointer = (100., 10.);
+    s.drop_layer(0);
+    assert!(s.undo.is_empty());
+    s.pointer = (10., 10.);
+    measure(288, "drop_and_undo", || {
+        s.drop_layer(0);
+        s.restore(true);
+    });
+}
