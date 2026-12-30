@@ -17,7 +17,7 @@ impl IndirectTiles {
         let bytes = std::mem::size_of_val(tiles) as u64;
         if tiles.is_empty()
             || bytes > limits.max_buffer_size
-            || bytes > u64::from(limits.max_storage_buffer_binding_size)
+            || bytes > limits.max_storage_buffer_binding_size
             || limits.max_storage_buffers_per_shader_stage < 3
             || limits.max_compute_invocations_per_workgroup < 64
             || limits.max_compute_workgroup_size_x < 64
