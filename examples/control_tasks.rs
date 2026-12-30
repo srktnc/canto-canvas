@@ -82,4 +82,19 @@ fn main() {
     let mut doc = canto_canvas::editor::Document::new(&"    let a = 1;\n".repeat(100), true);
     doc.select_all();
     sample("comment_lines", || assert!(doc.toggle_line_comment("//")));
+    let mut graph = graph::Graph::default();
+    for i in 1..=3 {
+        graph.nodes.insert(
+            i,
+            graph::Node {
+                title: String::new(),
+                at: [0.; 2],
+            },
+        );
+    }
+    sample("wire_insert", || {
+        assert!(graph.connect(1, 2));
+        assert!(graph.insert_on_wire(2, 3));
+        graph.disconnect(3);
+    });
 }

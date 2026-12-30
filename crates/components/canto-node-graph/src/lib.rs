@@ -501,3 +501,45 @@ fn dense_lines_preserve_extrema_and_raw_picking() {
     assert_eq!(plot.line_at(bounds, 1.05), Some((105, 0.)));
     assert_eq!(plot.line_at(bounds, 101.), None);
 }
+
+impl Graph {
+    /// Insert an isolated node in an existing wire. Validate both endpoints
+    /// before changing either connection.
+    pub fn insert_on_wire(&mut self, destination: u64, node: u64) -> bool {
+        let Some(source) = self.source(destination) else {
+            return false;
+        };
+        if !self.nodes.contains_key(&node)
+            || !self.nodes.contains_key(&destination)
+            || !self.nodes.contains_key(&source)
+            || self.links.contains_key(&node)
+            || self.links.values().any(|&n| n == node)
+        {
+            return false;
+        }
+        self.links.insert(node, source);
+        self.links.insert(destination, node);
+        true
+    }
+    pub fn disconnect(&mut self, destination: u64) -> Option<u64> {
+        self.links.remove(&destination)
+    }
+}
+#[test]
+fn wire_insert_rejects_attached_nodes_atomically() {
+    let mut g = Graph::default();
+    for i in 1..=3 {
+        g.nodes.insert(
+            i,
+            Node {
+                title: String::new(),
+                at: [0.; 2],
+            },
+        );
+    }
+    assert!(g.connect(1, 2));
+    assert!(!g.insert_on_wire(2, 1));
+    assert!(g.insert_on_wire(2, 3));
+    assert_eq!(g.source(3), Some(1));
+    assert_eq!(g.disconnect(2), Some(3));
+}
