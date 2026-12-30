@@ -5,10 +5,13 @@ use canto_compiler::{Backend, Generated, vocabulary::TAGS};
 use std::{collections::BTreeMap, fmt::Write};
 mod ast;
 mod expr;
+mod types;
 mod view;
 
 #[derive(Default)]
 struct Model {
+    records: BTreeMap<String, BTreeMap<String, String>>,
+    enums: std::collections::BTreeSet<String>,
     components: std::collections::BTreeSet<String>,
     methods: BTreeMap<String, String>,
     click_count: usize,
@@ -161,7 +164,7 @@ fn parse_with(
         return Err("expected an uppercase component name".into());
     }
     let mut out = String::from("<Component>");
-    let mut rest = body;
+    let mut rest = model.declarations(body)?;
     while let Some((keyword, next)) = rest
         .split_once(char::is_whitespace)
         .filter(|(k, _)| matches!(*k, "prop" | "state"))
@@ -185,13 +188,7 @@ fn parse_with(
                 .defaults
                 .insert(key.into(), expr::literal(kind, value)?);
         }
-        if !matches!(
-            kind,
-            "String" | "i32" | "f32" | "u32" | "usize" | "bool" | "Vec<String>"
-        ) {
-            return Err(format!("unsupported RJX prop type {kind:?}"));
-        }
-        write!(out, "<Prop name=\"{key}\" type=\"{}\"/>", escape(kind)).unwrap();
+        model.emit_field(key, kind, &mut out)?;
         if model.types.insert(key.into(), kind.into()).is_some() {
             return Err(format!("duplicate field {key}"));
         }
@@ -330,7 +327,7 @@ fn children(
                 .ok_or("expected for item in &items")?;
             let list = list.trim_start_matches('&');
             canto_parser::identifier(item)?;
-            if model.types.get(list).map(String::as_str) != Some("Vec<String>") {
+            if !model.types.get(list).is_some_and(|t| t.starts_with("Vec<")) {
                 return Err(format!("expected Vec<String> prop {list}"));
             }
             directive = format!(" each=\"{item} in {list}\"");
@@ -405,7 +402,8 @@ pub fn compile_components<B: Backend>(
         }
         if name == entry {
             bindings = model.bindings;
-        } else if !model.bindings.handlers.is_empty()
+        } else if !model.bindings.declarations.is_empty()
+            || !model.bindings.handlers.is_empty()
             || !model.bindings.expressions.is_empty()
             || !model.bindings.predicates.is_empty()
             || !model.bindings.defaults.is_empty()

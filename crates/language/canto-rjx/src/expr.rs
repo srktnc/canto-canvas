@@ -13,7 +13,24 @@ impl Model {
             text.push_str(before);
             let (name, after) = tail.split_once('}').ok_or("unclosed RJX binding")?;
             let name = name.trim();
-            if name.contains(['(', ')', '+', '*', '-', '=', '<', '>']) || name.starts_with("self.")
+            if self
+                .types
+                .get(name)
+                .is_some_and(|t| self.records.contains_key(t))
+            {
+                return Err(format!("use a field of {name}"));
+            }
+            if let Some((object, member)) = name.split_once('.')
+                && let Some(record) = self.types.get(object).and_then(|ty| self.records.get(ty))
+            {
+                if !record.contains_key(member) {
+                    return Err(format!("unknown member {name}"));
+                }
+                self.bindings
+                    .expressions
+                    .insert(name.into(), format!("props.{name}"));
+            } else if name.contains(['(', ')', '+', '*', '-', '=', '<', '>'])
+                || name.starts_with("self.")
             {
                 let rust = self.expression(name)?;
                 self.bindings.expressions.insert(name.into(), rust);
