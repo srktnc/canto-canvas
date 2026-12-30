@@ -76,3 +76,76 @@ fn probe_295_frame_budget() {
     assert_eq!(summarize([].iter()).p95_ms, None);
     super::authoring::measure(295, "summarize_60_frames", || summarize(frames.iter()));
 }
+
+fn split_time(sample: &FrameSample) -> Option<(f32, f32)> {
+    let total = sample.fenced_ms.filter(|ms| ms.is_finite() && *ms >= 0.)?;
+    let wait = sample
+        .wait_ms
+        .filter(|ms| ms.is_finite())
+        .unwrap_or(0.)
+        .clamp(0., total);
+    Some((total - wait, wait))
+}
+
+/// The time spent waiting is a GPU completion fence, not a hardware timestamp.
+pub fn draw_timeline<'a>(
+    canvas: &mut super::Canvas,
+    bounds: super::Rect,
+    frames: impl ExactSizeIterator<Item = &'a FrameSample>,
+) {
+    use super::{Align, Color, Paint, Rect};
+    use canto_canvas::shadcn::DARK;
+    let x = (bounds.w - 282.).max(8.);
+    let y = (bounds.h - 92.).max(8.);
+    canvas.rect(
+        Rect::new(x, y, 266., 76.),
+        9.,
+        &Paint::color(Color::hex(DARK.card)),
+    );
+    canvas.text(
+        Rect::new(x + 12., y + 2., 240., 20.),
+        "Encode + wait   /   60 Hz budget",
+        canvas.font(Color::hex(DARK.foreground), 12., 520., false),
+        Align::Left,
+    );
+    let mut cursor = x + 12. + 4. * (60 - frames.len().min(60)) as f32;
+    for f in frames {
+        if let Some((encode, wait)) = split_time(f) {
+            let a = (encode * 2.).min(44.);
+            let b = (wait * 2.).min(44. - a);
+            let ink = if encode + wait > 1000. / 60. {
+                DARK.danger
+            } else {
+                DARK.success
+            };
+            for (offset, height, color) in [(0., a, DARK.primary), (a, b, ink)] {
+                if height > 0. {
+                    canvas.rect(
+                        Rect::new(cursor, y + 68. - height - offset, 3., height),
+                        0.,
+                        &Paint::color(Color::hex(color)),
+                    );
+                }
+            }
+        }
+        cursor += 4.;
+    }
+    canvas.rect(
+        Rect::new(x + 12., y + 68. - 2000. / 60., 240., 1.),
+        0.,
+        &Paint::color(Color::hex(DARK.ring)),
+    );
+}
+
+#[test]
+fn probe_373_live_budget() {
+    let mut sample = FrameSample::default();
+    assert_eq!(split_time(&sample), None);
+    sample.fenced_ms = Some(10.);
+    sample.wait_ms = Some(3.);
+    assert_eq!(split_time(&sample), Some((7., 3.)));
+    let samples = [sample; 60];
+    super::authoring::measure(373, "split_fenced_history", || {
+        samples.map(|s| split_time(&s))
+    });
+}

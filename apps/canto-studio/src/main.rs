@@ -904,6 +904,9 @@ impl Scene for App {
                     clip: s.viewport,
                 },
             );
+            if self.overlay.profiling() {
+                profile::draw_timeline(c, r, self.overlay.frames());
+            }
         });
         if self.overlay.profiling() {
             let wait = Instant::now();
