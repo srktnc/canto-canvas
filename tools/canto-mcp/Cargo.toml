@@ -12,6 +12,4 @@ canto-canvas.workspace = true
 roxmltree.workspace = true
 serde_json.workspace = true
 wgpu.workspace = true
-
-[dev-dependencies]
 image.workspace = true

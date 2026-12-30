@@ -36,3 +36,16 @@ Call `canto_validate_project` with an optional props object and viewport width
 and height. It returns the schema and validated node count without replacing
 the active view. A missing include fails at startup. Loop cardinalities are
 checked against a conservative 1,024-node budget before rendering.
+
+## Session reports
+
+After `canto_set_view`, call `canto_report` for nodes with parent indices and
+logical viewport bounds. An empty or offscreen box is a hint. Hidden content and
+scrolling can make either intentional. For computed styles use `canto_inspect`.
+
+Pass `{"visual":"record"}` to retain one time-zero RGBA image, change the view or
+interact, then pass `{"visual":"compare","tolerance":12}` at the same size. The
+result includes the largest channel delta, fraction and count over tolerance,
+and an 8 × 8 matrix of changed pixel counts from top left, row first. The image
+limit is 4,194,304 pixels. Compare never updates the reference. Clear it with
+`{"visual":"clear"}` or close the session.

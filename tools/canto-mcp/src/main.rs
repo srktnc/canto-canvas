@@ -1,6 +1,7 @@
 //! Local MCP over stdio. A view lives only in this process. No command,
 //! compiler include, filesystem path or URL is accepted from the client.
 mod project;
+mod report;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use canto_canvas::{
     compiler::{Program, schema},
@@ -15,6 +16,7 @@ const MAX_LINE: u64 = 256 * 1024;
 #[derive(Default)]
 struct Session {
     project: Option<Program>,
+    reference: Option<(u64, image::RgbaImage)>,
     view: Option<Ui>,
     revision: u64,
     size: Option<(u32, u32)>,
@@ -31,6 +33,7 @@ fn tools(project: bool) -> Value {
         {"name":"canto_schema","description":"List Canto elements, control bindings and CSS names.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_validate","description":"Validate inline UI, CSS and optional component props without replacing the current view.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_interact","description":"Drive click, slide, focus, key and expect steps on the current view. Stop at the first failure. Earlier steps persist.","inputSchema":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object","required":["op"],"properties":{"op":{"enum":["click","slide","key","focus","expect"]}}}}},"additionalProperties":false}},
+        {"name":"canto_report","description":"Inspect the active tree and layout hints. Optionally record or compare time-zero pixels against this session's reference.","inputSchema":{"type":"object","properties":{"visual":{"enum":["skip","record","compare","clear"]},"tolerance":{"type":"integer","minimum":0,"maximum":255}},"additionalProperties":false}},
         {"name":"canto_snapshot","description":"Render the current view to a PNG in memory. At most 4 megapixels.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_set_view","description":"Replace this session's in-memory XML and CSS after validation. Returns a layout summary.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_layout","description":"Measure the current view at a logical viewport size.","inputSchema":{"type":"object","properties":sizes,"additionalProperties":false}},
@@ -44,6 +47,27 @@ fn tools(project: bool) -> Value {
     catalog
 }
 impl Session {
+    fn png(&mut self) -> Result<Vec<u8>, String> {
+        let (width, height) = self.size.ok_or("set a view first")?;
+        if width * height > 4_194_304 {
+            return Err("snapshot exceeds 4 Mi pixels".into());
+        }
+        struct Frame<'a>(Canvas, &'a mut Ui);
+        impl Scene for Frame<'_> {
+            fn render(&mut self, g: &Gpu, t: &wgpu::Texture, scale: f32) {
+                self.0.frame(g, t, scale, |c, _| {
+                    self.1.draw_at(c, std::time::Duration::ZERO, |_, _| {})
+                })
+            }
+        }
+        let mut bytes = vec![];
+        let ui = self.view.as_mut().ok_or("set a view first")?;
+        canto_canvas::snapshot_to(&mut bytes, width, height, 1., |gpu| {
+            Frame(Canvas::new(gpu), ui)
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(bytes)
+    }
     fn call(&mut self, p: &Value) -> Result<Value, String> {
         let args = &p["arguments"];
         let value = |name: &str| {
@@ -96,25 +120,9 @@ impl Session {
                     .ok_or_else(|| "unknown recipe".into());
             }
             Some("canto_schema") => return Ok(schema::catalog()),
+            Some("canto_report") => return self.report(args),
             Some("canto_snapshot") => {
-                let (width, height) = self.size.ok_or("set a view first")?;
-                if width * height > 4_194_304 {
-                    return Err("snapshot exceeds 4 Mi pixels".into());
-                }
-                struct Frame<'a>(Canvas, &'a mut Ui);
-                impl Scene for Frame<'_> {
-                    fn render(&mut self, g: &Gpu, t: &wgpu::Texture, scale: f32) {
-                        self.0.frame(g, t, scale, |c, _| {
-                            self.1.draw_at(c, std::time::Duration::ZERO, |_, _| {})
-                        })
-                    }
-                }
-                let mut bytes = vec![];
-                let ui = self.view.as_mut().ok_or("set a view first")?;
-                canto_canvas::snapshot_to(&mut bytes, width, height, 1., |gpu| {
-                    Frame(Canvas::new(gpu), ui)
-                })
-                .map_err(|e| e.to_string())?;
+                let bytes = self.png()?;
                 return Ok(
                     json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(bytes)}),
                 );
