@@ -19,7 +19,7 @@ html = re.sub(r'href="((?:\.\./[^"]+|[^"]+\.md))"', link, html)
 (stage / "index.html").write_text(html)
 (stage / "site.css").write_text((docs / "site.css").read_text().replace("../crates/graphics/canto-paint/fonts/", "fonts/"))
 shutil.copy2(docs / "site.js", stage)
-for image in re.findall(r'src="([\w-]+\.png)"', html):
+for image in re.findall(r'(?:src|data-image)="([\w-]+\.png)"', html):
     shutil.copy2(docs / image, stage)
 (stage / "fonts").mkdir(exist_ok=True)
 for font in ["inter", "dmserifdisplay"]:

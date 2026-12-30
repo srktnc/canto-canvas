@@ -18,7 +18,7 @@ Run `cargo test -p canto-css` for one package or `cargo test --workspace --all-f
 
 ## Choosing modules
 
-The default features are `ui`, `editor` and `widgets`. For a local sibling checkout a native UI using only the stylesheet pack and the docking model can use this dependency.
+The default facade features are `ui`, `editor`, `widgets` and `shadcn`. For a local sibling checkout a native UI using only the stylesheet pack and the docking model can use this dependency.
 
 ```toml
 [dependencies]
@@ -36,7 +36,7 @@ canto-canvas = { path = "../CantoCanvas", default-features = false, features = [
 | shadcn | Enables UI and canto_canvas::shadcn::stylesheet. Apply the dark class on the root for dark tokens |
 | code | Adds the editor with Rust and Markdown analysis |
 
-The [shadcn styles](../crates/design/canto-shadcn/src/components.css) are adapted from shadcn/ui under its [MIT license](../crates/design/canto-shadcn/src/licenses/shadcn-MIT.txt). Include the notice when distributing the styles. The [RJX preview](../crates/language/canto-rjx/README.md) supports typed state, assignment handlers, keyed string lists, scoped CSS and explicit component libraries.
+The [shadcn styles](../crates/design/canto-shadcn/src/components.css) are adapted from shadcn/ui under its [MIT license](../crates/design/canto-shadcn/src/licenses/shadcn-MIT.txt). Include the notice when distributing the styles. The [RJX preview](../crates/language/canto-rjx/README.md) supports typed state, record lists, enum props, computed values, scoped CSS, slots and explicit component libraries.
 
 Use `python3 tools/check-modules.py` for isolated normal dependency checks. Run it separately from workspace tests, which combine optional features. The default examples and tests expect the full default facade. The split keeps wgpu as the graphics backend. See [measurements](../comparisons/modular/README.md).
 

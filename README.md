@@ -8,7 +8,25 @@
 
 A native Rust UI engine that combines XML-style `.ui` files, CSS and custom GPU drawing. Styles are tokenized by cssparser, layout is computed by Taffy and the canvas uses wgpu instancing and FemtoVG. No browser runtime is required.
 
-![Canto Studio editing code and a native preview side by side](docs/studio-source.png)
+![Canto Studio editing a layered poster](docs/studio.png)
+
+## Build a native interface
+
+The development workspace includes shadcn styles by default. The [design package](crates/design/canto-shadcn/README.md) shares color roles and control states between XML/CSS views and native Rust panels. Choose the minimal features you need with `default-features = false`.
+
+| Release planner | Canto Forge |
+| --- | --- |
+| [![Release planner](docs/planner.png)](examples/shadcn.rs) | [![Dockable scene panels](docs/workbench.png)](examples/workbench/main.rs) |
+| `cargo run --example shadcn` | `cargo run --example workbench` |
+
+For typed state, computed values and two-way input, start with [Inbox.rjx](crates/language/canto-rjx/Inbox.rjx). The [RJX language guide](crates/language/canto-rjx/README.md) lists the supported Rust expression subset. Run the following from the development checkout.
+
+```sh
+cargo run --locked -p canto-cli --bin canto -- check crates/language/canto-rjx/Inbox.rjx --json
+cargo run --locked -p canto-studio --features desktop
+```
+
+[Render and glyph measurements](comparisons/render3/README.md) · [CSS and Chrome checks](comparisons/css3/README.md) · [RJX compile and token samples](comparisons/rjx2/README.md) · [Studio tools](docs/studio.md) · [Platform limits](docs/qualification.md)
 
 See the [workspace map](docs/workspace.md) for package boundaries, optional features and isolated builds.
 
@@ -19,7 +37,7 @@ Use stable Rust and a desktop GPU with a wgpu-compatible driver. The release can
 ```sh
 git clone https://github.com/srktnc/canto-canvas.git
 cd canto-canvas
-cargo run --locked --release
+cargo run --locked --release --bin canto-canvas
 ```
 
 To add the engine to an existing Cargo project, pin the Git tag in your dependencies.
@@ -41,7 +59,7 @@ use canto_canvas::prelude::*;
 fn main() -> Result<(), String> {
     let ui = Ui::parse(
         "<Window><Button id='save'>Save</Button><Text id='status'>Ready</Text></Window>",
-        "Window{padding:24px;gap:12px} Button{height:48px;background:#25355d;color:white}",
+        &canto_canvas::shadcn::DARK.application("Window{padding:24px;gap:12px;background:var(--cn-bg);color:var(--cn-fg)} Button{height:48px}"),
     )?;
     App::from_ui(ui).title("Notes").size(640, 420)
         .on_click("save", |ui| { ui.set_text("status", "Saved"); })
@@ -194,5 +212,7 @@ cargo run --release --locked --example bench
 The ignored GPU tests cover WGSL error recovery, image reuse, batch ordering, partial updates and fallback rendering. See [benchmark results and reproduction steps](comparisons/README.md) for a separate matched workload.
 
 ## License
+
+Adapted shadcn/ui components include the [MIT notice](crates/design/canto-shadcn/src/licenses/shadcn-MIT.txt). Preserve it when distributing the styles.
 
 Source is available under either the [MIT license](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). Inter and DM Serif Display are bundled under the SIL Open Font License. See [Inter](fonts/inter.txt) and [DM Serif Display](fonts/dmserifdisplay.txt).

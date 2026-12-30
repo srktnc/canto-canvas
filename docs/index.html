@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Canto Canvas · Developer guide</title>
+  <meta name="color-scheme" content="light dark">
+  <title>Canto Canvas — Native UI in Rust</title>
   <meta name="description" content="Build a native Rust desktop interface with Canto Canvas. Run the examples, compile a typed counter and explore the CSS and GPU APIs.">
   <link rel="stylesheet" href="site.css">
   <script defer src="site.js"></script>
@@ -23,35 +23,42 @@
       </svg>Canto Canvas
     </a>
     <nav aria-label="Guide"><a href="#start">Quickstart</a><a href="#views">Views</a><a href="#examples">Examples</a><a href="#reference">Reference</a></nav>
-    <a class="source" href="../README.md">Repository guide <span aria-hidden="true">↗</span></a>
+    <div class="tools">
+      <button class="mode" type="button" aria-label="Toggle dark mode" title="Toggle dark mode" aria-pressed="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.6A9 9 0 1 1 11.4 3a7 7 0 0 0 9.6 9.6Z"/></svg></button>
+      <a class="source" href="https://github.com/srktnc/canto-canvas">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
   </div>
 </header>
 <main>
   <div class="wrap hero">
-    <div>
-      <p class="eyebrow">Developer guide · 1.0.0-rc.2</p>
-      <h1>Native UI<br>in <em>Rust.</em></h1>
-      <p class="lead">Describe a view in <code>.ui</code>, style it with CSS and connect it to Rust state. Canto Canvas draws your interface directly on the GPU.</p>
-      <div class="actions"><a class="primary" href="#start">Get started <span aria-hidden="true">↓</span></a><a href="#examples">Run a demo <span aria-hidden="true">→</span></a></div>
+    <div class="intro">
+      <a class="version" href="qualification.md"><i></i> Developer preview <span>1.0.0-rc.2</span> ↗</a>
+      <h1>Native UI <br>in <em>Rust.</em></h1>
+      <p class="lead">Build desktop tools with declarative views, CSS and Rust. Draw controls, text and custom shaders on the same GPU surface.</p>
+      <div class="actions"><a class="primary" href="#start">Get started <span aria-hidden="true">→</span></a><a href="#examples">Explore examples</a></div>
     </div>
-    <figure>
-      <a href="studio.png" aria-label="Open the Canto Studio screenshot at full resolution"><img src="studio.png" alt="Canto Studio editing the sun in a layered mountain postcard, with geometry controls and a keyframe timeline." width="1280" height="824"></a>
-      <figcaption><span>Canto Studio</span> Visual editor · <a href="#studio">Launch instructions ↘</a></figcaption>
+    <figure class="show">
+      <a class="screen" href="studio.png"><img src="studio.png" fetchpriority="high" alt="Canto Studio editing a layered mountain postcard." width="1280" height="824"></a>
+      <figcaption class="picker" aria-label="Select preview">
+        <button type="button" aria-pressed="true" data-image="studio.png" data-desc="Canto Studio editing a layered mountain postcard.">Studio</button>
+        <button type="button" aria-pressed="false" data-image="planner.png" data-desc="Release planner with calendar and notification controls.">shadcn/ui</button>
+        <button type="button" aria-pressed="false" data-image="workbench.png" data-desc="Docked panels in the native Canto Forge scene editor.">Forge</button>
+        <button type="button" aria-pressed="false" data-image="motion-studio.png" data-desc="Parametric curves in Motion Studio.">Motion</button>
+      </figcaption>
     </figure>
   </div>
-
   <section class="wrap split" id="start" aria-labelledby="start-title">
     <div>
       <p class="eyebrow">01 / Quickstart</p>
       <h2 id="start-title">Your first window</h2>
-      <p>Use a current stable Rust toolchain and a desktop with a wgpu-compatible adapter. Clone the project or start with the cargo command in an existing checkout.</p>
+      <p>Start with stable Rust and a desktop GPU supported by wgpu. Run the commands in a terminal, then edit the view while the app is open.</p>
       <p>The first build downloads Cargo dependencies unless they are already cached. This guide and its screenshots work offline.</p>
     </div>
     <div>
       <h3>Open Motion Studio</h3>
       <pre><code>git clone https://github.com/srktnc/canto-canvas.git
 cd canto-canvas
-cargo run --release --locked -- --live</code></pre>
+cargo run --release --locked --bin canto-canvas -- --live</code></pre>
       <p>Save a change to <a href="../demo/studio.css">studio.css</a> or <a href="../demo/studio.ui">studio.ui</a>. The Rust model stays in memory. Press <kbd>I</kbd> to inspect a control, <kbd>T</kbd> to switch themes or <kbd>R</kbd> to replay the entrance.</p>
       <h3>Create a standalone counter</h3>
       <pre><code>cargo install --path tools/canto-cli --locked
@@ -75,6 +82,9 @@ canto dev</code></pre>
       </figure>
     </div>
     <div>
+      <h3>Try RJX</h3>
+      <p>Combine typed state and events in one component. Validate the <a href="../crates/language/canto-rjx/Inbox.rjx">inbox</a> or read the <a href="../crates/language/canto-rjx/README.md">supported syntax</a>.</p>
+      <pre><code>cargo run -p canto-cli --bin canto -- check crates/language/canto-rjx/Inbox.rjx --json</code></pre>
       <h3>1. Declare the controls</h3>
       <p>This compact <a href="../tools/canto-cli/src/templates/app.ui">app.ui</a> preserves the IDs and events used by the starter.</p>
       <pre><code><span>&lt;Component name="Counter"&gt;</span>
@@ -116,76 +126,113 @@ let binding = count.bind_text(&amp;ui, "value").unwrap();</code></pre>
 
   <section class="wrap" id="examples" aria-labelledby="examples-title">
     <p class="eyebrow">03 / Examples</p>
-    <h2 id="examples-title">The rendering gallery</h2>
+    <h2 id="examples-title">Made with Canto</h2>
     <p>Open a screenshot for the full-size image. Run each command from the repository root.</p>
+    <div class="filters" role="group" aria-label="Example categories"><button aria-pressed="true" data-category="all">All</button><button aria-pressed="false" data-category="tools">Editors</button><button aria-pressed="false" data-category="ui">Interfaces</button><button aria-pressed="false" data-category="gpu">Graphics</button></div>
     <div class="grid">
-      <article id="studio">
+      <article data-kind="ui">
+        <a href="planner-dark.png"><img loading="lazy" src="planner-dark.png" alt="Release planner native application"></a>
+        <h3>Release planner</h3>
+        <p>Switch themes, select a day and try the shadcn controls.</p>
+        <pre><code>cargo run --release --example shadcn -- --dark</code></pre>
+      </article>
+      <article data-kind="tools">
+        <a href="curve-studio.png"><img loading="lazy" src="curve-studio.png" alt="Curve Studio native application"></a>
+        <h3>Curve Studio</h3>
+        <p>Edit the shape and timing of a motion curve.</p>
+        <pre><code>cargo run --release --example curve_studio</code></pre>
+      </article>
+      <article data-kind="gpu">
+        <a href="lab.png"><img loading="lazy" src="lab.png" alt="Canto Lab native application"></a>
+        <h3>Canto Lab</h3>
+        <p>Edit a procedural poster and switch palettes.</p>
+        <pre><code>cargo run --release --example lab</code></pre>
+      </article>
+      <article data-kind="gpu">
+        <a href="basalt.png"><img loading="lazy" src="basalt.png" alt="Basalt native application"></a>
+        <h3>Basalt</h3>
+        <p>Inspect a 3D viewport inside a native panel.</p>
+        <pre><code>cargo run --release --example viewport3d</code></pre>
+      </article>
+      <article data-kind="tools">
+        <a href="rich-text.png"><img loading="lazy" src="rich-text.png" alt="Field Notes native application"></a>
+        <h3>Field Notes</h3>
+        <p>Select a range and change inline typography.</p>
+        <pre><code>cargo run --release --example rich_text</code></pre>
+      </article>
+      <article data-kind="gpu">
+        <a href="materials.png"><img loading="lazy" src="materials.png" alt="Liquid Light native application"></a>
+        <h3>Liquid Light</h3>
+        <p>Explore shader materials in CSS.</p>
+        <pre><code>cargo run --release --example materials</code></pre>
+      </article>
+      <article data-kind="tools" id="studio">
         <a href="studio.png"><img loading="lazy" width="1280" height="824" src="studio.png" alt="Studio postcard editor and its layer list."></a>
         <h3>Canto Studio</h3>
         <p>Drag layers, edit fills and set keyframes. Export a project to a new folder.</p>
         <pre><code>cargo run --release --features desktop --bin canto-studio</code></pre>
       </article>
-      <article>
+      <article data-kind="tools">
         <a href="motion-studio.png"><img loading="lazy" width="1160" height="740" src="motion-studio.png" alt="Motion Studio drawing a multicolored waveform."></a>
         <h3>Motion Studio</h3>
         <p>Scrub a procedural animation and inspect the CSS that controls its interface.</p>
         <pre><code>cargo run --release --bin canto-canvas</code></pre>
       </article>
-      <article>
+      <article data-kind="gpu">
         <a href="color-studies.png"><img loading="lazy" width="1160" height="740" src="color-studies.png" alt="Three posters using gradients, glass effects and masks."></a>
         <h3>Color Studies</h3>
         <p>Explore the <a href="../examples/visual/gallery.css">CSS compositions</a> behind blur, conic gradients and blending.</p>
         <pre><code>cargo run --release --example visual</code></pre>
       </article>
-      <article>
+      <article data-kind="gpu">
         <a href="aurora-plane.png"><img loading="lazy" width="1160" height="740" src="aurora-plane.png" alt="Projected aurora scene rendered on a tilted GPU plane."></a>
         <h3>Aurora</h3>
         <p>Move the pointer to bend the <a href="../examples/shader/aurora.wgsl">WGSL sky</a>. Press <kbd>P</kbd> to toggle projection.</p>
         <pre><code>cargo run --release --example shader</code></pre>
       </article>
-      <article>
+      <article data-kind="ui">
         <a href="gallery.png"><img loading="lazy" width="1160" height="740" src="gallery.png" alt="Widget Gallery controls for a live orbital drawing."></a>
         <h3>Widget Gallery</h3>
         <p>Adjust a live drawing, edit text and explore a docked workspace. See the <a href="widgets.md">widget guide</a>.</p>
         <pre><code>cargo run --release --example gallery</code></pre>
       </article>
-      <article>
+      <article data-kind="ui">
         <a href="atlas.png"><img loading="lazy" width="1160" height="740" src="atlas.png" alt="Color Atlas displaying the visible portion of a virtual list."></a>
         <h3>Color Atlas</h3>
         <p>Scroll through 100,000 rows and inspect the <a href="../crates/foundation/canto-virtual-list/src/lib.rs">virtualization logic</a>.</p>
         <pre><code>cargo run --release --example list</code></pre>
       </article>
-      <article>
+      <article data-kind="ui">
         <a href="launcher.png"><img loading="lazy" width="620" height="428" src="launcher.png" alt="Canto Launch application screenshot"></a>
         <h3>Canto Launch</h3>
         <p>Filter native applications and local demos in a floating glass panel.</p>
         <pre><code>cargo run --release --features desktop --example launcher</code></pre>
       </article>
-      <article>
+      <article data-kind="tools">
         <a href="studio-source.png"><img loading="lazy" width="1280" height="824" src="studio-source.png" alt="Studio source editor application screenshot"></a>
         <h3>Studio source editor</h3>
         <p>Edit the supported XML and CSS subset beside the running preview.</p>
         <pre><code>cargo run --release --features desktop --bin canto-studio -- --source</code></pre>
       </article>
-      <article>
+      <article data-kind="ui">
         <a href="dashboard.png"><img loading="lazy" width="1160" height="740" src="dashboard.png" alt="Aster dashboard application screenshot"></a>
         <h3>Aster dashboard</h3>
         <p>Explore metrics and change the theme with T. Press G to edit a goal.</p>
         <pre><code>cargo run --release --example dashboard</code></pre>
       </article>
-      <article>
+      <article data-kind="ui">
         <a href="wave-deck.png"><img loading="lazy" width="1160" height="740" src="wave-deck.png" alt="Wave Deck application screenshot"></a>
         <h3>Wave Deck</h3>
         <p>Select your own local audio. The artwork uses an animated GPU shader.</p>
         <pre><code>cargo run --release --features audio --example player</code></pre>
       </article>
-      <article>
+      <article data-kind="tools">
         <a href="code.png"><img loading="lazy" width="1160" height="740" src="code.png" alt="Canto Code application screenshot"></a>
         <h3>Canto Code</h3>
         <p>Open the sample editor and explore Rust and Markdown documents.</p>
         <pre><code>cargo run --release --features code --example code</code></pre>
       </article>
-      <article>
+      <article data-kind="tools">
         <a href="workbench.png"><img loading="lazy" width="1160" height="740" src="workbench.png" alt="Canto Forge application screenshot"></a>
         <h3>Canto Forge</h3>
         <p>Select an object, move it in the viewport and resize the inspector.</p>
@@ -203,6 +250,8 @@ let binding = count.bind_text(&amp;ui, "value").unwrap();</code></pre>
     </div>
     <div class="resources">
       <a href="../crates/language/canto-rjx/README.md"><b>RJX preview</b>Build a counter with typed state, conditional views and click handlers</a>
+      <a href="../crates/design/canto-shadcn/README.md"><b>shadcn/ui</b>Native tokens, forms, calendars and overlays</a>
+      <a href="../comparisons/render3/README.md"><b>Render and text probes</b>GPU timings, coverage and limits</a>
       <a href="workspace.md"><b>Choose modules</b>Build a minimal core, a standalone renderer or a complete editor</a>
       <a href="qualification.md"><b>Platform checks</b>Test coverage and release criteria</a>
       <a href="../CSS_SUPPORT.md"><b>CSS support</b>Selectors, layout, motion and rendering limits</a>

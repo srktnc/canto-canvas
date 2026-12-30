@@ -1,5 +1,7 @@
 # Native rounded tile benchmark
 
+See [the 307–326 run](render3/README.md) for the newer six-engine comparison, experimental indirect rendering and glyph probes. The RC2 results below describe the earlier renderer.
+
 Apple M4 Max, macOS arm64, Metal, Rust 1.100.1, Rust release build from the RC2 development tree at `5c0d5ac`, Qt benchmark at `17ce3da`. All paths draw 26 × 23 rounded rectangles in 40 columns on black at 1280 × 800 physical pixels, RGBA8, 1× scale.
 
 **Each cell gives p50 / p95 wall time in milliseconds. Lower is better.** We ran each case three times. Each run warmed up 20 frames and measured 120 forced frames. The table reports the median of the three p50s and separately the median of the three p95s. [Per-run results](results.csv) are included for auditing.
