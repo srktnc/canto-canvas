@@ -1,0 +1,11 @@
+[package]
+name = "canto-data-grid"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Virtual grids, column paging, sorting and stable cell selection"
+
+[dependencies]
+canto-core.workspace = true
+winit.workspace = true

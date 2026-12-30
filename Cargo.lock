@@ -671,6 +671,7 @@ dependencies = [
  "canto-compositor",
  "canto-core",
  "canto-css",
+ "canto-data-grid",
  "canto-desktop",
  "canto-editor",
  "canto-events",
@@ -684,6 +685,7 @@ dependencies = [
  "canto-terminal",
  "canto-text",
  "canto-theme",
+ "canto-tree-view",
  "canto-widgets",
  "canto-window",
  "color",
@@ -766,6 +768,14 @@ version = "1.0.0-rc.2"
 dependencies = [
  "cssparser",
  "roxmltree",
+]
+
+[[package]]
+name = "canto-data-grid"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "winit",
 ]
 
 [[package]]
@@ -962,6 +972,14 @@ name = "canto-theme"
 version = "1.0.0-rc.2"
 
 [[package]]
+name = "canto-tree-view"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "winit",
+]
+
+[[package]]
 name = "canto-vector"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -978,6 +996,7 @@ name = "canto-widgets"
 version = "1.0.0-rc.2"
 dependencies = [
  "canto-core",
+ "canto-data-grid",
  "canto-docking",
 ]
 

@@ -1,0 +1,11 @@
+[package]
+name = "canto-tree-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lazy virtual trees, stable selection, reordering and keyboard navigation"
+
+[dependencies]
+canto-core.workspace = true
+winit.workspace = true

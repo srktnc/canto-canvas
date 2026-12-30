@@ -1,7 +1,6 @@
 //! UI-independent models for composite controls and multi-window workspaces.
 #[cfg(test)]
 use canto_core::Rect;
-use canto_core::virtual_list::VirtualList;
 pub use canto_docking::{Dock, DockLayout, DockView, DockWindows, NodeRef, Placement};
 use std::{
     io,
@@ -25,26 +24,7 @@ impl Date {
     }
 }
 
-/// Sort order and a virtualized row viewport. The model owns the rows.
-pub struct DataGrid {
-    pub rows: VirtualList,
-    pub sort: Option<(usize, bool)>,
-    pub selected: Option<usize>,
-}
-impl DataGrid {
-    pub fn new(count: usize, row_height: f32) -> Self {
-        Self {
-            rows: VirtualList::new(count, row_height),
-            sort: None,
-            selected: None,
-        }
-    }
-    pub fn sort_by(&mut self, index: usize) {
-        self.sort = Some((index, !matches!(self.sort,Some((n,true)) if n==index)));
-        self.selected = None;
-        self.rows.jump_to(0.);
-    }
-}
+pub use canto_data_grid::DataGrid;
 #[derive(Debug)]
 pub struct Entry {
     pub path: PathBuf,
