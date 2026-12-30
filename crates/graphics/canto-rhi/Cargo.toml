@@ -1,0 +1,11 @@
+[package]
+name = "canto-rhi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canto device bootstrap and render target compatibility for wgpu"
+
+[dependencies]
+wgpu.workspace = true
+pollster.workspace = true

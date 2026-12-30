@@ -8,4 +8,4 @@ description = "Window-independent wgpu device setup and RGBA readback for Canto"
 
 [dependencies]
 wgpu.workspace = true
-pollster.workspace = true
+canto-rhi.workspace = true
