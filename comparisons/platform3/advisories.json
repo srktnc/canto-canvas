@@ -1,0 +1,26 @@
+{
+  "audit": "cargo-audit 0.23.0",
+  "advisory_db": null,
+  "rustsec": {
+    "Cargo.lock": 0,
+    "bindings/Cargo.lock": 0,
+    "comparisons/dynamic/storage/Cargo.lock": 0,
+    "comparisons/egui/Cargo.lock": 0,
+    "comparisons/gpui/Cargo.lock": 0,
+    "comparisons/slint/Cargo.lock": 0,
+    "integrations/bevy/Cargo.lock": 0,
+    "integrations/glfw/Cargo.lock": 0,
+    "integrations/sdl3/Cargo.lock": 0
+  },
+  "npm": {
+    "authoring": 0,
+    "vscode": 0
+  },
+  "main_unmaintained": [
+    "rustybuzz",
+    "ttf-parser",
+    "zbus_names",
+    "zvariant",
+    "zvariant_derive"
+  ]
+}
