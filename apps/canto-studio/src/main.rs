@@ -1202,6 +1202,7 @@ fn main() {
     let mut open = Vec::new();
     let mut source = false;
     let mut export = None;
+    let mut poster = None;
     while let Some(option) = args.next() {
         match option.to_str() {
             Some("--patch") => patch = Some(args.next().expect("patch JSON path")),
@@ -1213,14 +1214,29 @@ fn main() {
             Some("--source") => source = true,
             Some("--snapshot") => capture = Some(args.next().expect("PNG path")),
             Some("--open") => open.push(args.next().expect(".ui, .css or .canto path")),
+            Some("--export-rjx") => poster = Some(args.next().expect("new RJX file")),
             Some("--export") => export = Some(args.next().expect("new directory")),
             _ => {
                 eprintln!(
-                    "Usage: canto-studio [--graph] [--open FILE] [--describe | --patch FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER]"
+                    "Usage: canto-studio [--graph] [--open FILE] [--describe | --patch FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER | --export-rjx NEW_FILE]"
                 );
                 std::process::exit(2)
             }
         }
+    }
+    if poster.is_some()
+        && (describe
+            || graph
+            || source
+            || profile
+            || inspect
+            || trace.is_some()
+            || capture.is_some()
+            || export.is_some()
+            || open.len() > 1)
+    {
+        eprintln!("RJX export accepts one design and an optional patch");
+        std::process::exit(2)
     }
     if (describe || patch.is_some())
         && (graph
@@ -1268,6 +1284,18 @@ fn main() {
             Ok(project)
         }
     };
+    if let Some(path) = poster {
+        let result = open
+            .first()
+            .map_or_else(|| Ok(Project::default()), |f| Project::read(Path::new(f)))
+            .and_then(apply)
+            .and_then(|p| p.write_poster(Path::new(&path)));
+        if let Err(e) = result {
+            eprintln!("RJX export failed: {e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if describe {
         let result = open
             .first()

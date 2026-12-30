@@ -553,3 +553,74 @@ fn round_trip() {
     assert_eq!(v.get("layer5").unwrap().text, "A < B & C");
     assert_eq!(loaded.layers[0].bounds(75).y, 46.);
 }
+
+impl Project {
+    /// An RJX poster preserves design-time geometry, component props and event
+    /// names. Animated exports still use the separate XML + CSS bundle.
+    fn rjx_poster(&self) -> Result<String, String> {
+        self.view()?;
+        let mut poster = self.clone();
+        for layer in &mut poster.layers {
+            let b = layer.bounds(0);
+            layer.x = b.x;
+            layer.y = b.y;
+            layer.keys.clear();
+            layer.segments.clear();
+            layer.easing = None;
+        }
+        let (xml, css) = poster.markup(true);
+        let doc = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
+        let mut output = String::from("component Postcard {\n");
+        for node in doc
+            .root_element()
+            .children()
+            .filter(|n| n.has_tag_name("Prop"))
+        {
+            writeln!(
+                output,
+                "    prop {}: {};",
+                node.attribute("name").ok_or("Missing prop name")?,
+                node.attribute("type").ok_or("Missing prop type")?
+            )
+            .unwrap();
+        }
+        let root = doc
+            .root_element()
+            .children()
+            .find(|n| n.has_tag_name("Box"))
+            .ok_or("Missing board")?;
+        let body = &xml[root.range()];
+        let body = body
+            .strip_suffix("    <Slot/>\n</Box>")
+            .ok_or("Missing component slot")?;
+        writeln!(
+            output,
+            "    view {{\n{body}</Box>\n    }}\n    style {{\n{css}    }}\n}}"
+        )
+        .unwrap();
+        canto_canvas::compiler::compile_rjx(&output)?;
+        Ok(output)
+    }
+
+    pub fn write_poster(&self, path: &Path) -> Result<(), String> {
+        use std::io::Write;
+        let contents = self.rjx_poster()?;
+        let mut file = fs::File::create_new(path).map_err(|e| e.to_string())?;
+        file.write_all(contents.as_bytes())
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn probe_292_poster() {
+    let mut project = Project::default();
+    project.layers[4].binding = Some(Binding {
+        kind: Kind::String,
+        name: "title".into(),
+    });
+    let source = project.rjx_poster().unwrap();
+    assert!(source.contains("prop title: String;"));
+    assert!(!source.contains("@keyframes"));
+    assert!(!project.layers[0].keys.is_empty());
+    super::authoring::measure(292, "compile_rjx_poster", || project.rjx_poster().unwrap());
+}
