@@ -187,3 +187,20 @@ fn grid_inside_columns_resolves_subgrid_at_column_width() {
     assert_eq!(bounds(&ui, 4), (30., 0., 80., 20.));
     assert_eq!(bounds(&ui, 5), (120., 0., 110., 20.));
 }
+
+#[test]
+fn text_edits_follow_live_column_changes() {
+    let mut ui = Ui::parse(
+        "<Root id='root'><Text id='a'>One</Text><Text>Two</Text></Root>",
+        "Root{display:block;column-gap:0} .columns{columns:2} Text{height:20px}",
+    )
+    .unwrap();
+    ui.try_layout(200., 200.).unwrap();
+    for (class, x, text) in [("columns", 100., "First"), ("", 0., "Second")] {
+        assert!(ui.set_class("root", class));
+        ui.try_layout(200., 200.).unwrap();
+        assert!(ui.set_text("a", text));
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(bounds(&ui, 2).0, x);
+    }
+}

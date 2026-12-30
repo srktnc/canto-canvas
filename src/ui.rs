@@ -110,6 +110,7 @@ pub struct Ui {
     index: HashMap<String, usize>,
     active: Vec<usize>,
     rebuild_groups: bool,
+    has_flow_contexts: bool,
     groups: Vec<bool>,
     sparse_groups: HashMap<usize, Vec<usize>>,
     picking: picking::Picking,
@@ -158,6 +159,7 @@ impl Ui {
             index: HashMap::new(),
             active: vec![],
             rebuild_groups: true,
+            has_flow_contexts: false,
             groups: vec![],
             sparse_groups: HashMap::new(),
             picking: Default::default(),
@@ -450,7 +452,13 @@ impl Ui {
             };
             self.tree.set_style(root.node, style).unwrap();
         }
-        self.measure_flow(w, h);
+        // Formatting contexts depend on styles and tree structure, never
+        // on the replacement text. Recheck on restyle or a full layout.
+        if text_only && self.cascade.dirty.is_empty() && !self.has_flow_contexts {
+            self.compute_tracks(w, h);
+        } else {
+            self.measure_flow(w, h);
+        }
         // Preorder ensures the parent's absolute origin is already known.
         for i in 0..self.elements.len() {
             let el = &self.elements[i];
@@ -520,6 +528,7 @@ impl Ui {
             levels[depth].push(index);
             ancestors.push(el.subtree_end);
         }
+        self.has_flow_contexts = !levels.is_empty();
         self.compute_tracks(w, h);
         let mut layouts = Vec::new();
         let mut restore = Vec::new();
