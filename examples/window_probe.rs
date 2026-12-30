@@ -17,6 +17,17 @@ struct Probe {
 }
 impl Scene for Probe {
     fn mounted(&mut self, w: &Window) {
+        #[cfg(target_os = "linux")]
+        if let Ok(expected) = std::env::var("CANTO_EXPECT_DISPLAY") {
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let backend = match w.window_handle().unwrap().as_raw() {
+                RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => "x11",
+                RawWindowHandle::Wayland(_) => "wayland",
+                _ => "other",
+            };
+            assert_eq!(backend, expected);
+            println!("surface={backend}");
+        }
         self.initial_scale = w.scale_factor();
         println!(
             "monitors={} initial_scale={}",
