@@ -79,4 +79,7 @@ fn main() {
         );
         assert!(rich.undo());
     });
+    let mut doc = canto_canvas::editor::Document::new(&"    let a = 1;\n".repeat(100), true);
+    doc.select_all();
+    sample("comment_lines", || assert!(doc.toggle_line_comment("//")));
 }
