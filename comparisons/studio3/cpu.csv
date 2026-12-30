@@ -4,3 +4,4 @@ phase,operation,median_ns,p95_ns
 369,stack_reflow,59567334,60863792
 370,insert_and_undo,60064875,60757250
 371,css_step_preview,58901625,59406500
+372,reopen_rjx_poster,89323417,308518708

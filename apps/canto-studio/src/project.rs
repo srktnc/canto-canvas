@@ -557,7 +557,7 @@ fn round_trip() {
 impl Project {
     /// An RJX poster preserves design-time geometry, component props and event
     /// names. Animated exports still use the separate XML + CSS bundle.
-    fn rjx_poster(&self) -> Result<String, String> {
+    pub(super) fn rjx_poster(&self) -> Result<String, String> {
         self.view()?;
         let mut poster = self.clone();
         for layer in &mut poster.layers {

@@ -454,7 +454,7 @@ impl Studio {
             }
             Tool::Open | Tool::Import => {
                 let ext = if matches!(tool, Tool::Open) {
-                    &["canto", "ui", "css"][..]
+                    &["canto", "ui", "css", "rjx"][..]
                 } else {
                     &["png", "svg"][..]
                 };
@@ -1259,7 +1259,7 @@ fn main() {
             Some("--graph") => graph = true,
             Some("--source") => source = true,
             Some("--snapshot") => capture = Some(args.next().expect("PNG path")),
-            Some("--open") => open.push(args.next().expect(".ui, .css or .canto path")),
+            Some("--open") => open.push(args.next().expect(".ui, .css, .rjx or .canto path")),
             Some("--export-rjx") => poster = Some(args.next().expect("new RJX file")),
             Some("--export") => export = Some(args.next().expect("new directory")),
             _ => {

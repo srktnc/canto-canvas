@@ -395,6 +395,7 @@ impl Project {
             .and_then(|s| s.to_str())
             .unwrap_or_default();
         match ext {
+            "rjx" => Self::from_poster(&read(path)?),
             "canto" => {
                 let mut project: Self =
                     serde_json::from_str(&read(path)?).map_err(|e| e.to_string())?;
@@ -516,4 +517,85 @@ pub fn layer_at(css: &str, at: usize) -> Option<String> {
             .then(|| selector.strip_prefix('#').map(str::to_owned))
             .flatten()
     })
+}
+
+impl Project {
+    /// Reopen the unbound, static Studio poster grammar. Only the two source
+    /// sections written by Studio can be mapped back without dropping logic.
+    fn from_poster(input: &str) -> Result<Self, String> {
+        let unsupported =
+            || "Expected a static Studio Postcard RJX export without bindings".to_string();
+        let (view, css) = input
+            .trim()
+            .strip_prefix("component Postcard {\n    view {\n")
+            .and_then(|s| s.strip_suffix("    }\n}"))
+            .and_then(|s| s.split_once("\n    }\n    style {\n"))
+            .ok_or_else(unsupported)?;
+        canto_canvas::compiler::compile_rjx(input)?;
+        let mut rules = blocks(css)?;
+        let mut root = declarations(rules.remove(".postcard").ok_or_else(unsupported)?)?;
+        let mut dimension = |key: &str| {
+            root.remove(key)
+                .and_then(|v| v.strip_suffix("px"))
+                .and_then(|v| v.parse::<u16>().ok())
+                .ok_or_else(unsupported)
+        };
+        let (w, h) = (dimension("width")?, dimension("height")?);
+        let mut stylesheet = String::from("Window {");
+        for (key, value) in root {
+            stylesheet.push_str(&format!("{key}:{value};"));
+        }
+        stylesheet.push('}');
+        for (selector, body) in rules {
+            let id = selector
+                .strip_prefix(".postcard-")
+                .filter(|s| identifier(s))
+                .ok_or_else(unsupported)?;
+            stylesheet.push_str(&format!("\n#{id} {{{body}}}"));
+        }
+        let mut xml = view
+            .strip_prefix("<Box class=\"postcard\">")
+            .and_then(|v| v.strip_suffix("</Box>"))
+            .ok_or_else(unsupported)?
+            .to_owned();
+        let doc = roxmltree::Document::parse(view).map_err(|e| e.to_string())?;
+        let offset = "<Box class=\"postcard\">".len();
+        let replacements = doc
+            .root_element()
+            .children()
+            .filter(|n| n.is_element())
+            .map(|n| {
+                let class = n.attribute_node("class").ok_or_else(unsupported)?;
+                let name = class
+                    .value()
+                    .strip_prefix("postcard-")
+                    .filter(|s| identifier(s))
+                    .ok_or_else(unsupported)?;
+                Ok((
+                    class.range().start - offset..class.range().end - offset,
+                    format!("id=\"{name}\""),
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        for (range, id) in replacements.into_iter().rev() {
+            xml.replace_range(range, &id);
+        }
+        let xml = format!("<Window data-boards=\"{w}x{h}\">{xml}</Window>");
+        let result = Self::from_sources(&xml, &stylesheet)?;
+        result.view()?;
+        Ok(result)
+    }
+}
+#[test]
+fn probe_372_reopen() {
+    let p = Project::default();
+    let src = p.rjx_poster().unwrap();
+    let result = Project::from_poster(&src).unwrap();
+    assert_eq!(result.layers.len(), p.layers.len());
+    assert_eq!(result.boards[0], p.boards[0]);
+    assert_eq!(result.rjx_poster().unwrap(), src);
+    assert!(Project::from_poster(&src.replace("view {", "prop name: String; view {")).is_err());
+    super::authoring::measure(372, "reopen_rjx_poster", || {
+        Project::from_poster(&src).unwrap()
+    });
 }
