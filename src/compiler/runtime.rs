@@ -46,22 +46,18 @@ struct Local<'a> {
 
 impl Program {
     pub fn parse(source: &str, css: &str) -> Result<Self, String> {
-        let mut doc = Template {
-            css: css.into(),
-            ..Default::default()
-        };
-        let xml = doc.component(source, &mut Slots::default())?;
+        let (doc, xml) = canto_compiler::expand::<Sheet>(source, css)?;
         Self::build(doc, xml)
     }
     pub fn load(view: &Path, css: &Path) -> Result<Self, String> {
-        let (doc, xml) = expand_file(view, css)?;
+        let (doc, xml) = canto_compiler::expand_file::<Sheet>(view, css)?;
         Self::build(doc, xml)
     }
     fn build(doc: Template, xml: String) -> Result<Self, String> {
-        let dark = doc.dark;
-        let props = doc.props.clone();
-        let rows = doc.rows.clone();
-        let generated = doc.generate(xml)?;
+        let dark = doc.dark();
+        let props = doc.props().clone();
+        let rows = doc.rows().clone();
+        let generated = doc.generate::<Sheet>(xml)?;
         // Index the immutable expanded XML, never the variable row stream.
         // Conditions and loops have already passed structural selector checks.
         let parsed = Document::parse(&generated.template).map_err(|e| e.to_string())?;
@@ -94,12 +90,12 @@ impl Program {
         data: &Value,
         ui: &mut Ui,
     ) -> Result<bool, String> {
-        let (doc, xml) = expand_file(view, css)?;
-        if doc.props == self.props
-            && doc.rows == self.rows
+        let (doc, xml) = canto_compiler::expand_file::<Sheet>(view, css)?;
+        if doc.props() == &self.props
+            && doc.rows() == &self.rows
             && self.xml == xml
-            && self.css == doc.css
-            && self.dark == doc.dark
+            && self.css == doc.css()
+            && self.dark == doc.dark()
         {
             return Ok(false);
         }

@@ -1,0 +1,10 @@
+[package]
+name = "canto-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canto XML expansion, typed binding validation and Rust source generation"
+
+[dependencies]
+roxmltree.workspace = true

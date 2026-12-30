@@ -1,63 +1,7 @@
 //! Shared vocabulary for editors, command-line clients and model tools.
 use super::Program;
+pub use canto_compiler::vocabulary::{ATTRIBUTES, TAGS, properties};
 use serde_json::{Value, json};
-pub const TAGS: &[&str] = &[
-    "Window",
-    "Row",
-    "Box",
-    "Text",
-    "Button",
-    "Slider",
-    "Image",
-    "Viewport3D",
-    "Canvas",
-    "ProjectedScene",
-    "Component",
-    "Include",
-    "Prop",
-    "Slot",
-    "Fill",
-    "Style",
-    "Circle",
-    "Ellipse",
-    "Path",
-    "Rect",
-];
-pub const ATTRIBUTES: &[&str] = &[
-    "name",
-    "type",
-    "props",
-    "fields",
-    "theme",
-    "prefix",
-    "bind-checked",
-    "bind-value",
-    "id",
-    "class",
-    "src",
-    "style",
-    "on-click",
-    "on-slide",
-    "each",
-    "if",
-    "key",
-    "disabled",
-    "role",
-    "aria-label",
-    "aria-description",
-    "aria-hidden",
-    "aria-live",
-    "aria-labelledby",
-    "aria-describedby",
-    "aria-expanded",
-    "alt",
-    "tabindex",
-    "draggable",
-    "dropzone",
-];
-pub fn properties() -> impl Iterator<Item = &'static str> {
-    include_str!("../bin/canto/properties.txt").lines()
-}
 pub fn catalog() -> Value {
     json!({"version":env!("CARGO_PKG_VERSION"),"tags":TAGS,"customTags":true,"attributes":ATTRIBUTES,
  "controls":{"Button":{"required":["id"],"bindings":{"bind-checked":"bool"},"events":{"on-click":"Click"}},"Slider":{"required":["id"],"bindings":{"bind-value":"f32"},"events":{"on-slide":"Slide"}}},

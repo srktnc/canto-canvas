@@ -13,27 +13,7 @@ pub struct Correction {
     #[serde(skip)]
     start: usize,
 }
-fn close(a: &[u8], b: &[u8]) -> bool {
-    if a.len().abs_diff(b.len()) > 1 || a == b {
-        return false;
-    }
-    let i = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    if a.len() != b.len() {
-        let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
-        short[i..] == long[i + 1..]
-    } else {
-        a[i + 1..] == b[i + 1..]
-            || i + 1 < a.len() && a[i] == b[i + 1] && a[i + 1] == b[i] && a[i + 2..] == b[i + 2..]
-    }
-}
-pub fn suggest_property(name: &str) -> Option<&'static str> {
-    if name.starts_with("--") || !name.is_ascii() || schema::properties().any(|p| p == name) {
-        return None;
-    }
-    let mut choices = schema::properties().filter(|p| close(name.as_bytes(), p.as_bytes()));
-    let candidate = choices.next()?;
-    choices.next().is_none().then_some(candidate)
-}
+pub use canto_compiler::vocabulary::suggest_property;
 fn declarations<'a>(body: &'a [Part], found: &mut Vec<&'a Part>) {
     let mut start = 0;
     for (index, part) in body.iter().enumerate() {
@@ -119,11 +99,6 @@ pub fn corrected_stylesheet(
             &edit.replacement,
         );
     }
-    let mut doc = Template {
-        css: copy.clone(),
-        ..Default::default()
-    };
-    let xml = doc.file(view, &mut Slots::default())?;
-    doc.generate(xml)?;
+    canto_compiler::compile_with_style::<Sheet>(view, copy.clone())?;
     Ok((copy, edits))
 }

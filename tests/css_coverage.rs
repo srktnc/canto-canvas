@@ -312,8 +312,7 @@ fn property_smoke_catalog() {
     let extensions = check(EXTENSIONS);
     assert!(draft.is_disjoint(&standard) && draft.is_disjoint(&extensions));
     assert!(standard.is_disjoint(&extensions));
-    let completions = include_str!("../src/bin/canto/properties.txt")
-        .lines()
+    let completions = canto_canvas::compiler::schema::properties()
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
     assert_eq!(

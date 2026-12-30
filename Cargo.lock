@@ -626,6 +626,7 @@ dependencies = [
  "arboard",
  "base64",
  "canto-animation",
+ "canto-compiler",
  "canto-compositor",
  "canto-core",
  "canto-css",
@@ -674,6 +675,13 @@ dependencies = [
  "web-time",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "canto-compiler"
+version = "1.0.0-rc.2"
+dependencies = [
+ "roxmltree",
 ]
 
 [[package]]

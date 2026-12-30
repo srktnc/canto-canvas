@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/language/canto-compiler",
     "crates/platform/canto-window",
     "crates/platform/canto-desktop",
     "crates/platform/canto-input",
@@ -29,6 +30,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-compiler = { path = "crates/language/canto-compiler", version = "=1.0.0-rc.2" }
 canto-window = { path = "crates/platform/canto-window", version = "=1.0.0-rc.2" }
 canto-desktop = { path = "crates/platform/canto-desktop", version = "=1.0.0-rc.2" }
 canto-input = { path = "crates/platform/canto-input", version = "=1.0.0-rc.2" }
@@ -134,6 +136,7 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-compiler.workspace = true
 canto-window.workspace = true
 canto-desktop = { workspace = true, optional = true }
 canto-input.workspace = true
