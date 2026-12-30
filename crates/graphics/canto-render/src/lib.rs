@@ -190,7 +190,7 @@ pub struct Boxes {
     // Least-recently used runs come first. The count cap bounds bundle metadata.
     idle: std::collections::VecDeque<(Option<RunKey>, Pipeline)>,
     budget: Option<u64>,
-    program: Option<(TextureFormat, wgpu::RenderPipeline)>,
+    programs: Vec<(TextureFormat, wgpu::RenderPipeline)>,
     pipeline: Option<Pipeline>,
     data: Streams,
     patches: Vec<(usize, Instance)>,
@@ -241,6 +241,7 @@ impl Boxes {
     /// Retain the current run to keep the active cache key valid.
     pub fn trim_idle(&mut self) {
         self.idle.clear();
+        self.programs.clear();
         self.data.appearance.shrink_to_fit();
         self.data.centers.shrink_to_fit();
         self.patches.shrink_to_fit();
@@ -348,14 +349,19 @@ impl Boxes {
             .is_none_or(|p| p.format != target.format())
         {
             let format = target.format();
-            let program = match &self.program {
-                Some((known, program)) if *known == format => program.clone(),
-                _ => {
-                    let program = Pipeline::program(device, format);
-                    self.program = Some((format, program.clone()));
-                    program
-                }
-            };
+            // Keep the common RGBA8, BGRA8 and half-float programs together.
+            // Reuse bind groups via the existing per-run Pipeline entries.
+            let program =
+                if let Some((_, p)) = self.programs.iter().find(|(known, _)| *known == format) {
+                    p.clone()
+                } else {
+                    let p = Pipeline::program(device, format);
+                    if self.programs.len() == 3 {
+                        self.programs.remove(0);
+                    }
+                    self.programs.push((format, p.clone()));
+                    p
+                };
             self.pipeline = Some(Pipeline::new(device, format, n, program));
         }
         let p = self.pipeline.as_mut().unwrap();
