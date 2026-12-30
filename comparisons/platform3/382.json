@@ -1,0 +1,25 @@
+{
+  "revision": "423dc5e288aeff1d9a41c59b01f41445d2aeccb7",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+  "features": "default including shadcn",
+  "build_cache": "shared dependency cache, fresh source archive",
+  "build_and_bind_seconds": 24.491,
+  "chrome": "Google Chrome 159.0.8154.113",
+  "playwright": "1.62.1",
+  "wasm_bindgen": "wasm-bindgen 0.2.131",
+  "wasm_bytes": 9066599,
+  "wasm_sha256": "8bffd09cf0c93de2216d58892bb762b9a9c20322cc806aba4f7a8f896f1ce377",
+  "js_bytes": 103681,
+  "chrome_process_seconds": [
+    7.658,
+    1.554,
+    7.4
+  ],
+  "chrome_median_seconds": 7.4,
+  "software_process_seconds": [
+    12.875,
+    25.388,
+    7.779
+  ],
+  "software_median_seconds": 12.875
+}
