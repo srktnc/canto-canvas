@@ -14,6 +14,7 @@ pub(super) fn inherited(k: &str) -> bool {
             | "color-interpolation-filters"
             | "color"
             | "text-align"
+            | "writing-mode"
             | "white-space"
             | "overflow-wrap"
             | "direction"
@@ -82,6 +83,7 @@ pub(super) fn resolve(value: String, key: &str, parent: Option<&Style>) -> Resul
         | "overflow-wrap"
         | "mix-blend-mode" => "normal",
         "text-align" => "left",
+        "writing-mode" => "horizontal-tb",
         "view-transition-name" | "view-transition-class" => "none",
         "mask-composite" => "add",
         "color-interpolation-filters" => "linearRGB",

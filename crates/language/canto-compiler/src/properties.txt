@@ -383,6 +383,7 @@ white-space
 width
 word-break
 word-wrap
+writing-mode
 x
 y
 z-index

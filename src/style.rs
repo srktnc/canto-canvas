@@ -471,6 +471,15 @@ impl Sheet {
                 .is_none_or(|v| v != "sRGB");
             s.decoration.set_filter(v, &self.filters, linear)?;
         }
+        if let Some(value) = s.computed.get("text-align")
+            && matches!(value.as_str(), "start" | "end")
+        {
+            s.align = if s.layout.direction.is_rtl() == (value == "start") {
+                Align::Right
+            } else {
+                Align::Left
+            };
+        }
         s.decoration.validate_masks()?;
         s.finish_containment()?;
         s.flow.table.finish(&mut s.layout);
@@ -686,6 +695,7 @@ impl Style {
             ("font-weight", "normal") => self.weight = 400.,
             ("font-weight", _) => self.weight = number(v)?,
             ("color", _) => self.color = color(v)?,
+            ("text-align", "start" | "end") => (), // Resolve after direction and inheritance.
             ("text-align", "center") => self.align = Align::Center,
             ("text-align", "right") => self.align = Align::Right,
             ("text-align", "left") => self.align = Align::Left,

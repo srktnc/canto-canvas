@@ -97,3 +97,24 @@ fn underlines_and_transforms_reach_gpu() {
         "expected visible red underline, got {underline} pixels"
     );
 }
+
+#[test]
+fn sideways_lines_and_logical_alignment_preserve_selection() {
+    for (mode, x, y1, y2) in [
+        ("sideways-rl", 30., 1., 119.),
+        ("sideways-lr", 10., 119., 1.),
+    ] {
+        let mut ui = sample(
+            "one\ntwo",
+            &format!("writing-mode:{mode};width:max-content;height:120px"),
+        );
+        assert_eq!(ui.elements()[1].bounds.w, 40.);
+        ui.pointer(x, y1, Pointer::Down);
+        ui.pointer(x, y2, Pointer::Up);
+        assert_eq!(ui.selected_text(), Some("one"));
+    }
+    let mut ui = sample("word", "text-align:start;direction:rtl");
+    ui.pointer(250., 10., Pointer::Down);
+    ui.pointer(319., 10., Pointer::Up);
+    assert_eq!(ui.selected_text(), Some("word"));
+}

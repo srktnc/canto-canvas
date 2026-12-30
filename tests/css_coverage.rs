@@ -200,7 +200,7 @@ const STANDARD: &[(&str, &str)] = &[
         font: bold 16px/1.2 Inter;
         font-family: "Inter", sans-serif; font-size: 16px; font-weight: 540;
         font-style: italic; font-variation-settings: "wght" 600;
-        color: hsl(250 70% 60%); text-align: center; line-height: 1.3;
+        color: hsl(250 70% 60%); text-align: center; line-height: 1.3; writing-mode:sideways-rl;
         letter-spacing: 0.4px; white-space: nowrap; overflow-wrap: anywhere;
         text-overflow: ellipsis; user-select: text;
         text-decoration: underline; text-decoration-line: line-through;
@@ -332,7 +332,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (344, 42, 1)
+        (345, 42, 1)
     );
 }
 

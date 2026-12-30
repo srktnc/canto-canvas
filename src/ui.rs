@@ -680,6 +680,16 @@ impl Ui {
                                 self.paragraphs.get(&index).filter(|p| p.text() == el.text)
                             {
                                 p.measure(&self.fonts, s, max)
+                            } else if s.text.sideways() {
+                                let limit = known.height.or(match space.height {
+                                    AvailableSpace::Definite(n) => Some(n),
+                                    AvailableSpace::MinContent => Some(0.),
+                                    _ => None,
+                                });
+                                let (inline, block) =
+                                    s.text
+                                        .measure(&self.fonts, &el.text, s.size, s.weight, limit);
+                                (block, inline)
                             } else {
                                 s.text.measure(&self.fonts, &el.text, s.size, s.weight, max)
                             };

@@ -251,6 +251,8 @@ impl DecorationOptions {
 
 #[derive(Clone)]
 pub(crate) struct TextStyle {
+    // Sign selects the column progression of sideways writing.
+    sideways: i8,
     families: Vec<String>,
     axes: Vec<([u8; 4], f32)>,
     italic: bool,
@@ -278,6 +280,7 @@ pub(crate) struct TextStyle {
 impl Default for TextStyle {
     fn default() -> Self {
         Self {
+            sideways: 0,
             families: Vec::new(),
             axes: Vec::new(),
             italic: false,
@@ -339,6 +342,10 @@ fn families(s: &str) -> Result<Vec<String>, String> {
 }
 
 impl TextStyle {
+    pub fn sideways(&self) -> bool {
+        self.sideways != 0
+    }
+
     pub fn inherit(&self) -> Self {
         Self {
             ellipsis: false,
@@ -355,6 +362,14 @@ impl TextStyle {
         self.conversion.get_mut().take();
         let invalid = || format!("invalid {key}: {v}");
         match key {
+            "writing-mode" => {
+                self.sideways = match v {
+                    "horizontal-tb" => 0,
+                    "sideways-rl" => 1,
+                    "sideways-lr" => -1,
+                    _ => return Err(invalid()),
+                }
+            }
             "font-width" | "font-stretch" => {
                 let axis = match v {
                     "normal" => 100.,
@@ -921,6 +936,11 @@ impl TextStyle {
     pub fn index_at(&self, fonts: &Fonts, r: Rect, text: &str, s: &Style, x: f32, y: f32) -> usize {
         let display = self.display(text);
         let text = display.text();
+        let (r, x, y) = match self.sideways {
+            1 => (Rect::new(0., 0., r.h, r.w), y - r.y, r.x + r.w - x),
+            -1 => (Rect::new(0., 0., r.h, r.w), r.y + r.h - y, x - r.x),
+            _ => (r, x, y),
+        };
         let p = self.paint(fonts, None, s.size, s.weight, s.color);
         let lines = self.positioned(fonts, r, text, &p, s.align);
         let Some(line) = lines
@@ -948,6 +968,18 @@ impl TextStyle {
         let display = self.display(text);
         let text = display.text();
         let selection = selection.map(|r| display.visible(r.start)..display.visible(r.end));
+        let r = if self.sideways() {
+            c.vg.save();
+            let m = if self.sideways > 0 {
+                femtovg::Transform2D::new(0., 1., -1., 0., r.x + r.w, r.y)
+            } else {
+                femtovg::Transform2D::new(0., -1., 1., 0., r.x, r.y + r.h)
+            };
+            c.vg.set_transform(&m);
+            Rect::new(0., 0., r.h, r.w)
+        } else {
+            r
+        };
         let metrics = self.paint(fonts, None, s.size, s.weight, s.color);
         let paint = self.paint(fonts, Some(c), s.size, s.weight, s.color);
         for line in self.positioned(fonts, r, text, &metrics, s.align).iter() {
@@ -1001,6 +1033,9 @@ impl TextStyle {
                     self.decoration.stroke(c, b, mid, s);
                 }
             }
+        }
+        if self.sideways() {
+            c.vg.restore();
         }
     }
 }
