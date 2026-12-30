@@ -1,6 +1,6 @@
 {
   "audit": "cargo-audit 0.23.0",
-  "advisory_db": null,
+  "advisory_db": "3231c6234257742c4c9db43aa07cf9eaad7f9279",
   "rustsec": {
     "Cargo.lock": 0,
     "bindings/Cargo.lock": 0,

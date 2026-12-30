@@ -104,3 +104,18 @@ remain under maintainer control. Recheck the exact proposed release commit with
 The platform checks used f668f3d. The later accessibility changes and final
 release tooling still require verification on the release revision. A queued
 workflow or absent physical-device evidence cannot qualify a stable build.
+
+## Phase 386 decision
+
+Keep development on the preview version. [Updated evidence](../comparisons/platform3/README.md)
+includes the default theme, the browser and native builds, dependency audits,
+the 60-cycle resource probe and paired frame measurements. The shader and
+glyph experiments remain opt-in. Public API review and performance sign-off
+are outstanding. The recorded native checks cover the revision in each report.
+Repeat against any release tag, including after security updates.
+
+A release still needs green GitHub jobs, native DX12 and Vulkan runs, mixed-DPI
+coverage, real mobile input and resume, spoken reader results, signing and
+maintainer approval. The site is staged locally by `python3 tools/pages.py`.
+Source archives can be verified offline from a clean checkout using
+`sh tools/verify-packages.sh`. Neither command publishes artifacts.

@@ -361,3 +361,93 @@ scope per phase. Remaining platform and language limits still apply.
 | 304 | Publishable guide navigation for RJX and modular imports with validated font assets |
 | 305 | Audit packaged RJX compilation in an isolated revision-specific downstream build |
 | 306 | Record combined release evidence and reserve stable publication for sign-off |
+
+## Development cycle 307–386
+
+The table lists the scope delivered in each numbered commit. Some items
+are experiments or partial implementations. Stable 1.0 remains on hold.
+
+[Renderer and text](comparisons/render3/README.md) · [CSS](comparisons/css3/README.md) · [RJX](comparisons/rjx2/README.md) · [shadcn](comparisons/design3/README.md) · [Professional tools](comparisons/pro3/README.md) · [Studio and MCP](comparisons/studio3/README.md) · [Qualification](comparisons/platform3/README.md)
+
+| Phase | Implementation or verification |
+| --- | --- |
+| 307 | Use a bounded reproducible render probe and manual CI profile |
+| 308 | Record CPU submission, completion waits and optional GPU timestamps per frame |
+| 309 | Coalesce unsent UI snapshots through a bounded render-thread mailbox |
+| 310 | Prepare independent document trees in bounded ordered layout workers |
+| 311 | Add an opt-in GPU-resident ordered indirect solid quad batch |
+| 312 | Compact ordered visible tile indices and indirect counts on the GPU |
+| 313 | Trim idle GPU buffers and pooled textures under host memory pressure |
+| 314 | Bound the box pipeline cache across simultaneous RGBA, BGRA and HDR targets |
+| 315 | Support deadline pacing and missed-slot recovery in presentation probes |
+| 316 | Repeat six-engine Metal reference with separate Flutter readback |
+| 317 | Shape directional runs and rasterize outline coverage independently of FemtoVG |
+| 318 | Select fallback faces per grapheme and reorder directional runs |
+| 319 | Bound per-face shaped runs and avoid allocations on cache hits |
+| 320 | Render repeated outline glyphs in one instanced R8 coverage pass |
+| 321 | Prototype bounded multi-channel distance generation from font outlines |
+| 322 | Validate OpenType variable axes for consistent shaping and coverage |
+| 323 | Check bidi cluster offsets and report missing glyphs across local language faces |
+| 324 | Copy fragmented documents by byte range without forcing flat snapshots |
+| 325 | Preview rich-text IME composition with grapheme-checked cursor ranges |
+| 326 | Compare alternating release text paths and verify ordered indirect output |
+| 327 | Compute custom property aliases before descendants override their inputs |
+| 328 | Parse safety modifiers independently on both place shorthand axes |
+| 329 | Resolve named style queries against the nearest matching ancestor |
+| 330 | Group nested parent lists for maximum specificity and repeated anchors |
+| 331 | Preserve min-content word widths for emergency wrapping |
+| 332 | Parse border image source, dimensions and repeat groups in any valid order |
+| 333 | Compile SVG SourceAlpha and linear component transfers into bounded filter passes |
+| 334 | Decompose arbitrary rotate3d directions into shared nested and GPU plane coordinates |
+| 335 | Compose additive affine and opacity tracks in CSS animation lists |
+| 336 | Compare 19 layouts with Chrome and record CSS engine support limits |
+| 337 | Parse bounded typed expression trees with precedence and grouped operations |
+| 338 | Generate typed struct and enum properties and indexed Vec record inputs |
+| 339 | Evaluate ordered typed computed fields once per reconciliation |
+| 340 | Validate two-way slider and checkbox bindings and lower to native sync and update |
+| 341 | Generate explicit idempotent mount and unmount transitions for stateful components |
+| 342 | Project named and default children into scoped component slots |
+| 343 | Generate typed asynchronous resources with cancellation and a compiled Inbox fixture |
+| 344 | Watch named RJX child files and install validated component revisions atomically |
+| 345 | Navigate type, method, resource and computed declarations with UTF-16 diagnostics |
+| 346 | Measure RJX token budgets against generated Rust and document the typed subset |
+| 347 | Model disclosure focus and keyboard choices independently of paint |
+| 348 | Expose matching native and declarative semantic colors |
+| 349 | Compose light, dark and custom palettes with application styles |
+| 350 | Build escaped button, checkbox, switch and editor slot markup |
+| 351 | Add dialog, sheet, popover and tooltip surfaces with dismissal targets |
+| 352 | Share stable filtered options between selects, comboboxes and command menus |
+| 353 | Generate Gregorian date pickers with weekday alignment and native slider slots |
+| 354 | Add selected tabs, expandable rows and cyclic carousel navigation |
+| 355 | Generate accessible notifications, bounded loading placeholders and progress meters |
+| 356 | Exercise shadcn controls in a native interactive planner and accessibility gallery |
+| 357 | Clamp floating panels to resized workspaces with minimum dimensions |
+| 358 | Move grouped dock tabs between host windows transactionally |
+| 359 | Save and restore workspaces by stable panel keys across reordered registries |
+| 360 | Route normalized application shortcuts through scoped command IDs |
+| 361 | Stage multi-object edits as rollback-safe undo transactions |
+| 362 | Validate typed inspector preset and reset operations |
+| 363 | Pick topmost graph nodes directly from indexed buckets without scratch allocations |
+| 364 | Duplicate selected timeline keys at the playhead as one validated operation |
+| 365 | Resolve statically linked plugin dependencies before installing typed services |
+| 366 | Stress mixed workspace persistence, navigation, selection and undo with 50k graph nodes |
+| 367 | Apply shadcn chrome to Studio and edit linked semantic fills with T |
+| 368 | Distribute selected layers with equal edge gaps while preserving motion offsets |
+| 369 | Create live horizontal and vertical stacks in a single undo transaction |
+| 370 | Insert grouped shadcn button, badge and alert layer templates |
+| 371 | Step selected CSS lengths and percentages with live source preview |
+| 372 | Reopen static RJX posters for visual editing and round-trip export |
+| 373 | Plot live Studio encode and GPU fence history against the frame budget |
+| 374 | Expose paginated semantic tree outlines through MCP |
+| 375 | Build and edit MCP recipe previews with transactional installation |
+| 376 | Gate MCP preview installation on pixel budgets and refresh Studio shadcn references |
+| 377 | Validate Windows MSVC host imports and record DX12 runtime gap |
+| 378 | Cross-check Linux surface and adapter probes for Vulkan hosts |
+| 379 | Measure Metal and two 2x macOS surface frames on the available display |
+| 380 | Verify the shadcn Orbit application for Android arm64 |
+| 381 | Verify iOS simulator and device builds and local signatures |
+| 382 | Measure three Chrome Metal and three SwiftShader WebGPU interactions |
+| 383 | Patch both zbus branches and zvariant and record dependency scans and 60 editor cycles |
+| 384 | Verify public native theme contracts and refresh downstream lockfiles |
+| 385 | Check staged guide assets and verify native themes, typed RJX and GPU sources in archives |
+| 386 | Evaluate the release candidate against platform, API and performance checks |
