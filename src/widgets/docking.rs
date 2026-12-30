@@ -243,6 +243,11 @@ pub struct DockDrag {
     source: usize,
     tab: usize,
 }
+impl DockDrag {
+    pub fn tab(self) -> usize {
+        self.tab
+    }
+}
 impl Widgets {
     /// Call on the source after a cursor move, before native capture changes.
     pub fn dock_drag(&self, id: u64, slot: usize, tab_count: usize) -> Option<DockDrag> {
