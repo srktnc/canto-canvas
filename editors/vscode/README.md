@@ -5,7 +5,7 @@ This local extension forwards full-buffer edits to the `canto lsp` stdio server 
 Install the CLI and dependencies from the repository root.
 
 ```sh
-cargo install --path . --bin canto --locked
+cargo install --path tools/canto-cli --locked
 npm ci --prefix editors/vscode --ignore-scripts
 code --extensionDevelopmentPath="$PWD/editors/vscode" /path/to/counter
 ```

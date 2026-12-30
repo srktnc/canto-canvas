@@ -1,3 +1,3 @@
 fixture,expanded_tokens,compact_tokens
 tests/keyed/list.ui,119,93
-src/bin/templates/controls.ui,184,171
+tools/canto-cli/src/templates/controls.ui,184,171

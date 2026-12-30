@@ -188,7 +188,7 @@ impl Studio {
 fn complete_patch_is_atomic_and_round_trips() {
     let mut s = Studio::new();
     let before = s.project.source();
-    let patch = include_str!("scenes/Evening.patch.json");
+    let patch = include_str!("../scenes/Evening.patch.json");
     let project = s.project.propose(patch).unwrap();
     assert_eq!(project.layers[5].text.as_deref(), Some("Nightfall"));
     assert!(project.layers.len() > s.project.layers.len());

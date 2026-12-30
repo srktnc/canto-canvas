@@ -54,7 +54,7 @@ cd canto-canvas
 cargo run --release --locked -- --live</code></pre>
       <p>Save a change to <a href="../demo/studio.css">studio.css</a> or <a href="../demo/studio.ui">studio.ui</a>. The Rust model stays in memory. Press <kbd>I</kbd> to inspect a control, <kbd>T</kbd> to switch themes or <kbd>R</kbd> to replay the entrance.</p>
       <h3>Create a standalone counter</h3>
-      <pre><code>cargo install --path . --bin canto --locked
+      <pre><code>cargo install --path tools/canto-cli --locked
 canto new counter
 cd counter
 canto check
@@ -76,7 +76,7 @@ canto dev</code></pre>
     </div>
     <div>
       <h3>1. Declare the controls</h3>
-      <p>This compact <a href="../src/bin/templates/app.ui">app.ui</a> preserves the IDs and events used by the starter.</p>
+      <p>This compact <a href="../tools/canto-cli/src/templates/app.ui">app.ui</a> preserves the IDs and events used by the starter.</p>
       <pre><code><span>&lt;Component name="Counter"&gt;</span>
   &lt;Prop name="count" type="i32"/&gt;
   &lt;Window&gt;
@@ -89,7 +89,7 @@ canto dev</code></pre>
   &lt;/Window&gt;
 <span>&lt;/Component&gt;</span></code></pre>
       <h3>2. Style the layout</h3>
-      <p>Replace <a href="../src/bin/templates/style.css">style.css</a> with the rules below. Containers start as flex columns.</p>
+      <p>Replace <a href="../tools/canto-cli/src/templates/style.css">style.css</a> with the rules below. Containers start as flex columns.</p>
       <pre><code><span>Window</span> {
   background: #121218;
   align-items: center;
@@ -107,7 +107,7 @@ canto dev</code></pre>
 }
 <span>Button:hover</span> { transform: translateY(-3px); }</code></pre>
       <h3>3. Connect the model</h3>
-      <p>The generated <a href="../src/bin/templates/main.rs.in">Rust host</a> keeps a binding alive while the window is open. Its <code>Add</code> event updates the signal and the binding writes to <code>#value</code>.</p>
+      <p>The generated <a href="../tools/canto-cli/src/templates/main.rs.in">Rust host</a> keeps a binding alive while the window is open. Its <code>Add</code> event updates the signal and the binding writes to <code>#value</code>.</p>
       <pre><code>let count = signal(props.count);
 let binding = count.bind_text(&amp;ui, "value").unwrap();</code></pre>
       <p>To render a PNG from the project directory, run <code>canto preview counter.png</code>.</p>

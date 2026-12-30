@@ -93,11 +93,11 @@ Click **Export** and choose a parent folder. Studio creates a new Postcard folde
 
 ## Edit the Vector HUD
 
-Open the [Vector race display](../studio/scenes/Vector.ui) with its [paired stylesheet](../studio/scenes/Vector.css). The scene contains 28 editable layers, including an animated interceptor, course marker and boost meter. In the layer list choose Interceptor, press **]** to visit its middle key, then reposition the hull. Shift-select the cockpit, exhaust, haze and stripe to move all parts together. The values on the HUD are design content.
+Open the [Vector race display](../apps/canto-studio/scenes/Vector.ui) with its [paired stylesheet](../apps/canto-studio/scenes/Vector.css). The scene contains 28 editable layers, including an animated interceptor, course marker and boost meter. In the layer list choose Interceptor, press **]** to visit its middle key, then reposition the hull. Shift-select the cockpit, exhaust, haze and stripe to move all parts together. The values on the HUD are design content.
 
 ```sh
-cargo run --features desktop --bin canto-studio -- --open studio/scenes/Vector.ui
-cargo run --features desktop --bin canto-studio -- --open studio/scenes/Vector.css --snapshot target/vector.png
+cargo run --features desktop --bin canto-studio -- --open apps/canto-studio/scenes/Vector.ui
+cargo run --features desktop --bin canto-studio -- --open apps/canto-studio/scenes/Vector.css --snapshot target/vector.png
 cargo run --features desktop --bin canto-studio -- --source --snapshot target/source.png
 cargo run --features desktop --bin canto-studio -- --export target/new-postcard
 cargo run --features desktop --bin canto-studio -- --open target/new-postcard/view.ui --export target/reopened
@@ -109,7 +109,7 @@ Export folders must be new. Snapshot mode captures the editor at 1280 × 824. Op
 
 ![A live shader preview and editable material nodes](material-graph.png)
 
-Run `cargo run --features desktop --bin canto-studio -- --graph`. Connect an orange output to a blue input. Drag node bodies to move them and empty space to pan. Click a blue port to remove its connection. Scroll to zoom. **R** resets the graph. **E** writes the last valid WGSL shade function to a new file for `Shader::new`. Invalid chains leave the previous preview running. Use **1–6** to insert Ripple, Embers, Iris, Invert, Mono or Posterize at the pointer. Delete removes selected nodes except Output. **S** saves graph JSON to a new file and **O** opens it. Only the fixed operations produce shader code. Graphs store up to 128 nodes, positions and their incoming links. Open a connected graph from the command line with `--graph --open studio/scenes/Prism.json`.
+Run `cargo run --features desktop --bin canto-studio -- --graph`. Connect an orange output to a blue input. Drag node bodies to move them and empty space to pan. Click a blue port to remove its connection. Scroll to zoom. **R** resets the graph. **E** writes the last valid WGSL shade function to a new file for `Shader::new`. Invalid chains leave the previous preview running. Use **1–6** to insert Ripple, Embers, Iris, Invert, Mono or Posterize at the pointer. Delete removes selected nodes except Output. **S** saves graph JSON to a new file and **O** opens it. Only the fixed operations produce shader code. Graphs store up to 128 nodes, positions and their incoming links. Open a connected graph from the command line with `--graph --open apps/canto-studio/scenes/Prism.json`.
 
 Pass `--open FILE` several times to open up to eight independent documents with their own windows, assets, selection and undo history. Export each separately. Board sizes within one document still share its layer tree. Snapshot and export accept a single input.
 
@@ -141,11 +141,11 @@ Use an assistant with access to your checkout to read the scene description and 
 ```sh
 cargo build --locked --features desktop --bin canto-studio
 target/debug/canto-studio --describe
-target/debug/canto-studio --patch studio/scenes/Evening.patch.json --snapshot target/nightfall.png
-target/debug/canto-studio --patch studio/scenes/Evening.patch.json --export target/nightfall
+target/debug/canto-studio --patch apps/canto-studio/scenes/Evening.patch.json --snapshot target/nightfall.png
+target/debug/canto-studio --patch apps/canto-studio/scenes/Evening.patch.json --export target/nightfall
 ```
 
-For an existing scene add `--open scene.canto`. Use the IDs from that revision. A patch is a JSON array of 1–256 operations, at most 1 MiB. Every operation requires op and id. See [Evening.patch.json](../studio/scenes/Evening.patch.json).
+For an existing scene add `--open scene.canto`. Use the IDs from that revision. A patch is a JSON array of 1–256 operations, at most 1 MiB. Every operation requires op and id. See [Evening.patch.json](../apps/canto-studio/scenes/Evening.patch.json).
 
 | op | Additional fields |
 | --- | --- |

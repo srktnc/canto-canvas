@@ -7,7 +7,7 @@
 From a checkout, install the local CLI and create a new project in an unused directory.
 
 ```sh
-cargo install --path . --bin canto --locked
+cargo install --path tools/canto-cli --locked
 canto new counter
 cd counter
 canto check
@@ -20,7 +20,7 @@ A local Git checkout supplies a path dependency and a seed lockfile for offline 
 
 | Command | Result |
 | --- | --- |
-| `canto new NAME` | Creates [a starter](../src/bin/templates) with a typed counter, test and build script. Existing directories are left untouched. |
+| `canto new NAME` | Creates [a starter](../tools/canto-cli/src/templates) with a typed counter, test and build script. Existing directories are left untouched. |
 | `canto check [VIEW.ui STYLE.css]` | Validates both files and nested includes, defaulting to `app.ui` and `style.css`. |
 | `canto compile VIEW.ui STYLE.css OUTPUT.rs` | Writes generated Rust, preserving an existing non-generated file. |
 | `canto dev` | Builds the project, runs it and rebuilds after source changes. Closing the app ends the loop. |
@@ -37,7 +37,7 @@ The CLI expects a single-binary project. The generated app implements `--snapsho
 
 ## Build-time views
 
-The starter calls [compile_to](../src/compiler.rs) in [build.rs](../src/bin/templates/build.rs.in). Both the application and build script depend on the same Canto version. Rust compiles the generated source with the rest of the app.
+The starter calls [compile_to](../src/compiler.rs) in [build.rs](../tools/canto-cli/src/templates/build.rs.in). Both the application and build script depend on the same Canto version. Rust compiles the generated source with the rest of the app.
 
 ```xml
 <Component name="Counter">
@@ -155,7 +155,7 @@ let _binding = count.bind_text(&view, "value")?;
 count.set(5);
 ```
 
-Drop any outstanding view borrow before writing to a bound signal. The binding calls `Ui::set_text`, so request a redraw after updating the model. See the [generated app's event routing](../src/bin/templates/counter.rs.in).
+Drop any outstanding view borrow before writing to a bound signal. The binding calls `Ui::set_text`, so request a redraw after updating the model. See the [generated app's event routing](../tools/canto-cli/src/templates/counter.rs.in).
 
 Signals belong to one UI thread. For async work use `let (sender, inbox) = canto_canvas::reactive::inbox(initial)`. Send results from a worker and wake the host window. On the UI thread, `inbox.drain()` publishes the newest queued result to `inbox.value`. The engine starts no executor or worker of its own.
 

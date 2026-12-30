@@ -1,13 +1,8 @@
 //! Command line entry point for projects created with canto new.
-#[path = "canto/compare.rs"]
 mod compare;
-#[path = "canto/lsp.rs"]
 mod lsp;
-#[path = "canto/reference.rs"]
 mod reference;
-#[path = "canto/registry.rs"]
 mod registry;
-#[path = "canto/tools.rs"]
 mod tools;
 use canto_canvas::compiler;
 use std::{
@@ -121,7 +116,7 @@ fn new_project(dir: &Path, starter: Starter) -> Result<()> {
     }
     let local = source_checkout(
         env::var_os("CANTO_PATH").map(PathBuf::from),
-        Path::new(env!("CARGO_MANIFEST_DIR")),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
     )?;
     let dep = if let Some(dir) = &local {
         format!("{{ path = {} }}", serde_json::to_string(dir)?)
@@ -386,10 +381,10 @@ mod tests {
 
     #[test]
     fn registry_installs_and_relocated_binaries_use_a_version_dependency() {
-        let isolated = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/templates");
+        let isolated = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/templates");
         assert!(source_checkout(None, &isolated).unwrap().is_none());
         assert!(source_checkout(Some(isolated.clone()), &isolated).is_err());
-        let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         assert_eq!(
             source_checkout(Some(package.clone()), &isolated).unwrap(),
             Some(package.canonicalize().unwrap())

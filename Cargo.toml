@@ -1,5 +1,8 @@
 [workspace]
 members = [
+    "apps/canto-studio",
+    "tools/canto-mcp",
+    "tools/canto-cli",
     "crates/language/canto-compiler",
     "crates/platform/canto-window",
     "crates/platform/canto-desktop",
@@ -20,6 +23,7 @@ members = [
     "crates/foundation/canto-virtual-list",
     "crates/foundation/canto-reactive",
     "crates/foundation/canto-math","crates/foundation/canto-core","crates/graphics/canto-render"]
+default-members = [".", "apps/canto-studio", "tools/canto-cli", "tools/canto-mcp"]
 exclude = ["comparisons/egui", "integrations", "bindings"]
 resolver = "3"
 
@@ -30,6 +34,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-canvas = {path=".",version="=1.0.0-rc.2"}
 canto-compiler = { path = "crates/language/canto-compiler", version = "=1.0.0-rc.2" }
 canto-window = { path = "crates/platform/canto-window", version = "=1.0.0-rc.2" }
 canto-desktop = { path = "crates/platform/canto-desktop", version = "=1.0.0-rc.2" }
@@ -152,7 +157,6 @@ canto-compositor.workspace = true
 canto-shader.workspace = true
 canto-paint.workspace = true
 canto-gpu.workspace = true
-base64.workspace = true
 canto-render.workspace = true
 canto-core.workspace = true
 rodio = { workspace = true, optional = true }
@@ -195,10 +199,6 @@ name = "desktop"
 path = "examples/desktop.rs"
 required-features = ["desktop"]
 
-[[bin]]
-name = "canto-studio"
-path = "studio/main.rs"
-required-features = ["desktop"]
 
 [[example]]
 name = "profile"

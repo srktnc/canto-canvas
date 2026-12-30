@@ -624,7 +624,6 @@ version = "1.0.0-rc.2"
 dependencies = [
  "accesskit",
  "arboard",
- "base64",
  "canto-animation",
  "canto-compiler",
  "canto-compositor",
@@ -675,6 +674,18 @@ dependencies = [
  "web-time",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "canto-cli"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-canvas",
+ "image",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "wgpu",
 ]
 
 [[package]]
@@ -775,6 +786,18 @@ name = "canto-math"
 version = "1.0.0-rc.2"
 
 [[package]]
+name = "canto-mcp"
+version = "1.0.0-rc.2"
+dependencies = [
+ "base64",
+ "canto-canvas",
+ "image",
+ "roxmltree",
+ "serde_json",
+ "wgpu",
+]
+
+[[package]]
 name = "canto-paint"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -823,6 +846,20 @@ dependencies = [
  "femtovg",
  "pollster 0.4.0",
  "wgpu",
+]
+
+[[package]]
+name = "canto-studio"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-canvas",
+ "cssparser",
+ "png",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "wgpu",
+ "winit",
 ]
 
 [[package]]

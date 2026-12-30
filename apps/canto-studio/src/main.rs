@@ -1356,8 +1356,8 @@ mod tests {
     #[test]
     fn hud_layout_opens_and_preserves_the_animated_ship() {
         let mut p = Project::from_sources(
-            include_str!("scenes/Vector.ui"),
-            include_str!("scenes/Vector.css"),
+            include_str!("../scenes/Vector.ui"),
+            include_str!("../scenes/Vector.css"),
         )
         .unwrap();
         let ship = p

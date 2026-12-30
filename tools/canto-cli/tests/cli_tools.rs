@@ -1,10 +1,15 @@
 use serde_json::Value;
 use std::{fs, process::Command};
+
+// Fixture paths in CLI invocations are relative to the workspace root.
+fn canto_command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_canto"));
+    command.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    command
+}
+
 fn canto(args: &[&str], success: bool) -> Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_canto"))
-        .args(args)
-        .output()
-        .unwrap();
+    let output = canto_command().args(args).output().unwrap();
     assert_eq!(
         output.status.success(),
         success,
@@ -54,7 +59,7 @@ fn schema_tree_and_safe_diagnostics() {
     );
     assert_eq!(canto(&["check", xml, output, "--json"], true)["ok"], true);
     assert!(
-        !Command::new(env!("CARGO_BIN_EXE_canto"))
+        !canto_command()
             .args(["fix", xml, input, "--out", output])
             .output()
             .unwrap()
@@ -74,8 +79,8 @@ fn snapshot_renders_props_without_a_cargo_project() {
     fs::write(&props, r#"{"count":42}"#).unwrap();
     let args = [
         "snapshot",
-        "src/bin/templates/app.ui",
-        "src/bin/templates/style.css",
+        "tools/canto-cli/src/templates/app.ui",
+        "tools/canto-cli/src/templates/style.css",
         dest.to_str().unwrap(),
         "--props",
         props.to_str().unwrap(),
@@ -87,7 +92,7 @@ fn snapshot_renders_props_without_a_cargo_project() {
     assert_eq!(image.dimensions(), (740, 600));
     assert_ne!(image.get_pixel(0, 0), image.get_pixel(200, 200));
     assert!(
-        !Command::new(env!("CARGO_BIN_EXE_canto"))
+        !canto_command()
             .args(args)
             .output()
             .unwrap()
@@ -155,21 +160,14 @@ fn local_components_are_pinned_and_never_overwritten() {
     );
     assert_eq!(
         fs::read(out.join("view.ui")).unwrap(),
-        include_bytes!("../recipes/mixer/view.ui")
+        include_bytes!("../../../recipes/mixer/view.ui")
     );
     for a in [
         &add[..],
         &install[..],
         &["registry", "install", registry, "../x@1.0.0", registry],
     ] {
-        assert!(
-            !Command::new(env!("CARGO_BIN_EXE_canto"))
-                .args(a)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+        assert!(!canto_command().args(a).output().unwrap().status.success());
     }
     let result = canto(
         &[
@@ -229,7 +227,7 @@ fn fixed_rate_animation_uses_props_timing_and_fresh_output() {
     assert_eq!(rail(0, 548), rail(4, 92));
     assert_eq!(frames[2].buffer(), frames[6].buffer());
     assert!(
-        !Command::new(env!("CARGO_BIN_EXE_canto"))
+        !canto_command()
             .args(args)
             .output()
             .unwrap()
