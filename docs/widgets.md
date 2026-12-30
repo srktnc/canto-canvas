@@ -175,3 +175,14 @@ Run `cargo run --example curve_studio` or supply a PNG path for a deterministic 
 In multiline Editor controls, select lines and press Tab or Shift+Tab to indent or outdent as a single undoable transaction. Command on macOS or Control elsewhere with B or I toggles Markdown delimiters. Document::toggle_markup also supports strikethrough and backticks. This is source editing, without a WYSIWYG preview. Document::paste distributes lines across selections in document order when the counts match. Otherwise every caret receives the full payload.
 
 The [gallery](../examples/gallery/main.rs) accepts Command+K on macOS or Control+K elsewhere. The Commands model ranks exact matches, prefixes, substrings and unordered word matches. Up and Down wrap. Page keys, Home and End move within the filtered results. Enter chooses the current command by its original index. Escape closes the overlay. Route editor text separately from navigation.
+
+## Professional application models
+
+- `DockLayout::constrain_float` clamps a floating rectangle to the live workspace after resizing. `DockWindows::transfer_group` moves several tabs together. The host manages window creation and native drag events. Save with `save_named` and pass the same set of unique panel keys in current order to `load_named`. Missing or duplicated keys reject the restore.
+- `widgets::Shortcuts` associates command IDs with modifier chords. Resolve against the active scopes in priority order. The empty scope applies throughout the application. Window events and operating-system shortcut registration stay with the host.
+- `History::transaction` applies a fallible edit to a temporary clone. A rejected edit preserves undo and redo. Use `Property::set_value` to validate preset values and `Property::apply_to` to update selected records.
+- `GraphIndex::node_at` picks the topmost node body without a linear scan. Use viewport-relative coordinates and the same pan offset used to draw the graph. Rebuild the borrowed index after geometry changes.
+- `TrackEditor::duplicate_at_playhead` duplicates selected values using the supplied interpolation. If any channel rejects the insertion, all channels stay unchanged.
+- Pass statically linked `runtime::Plugin` descriptors to `Context::install_plugins`. Validation rejects duplicate IDs, cycles and missing dependencies before installing services. Parent plugins are visible in child contexts. Callbacks are trusted host functions. This API does not isolate callback side effects or load arbitrary native extensions.
+
+See the [combined example](../examples/control_tasks.rs) and [CPU measurements](../comparisons/pro3/README.md).

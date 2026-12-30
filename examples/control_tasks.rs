@@ -240,4 +240,35 @@ fn main() {
         ctx.install_plugins(&plugins).unwrap();
         assert!(ctx.has_plugin("app"));
     });
+    // Replay a typical workspace change while the large graph, grid and tree
+    // remain resident. Full persistence and restore are part of the sample.
+    let mut sequence = 0u64;
+    sample("mixed_workspace", || {
+        sequence += 1;
+        let id = (sequence * 127) % 10000;
+        assert!(tree.reveal_path(id));
+        assert!(table.edit(
+            data::Cell { row: id, column: 0 },
+            &format!("revision {sequence}")
+        ));
+        let mut w = windows.clone();
+        assert!(w.transfer_group(0, 3, &[4, 7, 19], None));
+        let json = w.save_named(&keys).unwrap();
+        let restored = DockWindows::load_named(&json, &keys).unwrap();
+        assert_eq!(restored, w);
+        let mut workspace_history = canto_canvas::application::History::new(restored, 8);
+        assert!(
+            workspace_history
+                .transaction(|w| if w.merge(3, 0, Dock::Left, 0.2) {
+                    Ok(())
+                } else {
+                    Err("merge")
+                })
+                .unwrap()
+        );
+        assert!(workspace_history.undo());
+        assert_eq!(workspace_history.current(), &w);
+        let point = [(id % 100) as f32 * 180. + 5., (id / 100) as f32 * 100. + 5.];
+        assert_eq!(index.node_at(point, [0., 0.]), Some(id));
+    });
 }
