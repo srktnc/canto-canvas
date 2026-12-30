@@ -460,3 +460,60 @@ fn cancelled_dock_preview_keeps_the_workspace() {
     );
     assert_eq!(layout, DockLayout::new(3));
 }
+
+impl DockLayout {
+    /// Resize or move a floating tab, keeping its entire rectangle inside
+    /// the workspace. Invalid dimensions leave the current layout intact.
+    pub fn constrain_float(
+        &mut self,
+        tab: usize,
+        desired: Rect,
+        workspace: Rect,
+        min: [f32; 2],
+    ) -> bool {
+        if [
+            desired.x,
+            desired.y,
+            desired.w,
+            desired.h,
+            workspace.x,
+            workspace.y,
+            workspace.w,
+            workspace.h,
+            min[0],
+            min[1],
+        ]
+        .iter()
+        .any(|f| !f.is_finite())
+            || min[0] <= 0.
+            || min[1] <= 0.
+            || min[0] > workspace.w
+            || min[1] > workspace.h
+            || desired.w <= 0.
+            || desired.h <= 0.
+        {
+            return false;
+        }
+        let w = desired.w.clamp(min[0], workspace.w);
+        let h = desired.h.clamp(min[1], workspace.h);
+        let x = workspace.x + (desired.x - workspace.x).clamp(0., workspace.w - w);
+        let y = workspace.y + (desired.y - workspace.y).clamp(0., workspace.h - h);
+        let Some(item) = self.floating.iter_mut().find(|f| f.tab == tab) else {
+            return false;
+        };
+        if !x.is_finite() || !y.is_finite() || item.bounds == [x, y, w, h] {
+            return false;
+        }
+        item.bounds = [x, y, w, h];
+        true
+    }
+}
+#[test]
+fn constrain_panel_after_resize() {
+    let mut d = DockLayout::new(3);
+    let r = Rect::new(0., 0., 500., 400.);
+    assert!(d.float(2, r));
+    assert!(d.constrain_float(2, Rect::new(700., -2., 15., 620.), r, [100., 90.]));
+    assert_eq!(d.floating[0].bounds, [400., 0., 100., 400.]);
+    assert!(!d.constrain_float(2, r, r, [999., 90.]));
+}

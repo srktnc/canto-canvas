@@ -115,4 +115,17 @@ fn main() {
     sample("frame_grid", || {
         black_box(track.clone().quantize(60.).unwrap());
     });
+    use canto_canvas::Rect;
+    let mut floats = DockLayout::new(40);
+    let workspace = Rect::new(0., 0., 900., 600.);
+    assert!(floats.float(1, workspace));
+    sample("float_resize", || {
+        tick = !tick;
+        assert!(floats.constrain_float(
+            1,
+            Rect::new(if tick { 12. } else { 900. }, 0., 300., 200.),
+            workspace,
+            [32.; 2]
+        ));
+    });
 }
