@@ -1,0 +1,7 @@
+# Workspace migration probes
+
+[Original package graph](before.md) at 54d20f3. Run `python3 tools/workspace.py` to print the current graph. Layers count the longest local dependency path, including optional and target-specific edges but excluding dev dependencies. The graph checker rejects cycles and public packages requiring unpublished path dependencies.
+
+Before extraction, compiler validation uses Ui, Ui construction uses CompiledNode, style resolution uses layout and paint, and window accessibility calls Ui. Moving those modules wholesale would introduce dependency cycles. Extract reusable data, parsing and algorithms first. Keep host adapters at the boundary. Keep applications out of library dependencies.
+
+From the repository root run `python3 comparisons/workspace/run.py LABEL` with a fresh label after each migration. Requires a populated Cargo cache and a GPU. The command builds the release render_sweep target, saves its binary under target/refactor, then runs three sequential processes. Each scenario warms up for 20 frames and measures 120 frames offscreen at 1280 × 800. The summary records median run p50 in microseconds including GPU completion. See the individual CSVs for CPU and p95. Build seconds use a shared warm target and include the current phase's invalidation. They cannot be compared as clean build times. Executable bytes refer to render_sweep. The baseline was taken before phase 161 on Apple M4 Max, Metal.
