@@ -57,3 +57,9 @@ Button:focus-visible, .input:focus { box-shadow: 0 0 0 3px var(--ring); }
 .toggle:checked { background: var(--primary); color: var(--primary-foreground); }
 .field-slot { height: 36px; background: var(--card); border: 1px solid var(--input); border-radius: var(--control-radius); }
 .range { height: 24px; color: var(--primary); }
+.floating { position: absolute; z-index: 30; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; gap: 12px; box-shadow: 0 8px 28px #00000024; }
+.floating-title { font-size: 17px; font-weight: 650; }
+.dialog { left: 15%; top: 18%; width: 70%; }
+.sheet { top: 0; right: 0; bottom: 0; width: 320px; }
+.tooltip { padding: 8px; background: var(--primary); color: var(--primary-foreground); }
+.popover { width: 256px; }

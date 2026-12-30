@@ -62,3 +62,33 @@ fn labels_are_text() {
     let view = Control::Primary.view("save", "a & <b>");
     assert!(view.contains("a &amp; &lt;b&gt;"));
 }
+
+#[derive(Clone, Copy)]
+pub enum Overlay {
+    Dialog,
+    Popover,
+    Tooltip,
+    Sheet,
+}
+impl Overlay {
+    /// Mount within a positioned parent. Focus and dismissal use Disclosure.
+    pub fn view(self, id: &str, title: &str, body: &str) -> String {
+        let (class, role) = match self {
+            Self::Dialog => ("dialog", "dialog"),
+            Self::Popover => ("popover", "group"),
+            Self::Tooltip => ("tooltip", "status"),
+            Self::Sheet => ("sheet", "dialog"),
+        };
+        let id = escape(id);
+        let title = escape(title);
+        let body = escape(body);
+        let close = if matches!(self, Self::Tooltip) {
+            String::new()
+        } else {
+            Control::Outline.view(&format!("{}-close", id.as_str()), "Close")
+        };
+        format!(
+            r#"<Box class="floating {class}" id="{id}" role="{role}" aria-label="{title}"><Text class="floating-title">{title}</Text><Text>{body}</Text>{close}</Box>"#
+        )
+    }
+}

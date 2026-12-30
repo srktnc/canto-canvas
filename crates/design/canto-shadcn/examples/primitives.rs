@@ -29,4 +29,7 @@ fn main() {
     sample("button", || {
         black_box(Control::Switch(true).view("enabled", "Enabled"));
     });
+    sample("dialog", || {
+        black_box(Overlay::Dialog.view("info", "Details", "Confirm changes"));
+    });
 }
