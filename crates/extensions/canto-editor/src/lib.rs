@@ -102,7 +102,7 @@ impl Document {
         if let Some(p) = &self.pieces {
             return p.range(row);
         }
-        self.starts[row]..self.starts.get(row + 1).map_or(self.len_bytes(), |i| i - 1)
+        self.starts[row]..self.starts.get(row + 1).map_or(self.text.len(), |i| i - 1)
     }
     /// Whether newlines are preserved on input.
     pub fn is_multiline(&self) -> bool {
@@ -190,10 +190,15 @@ impl Document {
         self.move_to(self.line_range(row).start + column, extend);
     }
     fn neighbor(&self, caret: usize, forward: bool) -> usize {
-        let row = self.row_at(caret);
-        let range = self.line_range(row);
-        let line = self.line(row);
-        let at = caret - range.start;
+        // Flat documents can segment at the byte offset directly. Only
+        // the piece table needs a lookup to borrow the local line.
+        let (line, start) = if let Some(p) = &self.pieces {
+            let row = p.row_at(caret);
+            (p.line(row), p.range(row).start)
+        } else {
+            (self.text.as_str(), 0)
+        };
+        let at = caret - start;
         if forward {
             if at == line.len() {
                 return (caret + 1).min(self.len_bytes());
@@ -209,7 +214,7 @@ impl Document {
             line[..at]
                 .grapheme_indices(true)
                 .next_back()
-                .map_or(caret, |(i, _)| range.start + i)
+                .map_or(caret, |(i, _)| start + i)
         }
     }
     /// Move to the next word end or previous word start, skipping whitespace.
