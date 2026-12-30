@@ -132,3 +132,54 @@ mod tests {
         assert_eq!(page.cells[0].y, page.cells[1].y);
     }
 }
+
+/// Device-independent glyph page. Uses best fitting horizontal shelves.
+/// The caller adds its own filtering gutters and controls page lifetimes.
+pub struct GlyphPage {
+    width: usize,
+    height: usize,
+    next_y: usize,
+    shelves: Vec<(usize, usize, usize)>,
+}
+impl GlyphPage {
+    pub fn new(width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            next_y: 0,
+            shelves: Vec::new(),
+        }
+    }
+    pub fn add_rect(&mut self, w: usize, h: usize) -> Option<(usize, usize)> {
+        if w == 0 || h == 0 || w > self.width || h > self.height {
+            return None;
+        }
+        if let Some((x, y, _)) = self
+            .shelves
+            .iter_mut()
+            .filter(|(x, _, height)| *height >= h && *x <= self.width - w)
+            .min_by_key(|(_, _, height)| *height)
+        {
+            let pos = (*x, *y);
+            *x += w;
+            return Some(pos);
+        }
+        if self.next_y > self.height - h {
+            return None;
+        }
+        let y = self.next_y;
+        self.next_y += h;
+        self.shelves.push((w, y, h));
+        Some((0, y))
+    }
+}
+#[test]
+fn glyph_pages_keep_slots_disjoint_and_reject_exhaustion() {
+    let mut page = GlyphPage::new(10, 8);
+    assert_eq!(page.add_rect(6, 5), Some((0, 0)));
+    assert_eq!(page.add_rect(6, 3), Some((0, 5)));
+    assert_eq!(page.add_rect(4, 2), Some((6, 5)));
+    assert_eq!(page.add_rect(4, 5), Some((6, 0)));
+    assert_eq!(page.add_rect(1, 1), None);
+    assert_eq!(page.add_rect(usize::MAX, 1), None);
+}

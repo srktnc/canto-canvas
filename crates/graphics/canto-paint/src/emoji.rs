@@ -117,7 +117,7 @@ const MAX_PAGES: usize = 8;
 
 struct Page {
     image: ImageId,
-    slots: femtovg::Atlas,
+    slots: canto_atlas::GlyphPage,
     used: u64,
 }
 
@@ -169,7 +169,7 @@ impl Cache {
         {
             slot
         } else {
-            let mut slots = femtovg::Atlas::new(edge, edge);
+            let mut slots = canto_atlas::GlyphPage::new(edge, edge);
             let xy = slots.add_rect(w + 2, h + 2)?;
             let image = vg
                 .create_image_empty(
