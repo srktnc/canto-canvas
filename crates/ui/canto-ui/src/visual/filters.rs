@@ -45,6 +45,31 @@ fn primitive(n: roxmltree::Node<'_, '_>) -> Result<F, String> {
             dx: number(n.attribute("dx").unwrap_or("0"))?,
             dy: number(n.attribute("dy").unwrap_or("0"))?,
         },
+        "feComponentTransfer" => {
+            let mut matrix = F::IDENTITY_MATRIX;
+            let mut used = [false; 4];
+            for channel in n.children().filter(|node| node.is_element()) {
+                let i = match channel.tag_name().name() {
+                    "feFuncR" => 0,
+                    "feFuncG" => 1,
+                    "feFuncB" => 2,
+                    "feFuncA" => 3,
+                    _ => return Err("invalid component transfer channel".into()),
+                };
+                if std::mem::replace(&mut used[i], true) {
+                    return Err("duplicate component transfer channel".into());
+                }
+                match channel.attribute("type").unwrap_or("identity") {
+                    "identity" => (),
+                    "linear" => {
+                        matrix[i * 6] = number(channel.attribute("slope").unwrap_or("1"))?;
+                        matrix[i * 5 + 4] = number(channel.attribute("intercept").unwrap_or("0"))?;
+                    }
+                    _ => return Err("expected linear or identity component transfer".into()),
+                }
+            }
+            F::ColorMatrix { matrix }
+        }
         "feColorMatrix" => {
             let values = n.attribute("values").unwrap_or("").trim();
             match n.attribute("type").unwrap_or("matrix") {
@@ -106,6 +131,12 @@ impl Filters {
                 match child.attribute("in") {
                     None => (),
                     Some("SourceGraphic") => chain.clear(),
+                    Some("SourceAlpha") => {
+                        chain.clear();
+                        let mut matrix = [0.; 20];
+                        matrix[18] = 1.;
+                        chain.push(F::ColorMatrix { matrix });
+                    }
                     Some(id) => {
                         chain = results
                             .get(id)
@@ -115,7 +146,7 @@ impl Filters {
                 }
                 chain.push(primitive(child)?);
                 if let Some(name) = child.attribute("result") {
-                    if name.trim().is_empty() || name == "SourceGraphic" {
+                    if name.trim().is_empty() || matches!(name, "SourceGraphic" | "SourceAlpha") {
                         return Err("invalid SVG result name".into());
                     }
                     results.insert(name, chain.clone());
@@ -161,7 +192,7 @@ mod tests {
             .unwrap();
         assert!(Ui::parse("<Box/>", css).is_err());
         for bad in [
-            "<feOffset in='SourceAlpha'/>",
+            "<feOffset in='UnknownGraphic'/>",
             "<feGaussianBlur stdDeviation='-4'/>",
             "<feColorMatrix values='1'/>",
             "<feImage href='remote'/>",

@@ -78,3 +78,19 @@ fn border_images_accept_independent_ordered_groups() {
         );
     }
 }
+
+#[test]
+fn linear_component_transfer_can_start_at_source_alpha() {
+    let parse = |channels: &str| {
+        Ui::parse_with_filters(
+            "<Box/>",
+            "Box{filter:url(#f)}",
+            &format!(
+                "<filter id='f'><feOffset dx='20'/><feComponentTransfer in='SourceAlpha' result='alpha'><feFuncA type='linear' slope='.5'/>{channels}</feComponentTransfer><feOffset in='alpha' dx='4'/></filter>"
+            ),
+        )
+    };
+    assert!(parse("<feFuncR type='linear' intercept='.25'/>").is_ok());
+    assert!(parse("<feFuncB type='gamma'/>").is_err());
+    assert!(parse("<feFuncA type='identity'/>").is_err());
+}
