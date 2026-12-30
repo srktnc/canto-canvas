@@ -152,6 +152,13 @@ impl Editor {
             painted_rows: 0,
         }
     }
+    /// Scroll to a logical vertical offset, clamped on the next draw.
+    pub fn scroll_to_y(&mut self, offset: f32) {
+        if offset.is_finite() {
+            self.scroll.1 = offset.max(0.);
+            self.reveal = false;
+        }
+    }
     /// Keep the first line and collapse the remaining rows. Editing reopens
     /// folded ranges so a stale source range cannot conceal newly inserted text.
     pub fn toggle_fold(&mut self, range: Range<usize>) -> bool {
