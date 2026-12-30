@@ -162,7 +162,16 @@ impl Sheet {
                     }
                     selector.prepare(&declarations);
                     self.live |= selector.live;
-                    self.nonlocal |= selector.nonlocal;
+                    self.complex_states |= selector.live && !selector.simple_subject();
+                    if selector.nonlocal {
+                        if selector.ancestor_subject() {
+                            self.scan_ancestors = true;
+                        } else if selector.sibling_subject() {
+                            self.scan_siblings = true;
+                        } else {
+                            self.scan_tree = true;
+                        }
+                    }
                     self.rules.push(Rule {
                         selector,
                         generated,

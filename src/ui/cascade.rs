@@ -325,7 +325,21 @@ impl Ui {
         true
     }
     pub(super) fn request_rematch(&mut self, i: usize) {
-        self.cascade.rematch.push(i..self.elements[i].subtree_end);
+        let end = if self.sheet.scan_siblings {
+            self.elements[i]
+                .parent
+                .map_or(self.elements.len(), |p| self.elements[p].subtree_end)
+        } else {
+            self.elements[i].subtree_end
+        };
+        self.cascade.rematch.push(i..end);
+        if self.sheet.scan_ancestors {
+            let mut parent = self.elements[i].parent;
+            while let Some(p) = parent {
+                self.cascade.rematch.push(p..p + 1);
+                parent = self.elements[p].parent;
+            }
+        }
     }
     pub(super) fn match_changes(&mut self) {
         let states = (
@@ -335,8 +349,19 @@ impl Ui {
             self.focus_visible,
         );
         if self.sheet.live && states != self.cascade.states {
-            self.cascade.states = states;
-            self.request_rematch(0);
+            let old = std::mem::replace(&mut self.cascade.states, states);
+            if self.sheet.complex_states {
+                self.request_rematch(0);
+            } else {
+                // Hover, active and focus-within include ancestors. Recheck
+                // both paths when an event moves or drops a target.
+                for mut node in [old.0, old.1, old.2, states.0, states.1, states.2] {
+                    while let Some(i) = node {
+                        self.cascade.rematch.push(i..i + 1);
+                        node = self.elements[i].parent;
+                    }
+                }
+            }
         }
         if self.cascade.rematch.is_empty() {
             return;
@@ -346,7 +371,7 @@ impl Ui {
             return;
         }
         let mut ranges = std::mem::take(&mut self.cascade.rematch);
-        if self.sheet.nonlocal {
+        if self.sheet.scan_tree {
             ranges.clear();
             ranges.push(0..self.elements.len());
         } else {
@@ -636,4 +661,31 @@ fn incremental_layout_preserves_animation_and_batch_membership() {
     ui.set_class("a", "hidden");
     ui.try_layout(300., 100.).unwrap();
     assert!(!ui.groups[1]);
+}
+
+#[test]
+fn local_selector_scopes_cover_both_state_paths_and_nested_fallback() {
+    let mut ui=Ui::parse("<Root><Row id='row'><Button id='a'/><Button id='b'/></Row><Row id='other'/></Root>","Row{height:50px}Button{width:20px;height:10px}Row:has(> .on){height:51px}.on + Button{width:26px}Button:focus-visible{height:15px}").unwrap();
+    ui.try_layout(300., 300.).unwrap();
+    assert!(!ui.sheet.scan_tree && ui.sheet.scan_ancestors && ui.sheet.scan_siblings);
+    let mut events = super::events::Events::default();
+    for (class, id, w, h) in [("on", "a", 26., 51.), ("", "b", 20., 50.)] {
+        assert!(events.focus(&mut ui, id));
+        ui.set_class("a", class);
+        ui.try_layout(300., 300.).unwrap();
+        assert_eq!(ui.get("row").unwrap().bounds.h, h);
+        assert_eq!(ui.get("b").unwrap().bounds.w, w);
+        for key in ["a", "b"] {
+            assert_eq!(
+                ui.get(key).unwrap().bounds.h,
+                if id == key { 15. } else { 10. }
+            );
+        }
+    }
+    assert!(
+        Ui::parse("<Root/>", "Row:has(+ Row) Button{width:2px}")
+            .unwrap()
+            .sheet
+            .scan_tree
+    );
 }

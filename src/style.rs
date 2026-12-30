@@ -121,7 +121,10 @@ pub(crate) struct Sheet {
     pub parent_dependent: bool,
     pub responsive: bool,
     pub live: bool,
-    pub nonlocal: bool,
+    pub scan_tree: bool,
+    pub scan_ancestors: bool,
+    pub scan_siblings: bool,
+    pub complex_states: bool,
     pub depth_order: bool,
 }
 impl Sheet {
