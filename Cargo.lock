@@ -666,6 +666,7 @@ dependencies = [
  "arboard",
  "canto-animation",
  "canto-audio",
+ "canto-commands",
  "canto-compiler",
  "canto-compositor",
  "canto-core",
@@ -727,6 +728,10 @@ dependencies = [
  "serde_json",
  "wgpu",
 ]
+
+[[package]]
+name = "canto-commands"
+version = "1.0.0-rc.2"
 
 [[package]]
 name = "canto-compiler"
@@ -800,6 +805,10 @@ dependencies = [
  "canto-rhi",
  "wgpu",
 ]
+
+[[package]]
+name = "canto-history"
+version = "1.0.0-rc.2"
 
 [[package]]
 name = "canto-image"
@@ -890,6 +899,7 @@ name = "canto-runtime"
 version = "1.0.0-rc.2"
 dependencies = [
  "canto-core",
+ "canto-history",
  "serde",
  "serde_json",
  "unicode-segmentation",

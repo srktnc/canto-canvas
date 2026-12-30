@@ -1,76 +1,28 @@
 //! Search, keyboard selection and bounded popup drawing for a stable command list.
 use super::*;
 use crate::editor::Editor;
-pub struct Commands {
-    names: Vec<String>,
-    folded: Vec<String>,
-    matches: Vec<usize>,
-    query: String,
-    selected: usize,
-    page: usize,
-}
+pub struct Commands(canto_commands::Commands);
 impl Commands {
     pub fn new(names: &[&str]) -> Self {
-        Self {
-            names: names.iter().map(|s| s.to_string()).collect(),
-            folded: names.iter().map(|s| s.to_lowercase()).collect(),
-            matches: (0..names.len()).collect(),
-            query: String::new(),
-            selected: 0,
-            page: 1,
-        }
+        Self(canto_commands::Commands::new(names))
     }
-    /// Case-insensitive token search. Rank prefixes before substrings, then
-    /// token matches in any order. Original command IDs never change.
     pub fn filter(&mut self, query: &str) {
-        if self.query == query {
-            return;
-        }
-        query.clone_into(&mut self.query);
-        let search = query.trim().to_lowercase();
-        self.matches.clear();
-        for (i, name) in self.folded.iter().enumerate() {
-            if search.split_whitespace().all(|word| name.contains(word)) {
-                self.matches.push(i)
-            }
-        }
-        if !search.is_empty() {
-            self.matches.sort_by_key(|&i| {
-                let name = &self.folded[i];
-                if name == &search {
-                    0
-                } else if name.starts_with(&search) {
-                    1
-                } else if name.contains(&search) {
-                    2
-                } else {
-                    3
-                }
-            });
-        }
-        self.selected = 0;
+        self.0.filter(query)
     }
     pub fn current(&self) -> Option<usize> {
-        self.matches.get(self.selected).copied()
+        self.0.current()
     }
     pub fn navigate(&mut self, key: NamedKey) -> bool {
-        let last = self.matches.len().saturating_sub(1);
-        self.selected = match key {
-            NamedKey::ArrowDown => {
-                if self.selected >= last {
-                    0
-                } else {
-                    self.selected + 1
-                }
-            }
-            NamedKey::ArrowUp => self.selected.checked_sub(1).unwrap_or(last),
-            NamedKey::PageDown => (self.selected + self.page).min(last),
-            NamedKey::PageUp => self.selected.saturating_sub(self.page),
-            NamedKey::Home => 0,
-            NamedKey::End => last,
+        use canto_commands::Navigation as Nav;
+        self.0.navigate(match key {
+            NamedKey::ArrowDown => Nav::ArrowDown,
+            NamedKey::ArrowUp => Nav::ArrowUp,
+            NamedKey::PageDown => Nav::PageDown,
+            NamedKey::PageUp => Nav::PageUp,
+            NamedKey::Home => Nav::Home,
+            NamedKey::End => Nav::End,
             _ => return false,
-        };
-        true
+        })
     }
     pub fn palette(
         &mut self,
@@ -87,7 +39,7 @@ impl Commands {
     pub fn context(&mut self, p: &mut Panel<'_>, id: u64, anchor: (f32, f32)) -> Option<usize> {
         self.filter("");
         let w = p.area.w.min(240.);
-        let h = p.area.h.min(self.names.len() as f32 * 40. + 8.);
+        let h = p.area.h.min(self.0.len() as f32 * 40. + 8.);
         let x = anchor.0.min(p.area.x + p.area.w - w).max(p.area.x);
         let y = anchor.1.min(p.area.y + p.area.h - h).max(p.area.y);
         p.state.hits.clear();
@@ -99,23 +51,26 @@ impl Commands {
         if r.w <= 0. || r.h < 34. {
             return None;
         }
-        self.page = ((r.h + 6.) / 40.).floor() as usize;
-        let start = self.selected.saturating_sub(self.page - 1);
-        if self.matches.is_empty() {
+        self.0.set_page(((r.h + 6.) / 40.).floor() as usize);
+        if self.current().is_none() {
             p.label(r, "No matching commands");
         }
-        for (line, &i) in self.matches.iter().skip(start).take(self.page).enumerate() {
+        let mut clicked = None;
+        for (line, (i, name, selected)) in self.0.page().enumerate() {
             if p.button_part(
                 (id, i),
                 Rect::new(r.x, r.y + 40. * line as f32, r.w, 34.),
-                &self.names[i],
-                self.selected == start + line,
+                name,
+                selected,
             ) {
-                self.selected = start + line;
-                return Some(i);
+                clicked = Some(i);
+                break;
             }
         }
-        None
+        if let Some(i) = clicked {
+            self.0.select(i);
+        }
+        clicked
     }
 }
 #[test]

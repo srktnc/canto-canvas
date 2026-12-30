@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/foundation/canto-history",
+    "crates/foundation/canto-commands",
     "crates/graphics/canto-vector",
     "crates/graphics/canto-atlas",
     "crates/graphics/canto-rhi",
@@ -44,6 +46,8 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-history = { path = "crates/foundation/canto-history", version = "=1.0.0-rc.2" }
+canto-commands = { path = "crates/foundation/canto-commands", version = "=1.0.0-rc.2" }
 canto-vector = { path = "crates/graphics/canto-vector", version = "=1.0.0-rc.2" }
 canto-atlas = { path = "crates/graphics/canto-atlas", version = "=1.0.0-rc.2" }
 canto-rhi = { path = "crates/graphics/canto-rhi", version = "=1.0.0-rc.2" }
@@ -157,6 +161,7 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-commands.workspace = true
 canto-editor.workspace = true
 canto-compiler.workspace = true
 canto-window.workspace = true

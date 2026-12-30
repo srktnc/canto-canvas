@@ -4,7 +4,7 @@ use canto_core::reactive::{Effect, Scope, Signal, effect, signal};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     any::{Any, TypeId},
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, HashMap},
     fs,
     io::{self, Write},
     path::Path,
@@ -13,57 +13,7 @@ use std::{
 use std::{collections::HashSet, hash::Hash};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Bounded snapshot history. A new edit after undo discards the redo branch.
-pub struct History<T> {
-    past: VecDeque<T>,
-    current: T,
-    future: Vec<T>,
-    limit: usize,
-}
-impl<T> History<T> {
-    pub fn new(initial: T, limit: usize) -> Self {
-        Self {
-            past: VecDeque::new(),
-            current: initial,
-            future: vec![],
-            limit,
-        }
-    }
-    pub fn current(&self) -> &T {
-        &self.current
-    }
-    pub fn push(&mut self, next: T) -> bool
-    where
-        T: PartialEq,
-    {
-        if self.current == next {
-            return false;
-        }
-        self.future.clear();
-        self.past
-            .push_back(std::mem::replace(&mut self.current, next));
-        if self.past.len() > self.limit {
-            self.past.pop_front();
-        }
-        true
-    }
-    pub fn undo(&mut self) -> bool {
-        let Some(previous) = self.past.pop_back() else {
-            return false;
-        };
-        self.future
-            .push(std::mem::replace(&mut self.current, previous));
-        true
-    }
-    pub fn redo(&mut self) -> bool {
-        let Some(next) = self.future.pop() else {
-            return false;
-        };
-        self.past
-            .push_back(std::mem::replace(&mut self.current, next));
-        true
-    }
-}
+pub use canto_history::History;
 
 /// A matched page plus all the registered layouts along its route.
 #[derive(Debug, PartialEq)]
