@@ -265,7 +265,10 @@ impl Editor {
         MixedLine::new(text, p, |part| c.vg.measure_text(0., 0., part, p).ok())
     }
     fn caret_map(&self, c: &Canvas, text: &str, p: &Paint) -> LineMap {
-        if let Some(mixed) = Self::mixed(c, text, p) {
+        Self::line_map(c, text, p, Self::mixed(c, text, p).as_ref())
+    }
+    fn line_map(c: &Canvas, text: &str, p: &Paint, mixed: Option<&MixedLine>) -> LineMap {
+        if let Some(mixed) = mixed {
             return mixed.map(text);
         }
         c.vg.measure_text(0., 0., text, p)
@@ -543,9 +546,9 @@ impl Editor {
         let row = document.row();
         let caret_y = self.visual_row(row) as f32 * LEADING;
         let active = document.line(row);
-        let caret_x = self
-            .caret_map(c, active, &paint)
-            .caret(document.caret() - document.line_range(row).start);
+        let mut active_mixed = Self::mixed(c, active, &paint);
+        let mut active_map = Self::line_map(c, active, &paint, active_mixed.as_ref());
+        let caret_x = active_map.caret(document.caret() - document.line_range(row).start);
         if self.reveal {
             self.scroll.0 = self.scroll.0.min(caret_x).max(caret_x + 2. - r.w).max(0.);
             self.scroll.1 = self
@@ -613,9 +616,25 @@ impl Editor {
                 c.rect(line, 0., &Paint::color(Color::hex("ffffff0b")));
             }
             let mark = style(i, text);
-            let selection = document.selection();
-            let map = if !mark.is_empty() || !selection.is_empty() || document.caret_count() > 1 {
-                self.caret_map(c, text, &paint)
+            // A source row appears at most once, even when folds are active.
+            // Share its shaped runs across caret placement, selections and paint.
+            let mixed = if i == row {
+                active_mixed.take()
+            } else {
+                Self::mixed(c, text, &paint)
+            };
+            let map = if i == row {
+                std::mem::take(&mut active_map)
+            } else if !mark.is_empty()
+                || document.selections().any(|selection| {
+                    if selection.is_empty() {
+                        self.focus && range.start <= selection.start && selection.start <= range.end
+                    } else {
+                        range.end >= selection.start && range.start < selection.end
+                    }
+                })
+            {
+                Self::line_map(c, text, &paint, mixed.as_ref())
             } else {
                 LineMap::default()
             };
@@ -652,7 +671,6 @@ impl Editor {
                     );
                 }
             }
-            let mixed = Self::mixed(c, text, &paint);
             let draw = |c: &mut Canvas, p: &Paint| {
                 if let Some(mixed) = &mixed {
                     mixed.draw(c, line, text, p, None);
@@ -704,7 +722,7 @@ impl Editor {
                 pre.x = pre.x.min(r.x + r.w - pre.w).max(r.x);
                 c.rect(pre, 1., &Paint::color(Color::hex("2d2541")));
                 if let Some((a, b)) = self.preedit.cursor {
-                    let map = self.caret_map(c, s, &paint);
+                    let map = Self::line_map(c, s, &paint, mixed.as_ref());
                     caret.x = pre.x + map.caret(a);
                     for (x, width) in map.highlight(a.min(b)..a.max(b)) {
                         c.rect(
