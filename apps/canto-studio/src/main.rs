@@ -1,5 +1,6 @@
 //! Canto Studio: a small visual editor built on the same renderer as its exports.
 mod assist;
+mod authoring;
 mod binding;
 use binding::{Binding, Kind};
 mod design;
@@ -835,8 +836,7 @@ impl Studio {
                 }
             }
             Tool::Resize => {
-                l.w = (r.w + x).round().max(8.);
-                l.h = (r.h + y).round().max(8.);
+                (l.w, l.h) = authoring::resize(r, x, y, self.mods.shift_key());
             }
             Tool::Field(0) => l.position(self.time, (d.value + dx).round(), r.y),
             Tool::Field(1) => l.position(self.time, r.x, (d.value + dx).round()),

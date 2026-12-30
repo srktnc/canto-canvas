@@ -166,3 +166,7 @@ validated board sizes. Linked appearance updates and stack reflow appear in
 the resulting changes. A patch that produces no changes is rejected. Dragging
 a patch into Design selects the first affected layer for review. Editing the
 draft clears the original summary. Apply creates one undo checkpoint.
+
+## Advanced authoring
+
+Hold Shift while dragging the resize handle to preserve the starting aspect ratio. Both dimensions remain at least eight board units.

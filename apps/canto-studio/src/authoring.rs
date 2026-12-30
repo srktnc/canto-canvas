@@ -1,0 +1,41 @@
+//! Interactive authoring operations independent of the native event loop.
+use super::*;
+
+#[cfg(test)]
+fn measure<T>(phase: u16, label: &str, mut operation: impl FnMut() -> T) {
+    let mut samples = Vec::with_capacity(31);
+    for i in 0..35 {
+        let start = Instant::now();
+        let result = std::hint::black_box(operation());
+        let elapsed = start.elapsed().as_nanos();
+        drop(result);
+        if i >= 4 {
+            samples.push(elapsed);
+        }
+    }
+    samples.sort_unstable();
+    println!("SAMPLE {phase},{label},{},{}", samples[15], samples[29]);
+}
+
+/// Constrain the corner handle to the starting aspect ratio on Shift.
+pub fn resize(r: Rect, dx: f32, dy: f32, proportional: bool) -> (f32, f32) {
+    if !proportional {
+        return ((r.w + dx).round().max(8.), (r.h + dy).round().max(8.));
+    }
+    let scale = 1. + (dx * r.w + dy * r.h) / (r.w * r.w + r.h * r.h);
+    let scale = scale.max(8. / r.w.min(r.h));
+    (r.w * scale, r.h * scale)
+}
+
+#[test]
+fn probe_287_resize() {
+    let r = Rect::new(0., 0., 100., 50.);
+    assert_eq!(resize(r, 100., 50., true), (200., 100.));
+    assert_eq!(resize(r, -100., -100., true), (16., 8.));
+    assert_eq!(resize(r, 20., 10., false), (120., 60.));
+    measure(287, "resize_128", || {
+        (0..128)
+            .map(|x| resize(std::hint::black_box(r), x as f32, 10., true).0)
+            .sum::<f32>()
+    });
+}
