@@ -38,10 +38,10 @@ impl Context {
         let factor = match &s[i..] {
             "rem" => self.root,
             "em" => self.font,
-            "vw" | "svw" | "lvw" | "dvw" | "vi" => w / 100.,
-            "vh" | "svh" | "lvh" | "dvh" | "vb" => h / 100.,
-            "vmin" => w.min(h) / 100.,
-            "vmax" => w.max(h) / 100.,
+            "vw" | "svw" | "lvw" | "dvw" | "vi" | "svi" | "lvi" | "dvi" => w / 100.,
+            "vh" | "svh" | "lvh" | "dvh" | "vb" | "svb" | "lvb" | "dvb" => h / 100.,
+            "vmin" | "svmin" | "lvmin" | "dvmin" => w.min(h) / 100.,
+            "vmax" | "svmax" | "lvmax" | "dvmax" => w.max(h) / 100.,
             "cqi" | "cqw" => cw / 100.,
             "cqb" | "cqh" => ch / 100.,
             "cqmin" => cw.min(ch) / 100.,
@@ -51,7 +51,7 @@ impl Context {
             "pt" => 96. / 72.,
             "cm" => 96. / 2.54,
             "mm" => 96. / 25.4,
-            "Q" => 96. / 101.6,
+            "q" | "Q" => 96. / 101.6,
             _ => return None,
         };
         s[..i].parse::<f32>().ok().map(|n| n * factor)

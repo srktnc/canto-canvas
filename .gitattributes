@@ -5,3 +5,5 @@
 /tests/semantics/* text eol=lf
 /recipes/**/view.css text eol=lf
 /recipes/**/view.ui text eol=lf
+/tools/canto-cli/tests/fixtures/*.rs.in text eol=lf
+/crates/language/canto-rjx/*.rjx text eol=lf

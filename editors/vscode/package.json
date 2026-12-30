@@ -17,7 +17,7 @@
       {"command":"canto.inspectTree","title":"Canto: Inspect Layout JSON"}
     ],
     "menus":{"editor/title":[{"command":"canto.preview","when":"resourceExtname == .ui && isWorkspaceTrusted","group":"navigation"}]},
-    "languages": [{"id":"canto-ui","aliases":["Canto UI"],"extensions":[".ui"]}],
+    "languages": [{"id":"canto-ui","aliases":["Canto UI"],"extensions":[".ui",".rjx"]}],
     "grammars": [{"language":"canto-ui","scopeName":"text.canto","path":"./canto.tmLanguage.json"}],
     "configuration": {
       "title":"Canto Canvas",

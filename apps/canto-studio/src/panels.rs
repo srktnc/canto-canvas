@@ -372,7 +372,10 @@ impl Studio {
                 if self.selection.contains(&i) {
                     fill(c, line, 7., "362d51")
                 } else if inside(line, self.pointer) {
-                    fill(c, line, 7., "24242e")
+                    fill(c, line, 7., "24242e");
+                    if self.drag.is_some_and(|d| matches!(d.tool, Tool::Select(_))) {
+                        outline(c, line, ACCENT);
+                    }
                 }
                 let color = if l.hidden {
                     "757585"

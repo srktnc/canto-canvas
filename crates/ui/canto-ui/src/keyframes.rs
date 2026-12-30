@@ -248,7 +248,7 @@ impl Animations {
 
     #[cfg(test)]
     pub fn apply_scrolled(&self, now: f64, progress: f32, v: &mut Visual, running: &mut bool) {
-        self.sample(now, [progress; 3], false, v, running, |_, _, _| {})
+        self.sample(now, [[progress; 3]; 3], false, v, running, |_, _, _| {})
     }
 
     pub fn names(&self) -> impl ExactSizeIterator<Item = &str> {
@@ -258,7 +258,7 @@ impl Animations {
     pub fn sample(
         &self,
         now: f64,
-        progress: [f32; 3],
+        progress: [[f32; 3]; 3],
         reduced: bool,
         v: &mut Visual,
         running: &mut bool,
@@ -271,8 +271,8 @@ impl Animations {
                 }
                 continue;
             }
-            let phase = if let Some(axis) = a.scroll {
-                let progress = progress[axis];
+            let phase = if let Some((source, axis)) = a.scroll {
+                let progress = progress[source][axis];
                 let loops = a.iterations.unwrap_or(1.);
                 let [start, end] = a.range;
                 let t = if start == end {
@@ -299,7 +299,7 @@ struct Animation {
     forwards: bool,
     backwards: bool,
     paused: bool,
-    scroll: Option<usize>,
+    scroll: Option<(usize, usize)>,
     range: [f32; 2],
     frames: Keyframes,
 }
@@ -395,9 +395,28 @@ impl Animation {
             }
             ("animation-timing-function", _) => self.timing.curve = Curve::parse(field)?,
             ("animation-timeline", "auto") => self.scroll = None,
-            ("animation-timeline", "scroll()") => self.scroll = Some(0),
-            ("animation-timeline", "scroll(x)" | "scroll(inline)") => self.scroll = Some(1),
-            ("animation-timeline", "scroll(y)" | "scroll(block)") => self.scroll = Some(2),
+            ("animation-timeline", value) => {
+                let args = value
+                    .strip_prefix("scroll(")
+                    .and_then(|v| v.strip_suffix(')'))
+                    .ok_or("expected scroll()")?;
+                let (mut source, mut axis) = (None, None);
+                for word in args.split_whitespace() {
+                    match word {
+                        "nearest" | "self" | "root" if source.is_none() => {
+                            source = Some(match word {
+                                "self" => 1,
+                                "root" => 2,
+                                _ => 0,
+                            })
+                        }
+                        "x" | "inline" if axis.is_none() => axis = Some(1),
+                        "y" | "block" if axis.is_none() => axis = Some(2),
+                        _ => return Err(format!("invalid scroll timeline: {value}")),
+                    }
+                }
+                self.scroll = Some((source.unwrap_or(0), axis.unwrap_or(0)));
+            }
             _ => return Err(format!("invalid {key}: {field}")),
         }
         Ok(())

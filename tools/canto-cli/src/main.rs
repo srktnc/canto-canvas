@@ -18,6 +18,7 @@ const HELP: &str = "Canto Canvas
   canto new DIRECTORY [--template counter|controls] [--theme dark|light]
   canto component FILE.ui
   canto check [VIEW.ui STYLE.css] [--json]
+  canto check VIEW.rjx --json
   canto fix VIEW.ui STYLE.css --out NEW.css
   canto check VIEW.ui STYLE.css --sizes 320x600,1440x900 --props data.json
   canto interact VIEW.ui STYLE.css STEPS.json [--props data.json] [--size 960x640]
@@ -33,7 +34,7 @@ const HELP: &str = "Canto Canvas
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
-  canto rjx VIEW.rjx          print generated Rust for a markup component
+  canto rjx VIEW.rjx [BASE.css] print generated Rust for a markup component
   canto dev                   rebuild and relaunch on source changes
   canto build                 release build
   canto test                  run project tests
@@ -276,6 +277,42 @@ fn cli() -> Result<()> {
         ["--version" | "-V"] => println!("canto {}", env!("CARGO_PKG_VERSION")),
         ["new", path, options @ ..] => new_project(Path::new(path), starter(options)?)?,
         ["component", path] => component(Path::new(path))?,
+        ["check", view, "--json"] if view.ends_with(".rjx") => {
+            let src = fs::read_to_string(view)?;
+            match compiler::compile_rjx(&src) {
+                Ok(generated) => println!(
+                    "{}",
+                    serde_json::json!({"ok":true,"format":"rjx","rustBytes":generated.rust.len(),"cssBytes":generated.css.len(),"diagnostics":[]})
+                ),
+                Err(error) => {
+                    let (code, hint) = if error.contains("unknown field")
+                        || error.contains("unknown text binding")
+                    {
+                        (
+                            "RJX_BINDING",
+                            "Declare a typed prop or state field before view.",
+                        )
+                    } else if error.contains("expected") && error.contains("literal") {
+                        ("RJX_TYPE", "Use a literal matching the field type.")
+                    } else if error.contains("mutable state") {
+                        (
+                            "RJX_STATE",
+                            "Declare the event target with state and an initializer.",
+                        )
+                    } else {
+                        (
+                            "RJX_COMPILE",
+                            "Check the single view root, attributes and scoped CSS.",
+                        )
+                    };
+                    println!(
+                        "{}",
+                        serde_json::json!({"ok":false,"format":"rjx","diagnostics":[{"code":code,"message":error,"hint":hint}]})
+                    );
+                    return Err(error.into());
+                }
+            }
+        }
         ["check", "--json"] => tools::check("app.ui", "style.css")?,
         ["check", view, css, "--json"] => tools::check(view, css)?,
         ["fix", view, css, "--out", out] => tools::fix(view, css, out)?,
@@ -328,6 +365,13 @@ fn cli() -> Result<()> {
         ),
         ["tree", view, css, options @ ..] => {
             println!("{}", tools::View::load(view, css, options)?.tree())
+        }
+        ["rjx", view, css] => {
+            let generated = compiler::compile_rjx_styled(
+                &fs::read_to_string(view)?,
+                &fs::read_to_string(css)?,
+            )?;
+            print!("{}", generated.rust);
         }
         ["rjx", view] => {
             let generated = compiler::compile_rjx(&fs::read_to_string(view)?)?;

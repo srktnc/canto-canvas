@@ -1,0 +1,34 @@
+[
+  {
+    "target": "aarch64-linux-android",
+    "example": "orbit_android",
+    "action": "check",
+    "revision": "f668f3ddc18de5e560b1391070c779686eeea4e5",
+    "success": true,
+    "seconds": 41.262
+  },
+  {
+    "target": "aarch64-apple-ios-sim",
+    "example": "portable",
+    "action": "build",
+    "revision": "f668f3ddc18de5e560b1391070c779686eeea4e5",
+    "success": true,
+    "seconds": 0.983,
+    "bytes": 63667760,
+    "platform": "IOSSIMULATOR",
+    "adhoc_verified": true,
+    "cache": "warm SDKROOT relink"
+  },
+  {
+    "target": "aarch64-apple-ios",
+    "example": "portable",
+    "action": "build",
+    "revision": "f668f3ddc18de5e560b1391070c779686eeea4e5",
+    "success": true,
+    "seconds": 0.768,
+    "bytes": 63381464,
+    "platform": "IPHONEOS",
+    "adhoc_verified": true,
+    "cache": "warm SDKROOT relink"
+  }
+]

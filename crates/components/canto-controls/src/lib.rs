@@ -909,3 +909,4 @@ pub use commands::Commands;
     not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
 ))]
 mod terminal;
+pub use canto_behavior as behavior;

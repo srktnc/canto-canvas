@@ -1,7 +1,20 @@
 //! Lower a single RJX markup component to ordinary Canto XML and scoped CSS.
-//! Embedded Rust code is deliberately outside this preview's grammar.
+//! Bindings are parsed as a typed expression subset. Never run arbitrary source.
+use canto_compiler::Bindings;
 use canto_compiler::{Backend, Generated, vocabulary::TAGS};
-use std::fmt::Write;
+use std::{collections::BTreeMap, fmt::Write};
+mod expr;
+mod view;
+
+#[derive(Default)]
+struct Model {
+    components: std::collections::BTreeSet<String>,
+    methods: BTreeMap<String, String>,
+    click_count: usize,
+    states: std::collections::BTreeSet<String>,
+    types: BTreeMap<String, String>,
+    bindings: Bindings,
+}
 
 fn block(value: &str) -> Result<&str, String> {
     value
@@ -18,7 +31,12 @@ fn escape(value: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
-fn render(node: roxmltree::Node<'_, '_>, out: &mut String) -> Result<(), String> {
+fn render(
+    model: &mut Model,
+    node: roxmltree::Node<'_, '_>,
+    out: &mut String,
+    directive: &str,
+) -> Result<(), String> {
     if node.is_text() {
         let value = node.text().unwrap_or("");
         if !value.trim().is_empty()
@@ -28,38 +46,106 @@ fn render(node: roxmltree::Node<'_, '_>, out: &mut String) -> Result<(), String>
         {
             return Err("wrap text in a span and use Canto attributes for conditions".into());
         }
-        out.push_str(&escape(value));
+        out.push_str(&escape(&model.interpolate(value)?));
         return Ok(());
     }
     if !node.is_element() {
         return Ok(());
     }
     let tag = match node.tag_name().name() {
-        "div" | "section" | "main" => "Box",
+        "div" | "section" | "main" | "ul" | "li" => "Box",
         "span" | "h1" => "Text",
         "button" => "Button",
         "Component" | "Include" | "Style" | "Prop" | "Slot" | "Fill" => {
             return Err("RJX expects a native view element".into());
         }
         tag if TAGS.contains(&tag) => tag,
+        custom if model.components.contains(custom) => {
+            if node.children().any(|child| {
+                child.is_element() || !child.text().unwrap_or_default().trim().is_empty()
+            }) || !directive.is_empty()
+            {
+                return Err(
+                    "wrap composed components in an ordinary element for branches or loops".into(),
+                );
+            }
+            write!(out, "<Include src=\"{custom}.ui\"").unwrap();
+            for attr in node.attributes() {
+                let field = attr.name();
+                canto_parser::identifier(field)?;
+                let value = attr.value();
+                canto_parser::identifier(value)?;
+                if field == "prefix" {
+                    write!(out, " prefix=\"{value}\"").unwrap();
+                } else if !model.types.contains_key(value) {
+                    return Err(format!("unknown component input {value}"));
+                } else {
+                    write!(out, " prop-{field}=\"{value}\"").unwrap();
+                }
+            }
+            out.push_str("/>");
+            return Ok(());
+        }
         unknown => return Err(format!("unsupported RJX element {unknown:?}")),
     };
-    write!(out, "<{tag}").unwrap();
+    write!(out, "<{tag}{directive}").unwrap();
     for attr in node.attributes() {
         if attr.namespace().is_some() {
             return Err("namespaced attributes are unsupported".into());
         }
+        if attr.name() == "rjx-click" {
+            if tag != "Button" || node.has_attribute("on-click") {
+                return Err("@click requires a Button with no on-click".into());
+            }
+            model.click_count += 1;
+            let number = model.click_count;
+            if !node.has_attribute("id") {
+                write!(out, " id=\"rjx-button-{number}\"").unwrap();
+            }
+            let value = attr.value();
+            let event = if value.starts_with(|c: char| c.is_ascii_uppercase()) {
+                if value.starts_with("RjxClick") {
+                    return Err("reserved RJX event".into());
+                }
+                value.to_string()
+            } else {
+                let statements = if let Some(body) = model.methods.get(value) {
+                    body.clone()
+                } else {
+                    model.assign(value)?
+                };
+                let event = format!("RjxClick{number}");
+                model.bindings.handlers.insert(event.clone(), statements);
+                event
+            };
+            write!(out, " on-click=\"{}\"", escape(&event)).unwrap();
+            continue;
+        }
+        if attr.name() == "on-click" && attr.value().starts_with("RjxClick") {
+            return Err("reserved RJX event".into());
+        }
         write!(out, " {}=\"{}\"", attr.name(), escape(attr.value())).unwrap();
     }
     out.push('>');
-    for child in node.children() {
-        render(child, out)?;
-    }
+    children(model, node, out)?;
     write!(out, "</{tag}>").unwrap();
     Ok(())
 }
 /// Lower required scalar props, a view and an optional scoped style.
 pub fn lower(source: &str) -> Result<String, String> {
+    parse(source).map(|(xml, _)| xml)
+}
+fn parse(source: &str) -> Result<(String, Model), String> {
+    parse_with(source, Default::default())
+}
+fn parse_with(
+    source: &str,
+    components: std::collections::BTreeSet<String>,
+) -> Result<(String, Model), String> {
+    let mut model = Model {
+        components,
+        ..Default::default()
+    };
     let header = source
         .trim()
         .strip_prefix("component")
@@ -75,19 +161,57 @@ pub fn lower(source: &str) -> Result<String, String> {
     }
     let mut out = String::from("<Component>");
     let mut rest = body;
-    while let Some(next) = rest
-        .strip_prefix("prop")
-        .filter(|v| v.starts_with(char::is_whitespace))
+    while let Some((keyword, next)) = rest
+        .split_once(char::is_whitespace)
+        .filter(|(k, _)| matches!(*k, "prop" | "state"))
     {
         let (field, remaining) = next.split_once(';').ok_or("expected prop name: type;")?;
         let (key, kind) = field.split_once(':').ok_or("expected prop name: type;")?;
         let key = key.trim();
         canto_parser::identifier(key)?;
-        let kind = kind.trim();
-        if !matches!(kind, "String" | "i32" | "f32" | "u32" | "usize" | "bool") {
+        let (kind, init) = kind
+            .split_once('=')
+            .map_or((kind.trim(), None), |(ty, s)| (ty.trim(), Some(s.trim())));
+        if keyword == "state" {
+            if init.is_none() {
+                return Err(format!("state {key} needs an initializer"));
+            }
+            model.states.insert(key.into());
+        }
+        if let Some(value) = init {
+            model
+                .bindings
+                .defaults
+                .insert(key.into(), expr::literal(kind, value)?);
+        }
+        if !matches!(
+            kind,
+            "String" | "i32" | "f32" | "u32" | "usize" | "bool" | "Vec<String>"
+        ) {
             return Err(format!("unsupported RJX prop type {kind:?}"));
         }
-        write!(out, "<Prop name=\"{key}\" type=\"{kind}\"/>").unwrap();
+        write!(out, "<Prop name=\"{key}\" type=\"{}\"/>", escape(kind)).unwrap();
+        if model.types.insert(key.into(), kind.into()).is_some() {
+            return Err(format!("duplicate field {key}"));
+        }
+        rest = remaining.trim_start();
+    }
+    while let Some(method) = rest.strip_prefix("fn ") {
+        let (head, body) = method.split_once('{').ok_or("missing method body")?;
+        let (body, remaining) = body.split_once('}').ok_or("unclosed method body")?;
+        let name = head
+            .trim()
+            .strip_suffix("(&mut self)")
+            .ok_or("expected fn name(&mut self)")?
+            .trim();
+        canto_parser::identifier(name)?;
+        if model
+            .methods
+            .insert(name.into(), model.assign(body.trim())?)
+            .is_some()
+        {
+            return Err(format!("duplicate method {name}"));
+        }
         rest = remaining.trim_start();
     }
     let content = block(
@@ -108,8 +232,9 @@ pub fn lower(source: &str) -> Result<String, String> {
             break;
         }
     }
+    let normalized = view::attributes(view)?;
     let xml = roxmltree::Document::parse_with_options(
-        view,
+        &normalized,
         roxmltree::ParsingOptions {
             nodes_limit: 100_000,
             ..Default::default()
@@ -122,13 +247,195 @@ pub fn lower(source: &str) -> Result<String, String> {
     {
         return Err("RJX view exceeds 128 levels".into());
     }
-    render(xml.root_element(), &mut out)?;
+    render(&mut model, xml.root_element(), &mut out, "")?;
     out.push_str("</Component>");
-    Ok(out)
+    Ok((out, model))
 }
 /// Use the host's existing CSS and binding validation before emitting Rust.
 pub fn compile<B: Backend>(source: &str) -> Result<Generated, String> {
-    canto_compiler::compile::<B>(&lower(source)?, "")
+    compile_styled::<B>(source, "")
+}
+/// Append external CSS to the component's scoped style, with no implicit file access.
+pub fn compile_styled<B: Backend>(source: &str, css: &str) -> Result<Generated, String> {
+    let (mut xml, model) = parse(source)?;
+    if !css.trim().is_empty() {
+        xml.insert_str(
+            "<Component>".len(),
+            &format!("<Style>{}</Style>", escape(css)),
+        );
+    }
+    let (template, expanded) = canto_compiler::expand::<B>(&xml, "")?;
+    template.generate_with::<B>(expanded, &model.bindings)
+}
+
+#[test]
+fn state_has_typed_initial_value() {
+    let (_,model)=parse("component A { prop active:bool = false; state count:i32 = 4; view {<span>{count}</span>} }").unwrap();
+    assert!(model.states.contains("count"));
+    assert_eq!(model.bindings.defaults["count"], "4");
+    assert!(lower("component A { state count:i32 = true; view {<span/>} }").is_err());
+}
+
+fn children(
+    model: &mut Model,
+    parent: roxmltree::Node<'_, '_>,
+    out: &mut String,
+) -> Result<(), String> {
+    let mut directive = String::new();
+    let mut inverse = None;
+    let mut seen = false;
+    for child in parent.children() {
+        if child.is_element() {
+            if directive.starts_with(" each=") && !child.has_attribute("key") {
+                return Err("RJX for requires a key on each repeated child".into());
+            }
+            render(model, child, out, &directive)?;
+            seen = true;
+            continue;
+        }
+        if !child.is_text() {
+            continue;
+        }
+        let mut text = child.text().unwrap_or_default().trim();
+        if text.is_empty() {
+            continue;
+        }
+        if !directive.is_empty() {
+            if !seen {
+                return Err("expected an element in RJX block".into());
+            }
+            text = text
+                .strip_prefix('}')
+                .ok_or("expected } after RJX block")?
+                .trim();
+            directive.clear();
+            if let Some(rest) = text.strip_prefix("else") {
+                if rest.trim() != "{" {
+                    return Err("expected else block".into());
+                }
+                directive = inverse.take().ok_or("unexpected else")?;
+                seen = false;
+                continue;
+            }
+            inverse = None;
+            if text.is_empty() {
+                continue;
+            }
+        }
+        if let Some(loop_header) = text.strip_prefix("for ").and_then(|s| s.strip_suffix('{')) {
+            let (item, list) = loop_header
+                .trim()
+                .split_once(" in ")
+                .ok_or("expected for item in &items")?;
+            let list = list.trim_start_matches('&');
+            canto_parser::identifier(item)?;
+            if model.types.get(list).map(String::as_str) != Some("Vec<String>") {
+                return Err(format!("expected Vec<String> prop {list}"));
+            }
+            directive = format!(" each=\"{item} in {list}\"");
+            seen = false;
+        } else if let Some(condition) = text.strip_prefix("if ").and_then(|s| s.strip_suffix('{')) {
+            let condition = condition.trim();
+            let name = condition.strip_prefix('!').unwrap_or(condition);
+            if model.types.get(name).map(String::as_str) != Some("bool") {
+                return Err(format!("{name} must be declared as bool"));
+            }
+            let positive = format!(" if=\"{name}\"");
+            let negative = format!(" if=\"!{name}\"");
+            model
+                .bindings
+                .predicates
+                .insert(format!("!{name}"), format!("!props.{name}"));
+            let (yes, no) = if name == condition {
+                (positive, negative)
+            } else {
+                (negative, positive)
+            };
+            directive = yes;
+            inverse = Some(no);
+            seen = false;
+        } else {
+            render(model, child, out, "")?;
+        }
+    }
+    if directive.is_empty() {
+        Ok(())
+    } else {
+        Err("unclosed RJX block".into())
+    }
+}
+#[test]
+fn branches_validate_booleans_and_resolve_else() {
+    let xml=lower("component A { state ok: bool=true; view {<div>if ok { <span>A</span> } else { <span>B</span> }</div>} }").unwrap();
+    assert!(xml.contains("if=\"ok\""));
+    assert!(xml.contains("if=\"!ok\""));
+    assert!(lower("component A {view {<div>if bad { <span/> }</div>}}").is_err());
+}
+
+#[test]
+fn keyed_loops_use_native_identity() {
+    let src = r#"component A {prop items: Vec<String>; view {<ul>for item in &items {<li key={item}><span>{item}</span></li>}</ul>}}"#;
+    let xml = lower(src).unwrap();
+    assert!(xml.contains("each=\"item in items\" key=\"item\""));
+    assert!(lower(&src.replace("key={item}", "")).is_err());
+}
+
+/// Compile explicitly supplied components, keyed by component name. No disk reads.
+pub fn compile_components<B: Backend>(
+    entry: &str,
+    sources: &BTreeMap<String, String>,
+) -> Result<Generated, String> {
+    if !sources.contains_key(entry) {
+        return Err(format!("missing component {entry}"));
+    }
+    let names: std::collections::BTreeSet<_> = sources.keys().cloned().collect();
+    let mut files = BTreeMap::new();
+    let mut bindings = Bindings::default();
+    for (name, source) in sources {
+        let (xml, model) = parse_with(source, names.clone())?;
+        if source
+            .trim()
+            .strip_prefix("component")
+            .and_then(|s| s.split_once('{'))
+            .map(|(n, _)| n.trim())
+            != Some(name.as_str())
+        {
+            return Err(format!("component name does not match {name}"));
+        }
+        if name == entry {
+            bindings = model.bindings;
+        } else if !model.bindings.handlers.is_empty()
+            || !model.bindings.expressions.is_empty()
+            || !model.bindings.predicates.is_empty()
+            || !model.bindings.defaults.is_empty()
+        {
+            return Err("child components require direct property bindings".into());
+        }
+        files.insert(std::path::PathBuf::from(format!("{name}.ui")), xml);
+    }
+    let (template, xml) = canto_compiler::expand_sources::<B>(
+        std::path::Path::new(&format!("{entry}.ui")),
+        String::new(),
+        files,
+    )?;
+    template.generate_with::<B>(xml, &bindings)
+}
+#[test]
+fn component_inputs_are_bound_and_prefixed() {
+    let (xml, _) = parse_with(
+        "component A{prop label:String; view {<Card title={label} prefix='first'/>}}",
+        ["Card".to_string()].into_iter().collect(),
+    )
+    .unwrap();
+    assert!(xml.contains("<Include src=\"Card.ui\" prop-title=\"label\" prefix=\"first\"/>"));
+}
+
+#[test]
+fn counter_handlers_are_typed_and_props_are_read_only() {
+    let (_, model) = parse(include_str!("../Counter.rjx")).unwrap();
+    assert_eq!(model.bindings.handlers["RjxClick1"], "props.count += 1;");
+    assert_eq!(model.bindings.handlers["RjxClick2"], "props.count = 0;");
+    assert!(lower("component A{prop n:i32;view{<button @click={n += 1}/>}}").is_err());
 }
 
 #[cfg(test)]
@@ -146,7 +453,7 @@ mod tests {
     #[test]
     fn rejects_unimplemented_syntax_and_extra_roots() {
         for bad in [
-            "component A {state a:i32=0;view{<span/>}}",
+            "component A {state a:i32;view{<span/>}}",
             "component A{view{<Foo/>}}",
             "component A{view{<div/><span/>}}",
             "component A{view{<button @click={save}/>}}",

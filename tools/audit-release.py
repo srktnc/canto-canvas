@@ -16,7 +16,7 @@ assets = {
     "canto-canvas": ["llms.txt", "docs/ui-language.md", "recipes/mixer/view.ui", "tests/chromium_geometry.json"],
     "canto-shadcn": ["src/components.css", "src/theme.css", "src/licenses/shadcn-MIT.txt"],
     "canto-ui": ["src/design/mesh.wgsl", "src/ui.rs"],
-    "canto-rjx": ["Welcome.rjx"],
+    "canto-rjx": ["Welcome.rjx", "Counter.rjx", "src/expr.rs", "src/view.rs"],
     "canto-compiler": ["src/properties.txt"],
     "canto-paint": ["fonts/inter.txt", "fonts/inter.ttf", "fonts/dmserifdisplay.txt",
                     "fonts/dmserifdisplay.ttf"],
@@ -70,9 +70,13 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
              '[profile.dev]','debug=0','[dependencies]','serde_json="1"', *dependencies, '[patch.crates-io]', *patches]
     (consumer/"Cargo.toml").write_text("\n".join(lines)+"\n")
     (consumer/"Cargo.lock").write_bytes((root/"Cargo.lock").read_bytes())
+    counter = packages / ("canto-rjx-"+records["canto-rjx"]["version"]) / "Counter.rjx"
+    (consumer/"Counter.rjx").write_bytes(counter.read_bytes())
     (consumer/"src/main.rs").write_text('''
 use canto_canvas::compiler::{Program,recipes::recipe};
 fn main()->Result<(),String>{
+    let component = canto_canvas::compiler::compile_rjx(include_str!("../Counter.rjx"))?;
+    assert!(component.rust.contains("pub fn dispatch"));
     let demo=recipe("mixer").unwrap();
     let program=Program::parse(demo["ui"].as_str().unwrap(),demo["css"].as_str().unwrap())?;
     let mut model=demo["props"].clone();

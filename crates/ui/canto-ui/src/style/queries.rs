@@ -3,6 +3,7 @@ use super::{Part, Style, css, number, serialize, trim};
 
 #[derive(Clone)]
 pub(super) enum Query {
+    Custom(String, Option<String>),
     Named(String, Box<Self>),
     All(Vec<Self>),
     Any(Vec<Self>),
@@ -74,6 +75,24 @@ impl Comparison {
 impl Query {
     pub(super) fn container(parts: &[Part]) -> Result<Self, String> {
         let parts = trim(parts);
+        // An unnamed style query uses the direct parent, even without size containment.
+        if let [p] = parts
+            && p.raw == "style("
+        {
+            let args = trim(&p.children);
+            let mut args = args.splitn(2, |p| p.raw == ":");
+            let [name] = trim(args.next().unwrap_or_default()) else {
+                return Err("invalid style query name".into());
+            };
+            if !name.raw.starts_with("--") || name.raw.len() == 2 {
+                return Err("style queries require a custom property".into());
+            }
+            let expected = args.next().map(|v| serialize(trim(v)));
+            if expected.as_deref() == Some("") {
+                return Err("empty style query value".into());
+            }
+            return Ok(Self::Custom(name.raw.clone(), expected));
+        }
         if let [first, rest @ ..] = parts
             && !matches!(first.raw.as_str(), "(" | "not")
         {
@@ -93,7 +112,20 @@ impl Query {
             _ => 1,
         }
     }
-    pub(super) fn in_container(&self, scopes: Option<&super::Scope>, ctx: super::Context) -> bool {
+    pub(super) fn in_container(
+        &self,
+        scopes: Option<&super::Scope>,
+        ctx: super::Context,
+        parent: Option<&Style>,
+    ) -> bool {
+        if let Self::Custom(key, expected) = self {
+            return parent.and_then(|p| p.vars.get(key)).is_some_and(|v| {
+                expected
+                    .as_ref()
+                    .is_none_or(|value| serialize(trim(v)) == *value)
+            });
+        }
+
         let name = match self {
             Self::Named(n, _) => Some(n.as_str()),
             _ => None,
@@ -231,6 +263,7 @@ impl Query {
     pub(super) fn matches(&self, size: (f32, f32), dark: bool) -> bool {
         let (w, h) = size;
         match self {
+            Self::Custom(..) => false,
             Self::Named(_, q) => q.matches(size, dark),
             Self::All(list) => list.iter().all(|c| c.matches(size, dark)),
             Self::Any(list) => list.iter().any(|c| c.matches(size, dark)),

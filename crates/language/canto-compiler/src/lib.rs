@@ -1,5 +1,5 @@
 //! Canto compiler entry points, compiled identity and shared vocabulary.
-pub use canto_codegen::Generated;
+pub use canto_codegen::{Bindings, Generated};
 pub use canto_parser::{Backend, LoopKey, RowTypes, live_component, loop_keys, metadata};
 use std::{
     collections::BTreeMap,
@@ -25,6 +25,13 @@ impl Template {
     }
     pub fn dark(&self) -> Option<bool> {
         self.0.dark()
+    }
+    pub fn generate_with<B: Backend>(
+        self,
+        xml: String,
+        bindings: &Bindings,
+    ) -> Result<Generated, String> {
+        canto_codegen::generate_with::<B>(self.0, xml, bindings)
     }
     pub fn generate<B: Backend>(self, xml: String) -> Result<Generated, String> {
         canto_codegen::generate::<B>(self.0, xml)

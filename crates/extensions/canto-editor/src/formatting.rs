@@ -117,3 +117,62 @@ fn multiline_indent_and_markup_are_undoable() {
     doc.undo();
     assert_eq!(doc.selected_text(), "π");
 }
+
+impl Document {
+    /// Toggle a line comment after indentation on each nonblank selected line.
+    pub fn toggle_line_comment(&mut self, prefix: &str) -> bool {
+        if !self.multiline
+            || prefix.is_empty()
+            || prefix.contains(['\n', '\r'])
+            || !self.extra.is_empty()
+        {
+            return false;
+        }
+        let sel = self.selection();
+        let first = self.row_at(sel.start);
+        let last = self.row_at(sel.end - usize::from(!sel.is_empty()));
+        let remove = (first..=last).all(|i| {
+            let s = self.line(i).trim_start();
+            s.is_empty() || s.starts_with(prefix)
+        });
+        let mut lines = String::new();
+        let mut changed = false;
+        for i in first..=last {
+            if i > first {
+                lines.push('\n');
+            }
+            let s = self.line(i);
+            let body = s.trim_start();
+            lines.push_str(&s[..s.len() - body.len()]);
+            if body.is_empty() {
+                continue;
+            }
+            changed = true;
+            if remove {
+                let rest = &body[prefix.len()..];
+                lines.push_str(rest.strip_prefix(' ').unwrap_or(rest));
+            } else {
+                lines.push_str(prefix);
+                lines.push(' ');
+                lines.push_str(body);
+            }
+        }
+        if !changed {
+            return false;
+        }
+        let start = self.line_range(first).start;
+        self.replace(start..self.line_range(last).end, &lines);
+        self.select(start..start + lines.len());
+        self.undo.back_mut().unwrap().after = self.selection;
+        true
+    }
+}
+#[test]
+fn comments_preserve_indent_and_unicode() {
+    let mut d = Document::new("  π\n\n  β", true);
+    d.select_all();
+    assert!(d.toggle_line_comment("//"));
+    assert_eq!(d.text(), "  // π\n\n  // β");
+    assert!(d.toggle_line_comment("//"));
+    assert_eq!(d.text(), "  π\n\n  β");
+}

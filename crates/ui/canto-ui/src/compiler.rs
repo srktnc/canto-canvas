@@ -131,6 +131,55 @@ pub(crate) fn live_component(
     canto_compiler::live_component::<Sheet>(view, style)
 }
 
+#[test]
+fn rjx_props_events_and_scoped_css_use_the_regular_backend() {
+    let result=compile_rjx(r#"component Welcome { prop title: String; view { <div class="card"><span>{title}</span><button id="save" on-click="Save">Save</button></div> } style { .card { padding: 8px; } } }"#).unwrap();
+    assert!(result.rust.contains("pub title: String"));
+    assert!(result.rust.contains("Event::Save"));
+    assert!(result.css.contains("data-canto"));
+    assert!(compile_rjx("component Card {view { <span>{missing}</span> }}").is_err());
+}
+
+/// Lower an explicit in-memory library of RJX components with scoped styles.
+pub fn compile_rjx_components(
+    entry: &str,
+    sources: &BTreeMap<String, String>,
+) -> Result<Generated, String> {
+    canto_rjx::compile_components::<Sheet>(entry, sources)
+}
+#[test]
+fn rjx_components_bind_typed_inputs() {
+    let sources = BTreeMap::from([
+        (
+            "Page".into(),
+            "component Page{prop title:String;view{<div><Card label={title} prefix='top'/></div>}}"
+                .into(),
+        ),
+        (
+            "Card".into(),
+            "component Card{prop label:String;view{<span id='value'>{label}</span>}}".into(),
+        ),
+    ]);
+    let generated = compile_rjx_components("Page", &sources).unwrap();
+    assert!(generated.rust.contains("props.title"));
+    assert!(generated.template.contains("top-value"));
+}
+
+/// Compile one RJX component with an external scoped base style.
+pub fn compile_rjx_styled(source: &str, css: &str) -> Result<Generated, String> {
+    canto_rjx::compile_styled::<Sheet>(source, css)
+}
+#[test]
+fn rjx_inline_style_follows_external_scope() {
+    let g = compile_rjx_styled(
+        "component A {view {<span>ok</span>} style {Text {width: 12px}}}",
+        "Text {width: 90px}",
+    )
+    .unwrap();
+    assert!(g.css.contains("data-canto"));
+    assert!(g.css.find("90px").unwrap() < g.css.find("12px").unwrap());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,10 +303,14 @@ mod tests {
 }
 
 #[test]
-fn rjx_props_events_and_scoped_css_use_the_regular_backend() {
-    let result=compile_rjx(r#"component Welcome { prop title: String; view { <div class="card"><span>{title}</span><button id="save" on-click="Save">Save</button></div> } style { .card { padding: 8px; } } }"#).unwrap();
-    assert!(result.rust.contains("pub title: String"));
-    assert!(result.rust.contains("Event::Save"));
-    assert!(result.css.contains("data-canto"));
-    assert!(compile_rjx("component Card {view { <span>{missing}</span> }}").is_err());
+fn rjx_expression_and_list_use_native_generation() {
+    let src = r#"component List {
+        prop items: Vec<String>;
+        prop progress:f32;
+        view {<ul><span>{progress + 0.5}</span>for item in &items { <li key={item}><span>{item}</span></li> }</ul>}
+    }"#;
+    let generated = compile_rjx(src).unwrap();
+    assert!(generated.rust.contains("props.progress + 0.5f32"));
+    assert!(generated.rust.contains("validate_keys(&props.items)"));
+    assert!(generated.rust.contains("local_item.to_string()"));
 }

@@ -1,0 +1,20 @@
+component Counter {
+    state count: i32 = 0;
+    state visible: bool = true;
+    fn reset(&mut self) { self.count = 0; }
+    view {
+        <Window>
+            if visible {
+                <span id="value">{count}</span>
+            } else {
+                <span id="hidden">Hidden</span>
+            }
+            <button id="inc" @click={count += 1}>Increment</button>
+            <button id="reset" @click={reset}>Reset</button>
+            <button id="toggle" @click={visible = !visible}>Toggle</button>
+        </Window>
+    }
+    style {
+        Button { height: 30px; }
+    }
+}

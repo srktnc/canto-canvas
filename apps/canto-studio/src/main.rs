@@ -1,5 +1,6 @@
 //! Canto Studio: a small visual editor built on the same renderer as its exports.
 mod assist;
+mod authoring;
 mod binding;
 use binding::{Binding, Kind};
 mod design;
@@ -7,6 +8,8 @@ mod draft;
 mod layout;
 mod material;
 mod panels;
+mod plugins;
+mod profile;
 mod project;
 mod source;
 mod style;
@@ -132,6 +135,7 @@ struct Studio {
     preview: bool,
     board_index: usize,
     inspector: usize,
+    copied_style: Option<Layer>,
     library: bool,
     collapsed: std::collections::BTreeSet<u32>,
     snap: bool,
@@ -188,6 +192,7 @@ impl Studio {
             preview: false,
             board_index: 0,
             inspector: 0,
+            copied_style: None,
             library: false,
             collapsed: Default::default(),
             snap: true,
@@ -738,7 +743,7 @@ impl Studio {
         let dy = self.pointer.1 - d.origin.1;
         let (x, y) = (dx / self.zoom, dy / self.zoom);
         let r = d.initial;
-        if d.tool.inserts() || matches!(d.tool, Tool::Marquee) {
+        if d.tool.inserts() || matches!(d.tool, Tool::Marquee | Tool::Select(_)) {
             return;
         }
         if let Tool::KeyAt(original) = d.tool {
@@ -835,8 +840,7 @@ impl Studio {
                 }
             }
             Tool::Resize => {
-                l.w = (r.w + x).round().max(8.);
-                l.h = (r.h + y).round().max(8.);
+                (l.w, l.h) = authoring::resize(r, x, y, self.mods.shift_key());
             }
             Tool::Field(0) => l.position(self.time, (d.value + dx).round(), r.y),
             Tool::Field(1) => l.position(self.time, r.x, (d.value + dx).round()),
@@ -862,6 +866,7 @@ impl Studio {
     }
 }
 struct App {
+    plugins: plugins::Registry,
     studio: Studio,
     overlay: canto_canvas::inspector::Inspector,
     canvas: Canvas,
@@ -870,6 +875,7 @@ impl App {
     fn new(gpu: &Gpu) -> Self {
         Self {
             studio: Studio::new(),
+            plugins: Default::default(),
             overlay: Default::default(),
             canvas: Canvas::new(gpu),
         }
@@ -917,10 +923,13 @@ impl Scene for App {
             && !event.repeat
             && matches!(
                 event.logical_key,
-                Key::Named(NamedKey::F1 | NamedKey::F2 | NamedKey::F3)
+                Key::Named(NamedKey::F1 | NamedKey::F2 | NamedKey::F3 | NamedKey::F9)
             )
         {
             match event.logical_key {
+                Key::Named(NamedKey::F9) => {
+                    self.studio.message = profile::summarize(self.overlay.frames()).status()
+                }
                 Key::Named(NamedKey::F1) => self.overlay.toggle(),
                 Key::Named(NamedKey::F2) => self.overlay.toggle_performance(),
                 _ => {
@@ -1041,7 +1050,15 @@ impl Scene for App {
                         && (!matches!(t, Tool::Move | Tool::Resize)
                             || inside(s.viewport, s.pointer))
                 }) {
-                    if tool.inserts() {
+                    if matches!(tool, Tool::Select(_)) && !s.mods.shift_key() && !s.library {
+                        s.click(&mut self.canvas, tool);
+                        s.drag = Some(Drag {
+                            tool,
+                            origin: s.pointer,
+                            initial: Rect::default(),
+                            value: 0.,
+                        });
+                    } else if tool.inserts() {
                         s.drag = Some(Drag {
                             tool,
                             origin: s.pointer,
@@ -1088,6 +1105,23 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Named(NamedKey::F10)
+                        if !event.repeat && !s.preview && s.drag.is_none() =>
+                    {
+                        if let Err(e) = self.plugins.invoke(s, s.mods.shift_key()) {
+                            s.message = e;
+                        }
+                    }
+                    Key::Named(NamedKey::F8) if !event.repeat => s.review_boards(),
+                    Key::Named(NamedKey::F7) if !s.preview && !event.repeat => {
+                        let id = s.view.elements()[s.selected + 1].id.clone();
+                        s.begin_source();
+                        if let Some(d) = &mut s.draft {
+                            d.reveal(&id);
+                        }
+                    }
+                    Key::Named(NamedKey::F4) if !s.preview && !event.repeat => s.copy_style(),
+                    Key::Named(NamedKey::F5) if !s.preview && !event.repeat => s.paste_style(),
                     Key::Character("l" | "L") if !s.preview && !event.repeat => {
                         if s.mods.shift_key() {
                             s.unlink()
@@ -1132,12 +1166,18 @@ impl Scene for App {
                     Key::Character("-") => s.zoom_at(s.viewport.center(), 1. / 1.2),
                     Key::Named(NamedKey::ArrowLeft) if !s.preview => s.nudge(-step, 0.),
                     Key::Named(NamedKey::ArrowRight) if !s.preview => s.nudge(step, 0.),
+                    Key::Named(NamedKey::ArrowUp) if !s.preview && s.mods.alt_key() => {
+                        s.hierarchy_step(true)
+                    }
+                    Key::Named(NamedKey::ArrowDown) if !s.preview && s.mods.alt_key() => {
+                        s.hierarchy_step(false)
+                    }
                     Key::Named(NamedKey::ArrowUp) if !s.preview => s.nudge(0., -step),
                     Key::Named(NamedKey::ArrowDown) if !s.preview => s.nudge(0., step),
                     Key::Named(NamedKey::Space) => s.start(),
                     Key::Named(NamedKey::Escape)
                         if s.drag.is_some_and(|d| {
-                            d.tool.inserts() || matches!(d.tool, Tool::Marquee)
+                            d.tool.inserts() || matches!(d.tool, Tool::Marquee | Tool::Select(_))
                         }) =>
                     {
                         s.drag = None
@@ -1170,7 +1210,9 @@ impl Scene for App {
 }
 fn write_trace(path: &Path, overlay: &canto_canvas::inspector::Inspector) -> Result<(), String> {
     let file = fs::File::create_new(path).map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(file, &overlay.trace()).map_err(|e| e.to_string())
+    let mut trace = overlay.trace();
+    trace["fenced_budget"] = serde_json::json!(profile::summarize(overlay.frames()));
+    serde_json::to_writer_pretty(file, &trace).map_err(|e| e.to_string())
 }
 fn main() {
     let mut args = std::env::args_os().skip(1);
@@ -1184,8 +1226,11 @@ fn main() {
     let mut open = Vec::new();
     let mut source = false;
     let mut export = None;
+    let mut poster = None;
+    let mut plugins = Vec::new();
     while let Some(option) = args.next() {
         match option.to_str() {
+            Some("--plugin") => plugins.push(args.next().expect("plugin JSON path")),
             Some("--patch") => patch = Some(args.next().expect("patch JSON path")),
             Some("--describe") => describe = true,
             Some("--profile") => profile = true,
@@ -1195,14 +1240,40 @@ fn main() {
             Some("--source") => source = true,
             Some("--snapshot") => capture = Some(args.next().expect("PNG path")),
             Some("--open") => open.push(args.next().expect(".ui, .css or .canto path")),
+            Some("--export-rjx") => poster = Some(args.next().expect("new RJX file")),
             Some("--export") => export = Some(args.next().expect("new directory")),
             _ => {
                 eprintln!(
-                    "Usage: canto-studio [--graph] [--open FILE] [--describe | --patch FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER]"
+                    "Usage: canto-studio [--graph] [--plugin COMMAND.json] [--open FILE] [--describe | --patch FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER | --export-rjx NEW_FILE]"
                 );
                 std::process::exit(2)
             }
         }
+    }
+    if !plugins.is_empty()
+        && (graph
+            || describe
+            || export.is_some()
+            || capture.is_some()
+            || trace.is_some()
+            || poster.is_some())
+    {
+        eprintln!("Plugins require the interactive design window");
+        std::process::exit(2)
+    }
+    if poster.is_some()
+        && (describe
+            || graph
+            || source
+            || profile
+            || inspect
+            || trace.is_some()
+            || capture.is_some()
+            || export.is_some()
+            || open.len() > 1)
+    {
+        eprintln!("RJX export accepts one design and an optional patch");
+        std::process::exit(2)
     }
     if (describe || patch.is_some())
         && (graph
@@ -1250,6 +1321,18 @@ fn main() {
             Ok(project)
         }
     };
+    if let Some(path) = poster {
+        let result = open
+            .first()
+            .map_or_else(|| Ok(Project::default()), |f| Project::read(Path::new(f)))
+            .and_then(apply)
+            .and_then(|p| p.write_poster(Path::new(&path)));
+        if let Err(e) = result {
+            eprintln!("RJX export failed: {e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if describe {
         let result = open
             .first()
@@ -1285,6 +1368,14 @@ fn main() {
     }
     let create = |gpu: &Gpu, index: usize| {
         let mut app = App::new(gpu);
+        for path in &plugins {
+            if let Err(e) = app.plugins.load(Path::new(path)) {
+                eprintln!("Plugin error: {e}");
+                std::process::exit(1);
+            }
+            app.studio.message =
+                "F10 previews the current command · Shift+F10 switches commands".into();
+        }
         if let Some(path) = open.get(index)
             && let Err(e) = app.studio.load(&mut app.canvas, Path::new(path))
         {

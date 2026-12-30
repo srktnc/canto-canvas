@@ -1,0 +1,25 @@
+{
+  "revision": "f668f3ddc18de5e560b1391070c779686eeea4e5",
+  "build_wasm_bindgen_s": 21.463,
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+  "node": "v22.23.2",
+  "chrome": "Google Chrome 159.0.8154.113",
+  "wasm_bindgen": "wasm-bindgen 0.2.131",
+  "wasm_bytes": 9044933,
+  "wasm_sha256": "f815fd337bede5a0246fa053fdfaad3a52c5da992523a2e22a06c0c5d3bdb977",
+  "js_bytes": 103681,
+  "playwright": "1.62.1",
+  "chrome_process_seconds": [
+    2.503,
+    1.272,
+    1.305
+  ],
+  "chrome_process_median_s": 1.305,
+  "software_process_seconds": [
+    8.227,
+    7.255,
+    7.973
+  ],
+  "software_process_median_s": 7.973,
+  "head_after": "f668f3ddc18de5e560b1391070c779686eeea4e5"
+}

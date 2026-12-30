@@ -230,6 +230,19 @@ fn tracks(s: &str) -> Result<String, String> {
     Ok(out)
 }
 
+// [auto-flow && dense?] followed by an optional implicit track list.
+fn implicit_tracks(s: &str) -> Option<(bool, &str)> {
+    let s = s.trim();
+    let (flow, rest) = s.split_once(char::is_whitespace).unwrap_or((s, ""));
+    let rest = rest.trim_start();
+    let (second, tracks) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    match (flow, second) {
+        ("dense", "auto-flow") | ("auto-flow", "dense") => Some((true, tracks.trim_start())),
+        ("auto-flow", _) => Some((false, rest)),
+        _ => None,
+    }
+}
+
 fn template(s: &str) -> Result<GridTemplateTracks<String, GridTemplateComponent<String>>, String> {
     if matches!(s, "none" | "subgrid") {
         return Ok(GridTemplateTracks::default());
@@ -500,14 +513,40 @@ pub fn apply(l: &mut Style, flow: &mut Flow, key: &str, v: &str) -> Result<bool,
         "grid" | "grid-template" => {
             let v = if v == "none" { "none / none" } else { v };
             let (rows, cols) = v.split_once('/').ok_or("expected grid rows / columns")?;
-            apply(l, flow, "grid-template-rows", rows)?;
-            apply(l, flow, "grid-template-columns", cols)?;
-            l.grid_template_areas = None;
+            let mut explicit = [rows, cols];
             if key == "grid" {
                 l.grid_auto_columns.clear();
                 l.grid_auto_rows.clear();
                 l.grid_auto_flow = Default::default();
+                let mut implicit = false;
+                for (axis, side) in explicit.iter_mut().enumerate() {
+                    if let Some((dense, track)) = implicit_tracks(side) {
+                        if implicit {
+                            return Err("grid requires one explicit axis".into());
+                        }
+                        implicit = true;
+                        *side = "none";
+                        let mode = match (axis, dense) {
+                            (0, true) => "row dense",
+                            (0, false) => "row",
+                            (_, true) => "column dense",
+                            (_, false) => "column",
+                        };
+                        l.grid_auto_flow = parse(mode)?;
+                        if !track.is_empty() {
+                            let tracks = parse::<GridAutoTracks>(&tracks(track)?)?.0;
+                            if axis == 0 {
+                                l.grid_auto_rows = tracks;
+                            } else {
+                                l.grid_auto_columns = tracks;
+                            }
+                        }
+                    }
+                }
             }
+            apply(l, flow, "grid-template-rows", explicit[0])?;
+            apply(l, flow, "grid-template-columns", explicit[1])?;
+            l.grid_template_areas = None;
         }
         "grid-template-columns" => {
             let t = template(v)?;

@@ -292,3 +292,72 @@ The [workspace map](docs/workspace.md) lists import choices and package edges. E
 | 246 | Isolated build matrix, integration lockfiles, compatibility and package checks |
 
 These boundaries preserve the native wgpu path. The UI tree still owns cascade application, layout orchestration and host adapters. The preview grammar and platform qualification limits above still apply.
+
+## Development cycle 247–306
+
+See the [measurements and methodology](comparisons/next/README.md) and
+[release decision](docs/qualification.md). The table records the implemented
+scope per phase. Remaining platform and language limits still apply.
+
+| Phase | Work delivered |
+| --- | --- |
+| 247 | Avoid duplicate branch and PR builds and check exact revision qualification |
+| 248 | Schedule multiple graph outputs with a single traversal of shared inputs |
+| 249 | Split distant composite damage into bounded disjoint redraws |
+| 250 | Reject offscreen box instances with conservative transformed extents on GPU |
+| 251 | Cache immutable shader draw commands in render bundles |
+| 252 | Allocate color glyph slots independently of the vector renderer |
+| 253 | Batch adjacent label colors without reordering glyphs |
+| 254 | Record independent display commands on bounded workers in paint order |
+| 255 | Reserve staging and worker capacities before large scene builds |
+| 256 | Compare six local renderer paths with separate Flutter readback timings |
+| 257 | Type check RJX scalar expressions before Rust emission |
+| 258 | Generate typed component state and property defaults |
+| 259 | Lower RJX boolean if and else branches to conditional native nodes |
+| 260 | Route typed keyed loops through the native list identity checks |
+| 261 | Compose named RJX components from explicit source sets |
+| 262 | Generate event dispatch for typed state assignments and named click methods |
+| 263 | Combine external and inline RJX styles and test compiled counter dispatch |
+| 264 | Poll RJX and styles with retryable last-good generation and host installation |
+| 265 | Recognize RJX files, complete fields and report diagnostics in the language server |
+| 266 | Validate generated RJX with JSON diagnostics and end-to-end compiler tests |
+| 267 | Expand native viewport units and check retained resizing |
+| 268 | Support implicit grid tracks and dense flow on either axis |
+| 269 | Evaluate custom property presence and equality in parent style queries |
+| 270 | Resolve nesting anchors in functional selectors under a bounded token budget |
+| 271 | Roll back flex, gap, grid placement and alignment longhands across cascade layers |
+| 272 | Resolve independent mask boxes and subtraction clips per layer |
+| 273 | Lower signed axis rotations and planar matrix3d into existing projection and hit testing |
+| 274 | Cycle background origin and clipping independently across blend layers |
+| 275 | Select self, root and nearest scroll sources independently for each animation |
+| 276 | Compare fifteen native geometry cases against freshly captured Chrome output |
+| 277 | Expose headless roving focus that skips hidden and disabled entries |
+| 278 | Add shadcn tabs, focus states, alerts, badges and separators |
+| 279 | Preview permission-checked tab drops without mutating the workspace |
+| 280 | Apply atomic stable-ID grid batches with one view rebuild |
+| 281 | Reveal stable tree IDs through collapsed folder paths |
+| 282 | Edit multiple rich paragraph spans in one validated history step |
+| 283 | Toggle line comments on Unicode selections as one edit |
+| 284 | Insert isolated nodes into wires and detach inputs atomically |
+| 285 | Resolve mixed inspector values with explicit stale selection errors |
+| 286 | Quantize timeline keys to frames with collision detection and rollback |
+| 287 | Preserve aspect ratio during Shift resize in Studio |
+| 288 | Reorder Studio layers by drag and drop with an undo checkpoint |
+| 289 | Navigate nested groups while preserving the primary layer |
+| 290 | Add typed appearance transfer to the design inspector |
+| 291 | Navigate exact CSS property values for the selected preview layer |
+| 292 | Export validated static RJX posters from Studio designs |
+| 293 | Synchronize design selection and source caret by layer ID on F7 |
+| 294 | Inspect overflow across responsive artboards and jump to the next affected preview |
+| 295 | Summarize fenced frame budgets in Studio and exported traces |
+| 296 | Load declarative Studio commands with validated preview and undo |
+| 297 | Check desktop window and adapter probes and record cross-target evidence |
+| 298 | Select the correct Apple SDK for Orbit builds and record Android and iOS checks |
+| 299 | Exercise WebGPU on Chrome Metal and Chromium SwiftShader with input and resize |
+| 300 | Expose tree and grid roles, selected state and heading depth to assistive hosts |
+| 301 | Check post-drop CPU and backend resources across thirty four-editor cycles |
+| 302 | Stress ten thousand Unicode edits with newline and history churn |
+| 303 | Check host method signatures alongside RC imports and feature boundaries |
+| 304 | Publishable guide navigation for RJX and modular imports with validated font assets |
+| 305 | Audit packaged RJX compilation in an isolated revision-specific downstream build |
+| 306 | Record combined release evidence and reserve stable publication for sign-off |

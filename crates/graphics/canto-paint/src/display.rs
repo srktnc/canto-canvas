@@ -25,7 +25,7 @@ struct LabelRun {
     owner: std::sync::Weak<()>,
     scale: f32,
     size: f32,
-    color: Color,
+    spans: Vec<(Color, std::ops::Range<usize>)>,
     coords: Vec<i16>,
     glyphs: Vec<femtovg::PositionedGlyph>,
 }
@@ -39,6 +39,45 @@ pub struct DisplayList {
     prepared: OnceLock<Prepared>,
 }
 impl DisplayList {
+    /// Build independent parts of a scene on up to four workers. Commands
+    /// remain in input order and no GPU objects cross a worker boundary.
+    pub fn record<T: Sync>(items: &[T], draw: impl Fn(&T, &mut Self) + Sync) -> Self {
+        let mut result = Self::default();
+        let serial = |chunk: &[T]| {
+            let mut part = Self::default();
+            part.items.reserve(chunk.len());
+            for item in chunk {
+                draw(item, &mut part);
+            }
+            part
+        };
+        if cfg!(target_arch = "wasm32") || items.len() < 1024 {
+            return serial(items);
+        }
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4);
+        if workers == 1 {
+            return serial(items);
+        }
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = items
+                .chunks(items.len().div_ceil(workers))
+                .map(|chunk| {
+                    let record = &serial;
+                    scope.spawn(move || record(chunk))
+                })
+                .collect();
+            result.items.reserve(items.len());
+            for job in jobs {
+                result
+                    .items
+                    .append(&mut job.join().expect("display list worker").items);
+            }
+        });
+        result
+    }
+
     pub fn clear(&mut self) {
         self.prepared.take();
         self.items.clear();
@@ -126,13 +165,13 @@ impl DisplayList {
         };
         let scale = c.frame.as_ref().unwrap().scale;
         let (size, color) = (*size, *color);
-        // Cache only a leading fill group followed by uniformly painted labels.
+        // Cache only a leading fill group followed by same-size labels in contiguous color runs.
         // A custom fixed face has no axis coordinates. IDs are canvas-local.
         if labels.len() < 16
             || size * scale > 90.
             || !labels
                 .iter()
-                .all(|op| matches!(op,Op::Label(_,_,s,ink,_) if *s==size && *ink==color))
+                .all(|op| matches!(op,Op::Label(_,_,s,_,_) if *s==size))
             || (c.sans != c.builtin_sans
                 && !c
                     .vg
@@ -144,8 +183,9 @@ impl DisplayList {
         let mut paint = c.font(color, size, 500., false);
         paint.set_text_baseline(super::Baseline::Middle);
         let mut glyphs = Vec::new();
+        let mut spans: Vec<(Color, std::ops::Range<usize>)> = Vec::new();
         for item in labels {
-            let Op::Label(r, value, _, _, align) = item else {
+            let Op::Label(r, value, _, ink, align) = item else {
                 unreachable!()
             };
             paint.set_text_align(*align);
@@ -158,6 +198,7 @@ impl DisplayList {
             let Ok(layout) = c.vg.measure_text(x, cy, value, &paint) else {
                 return Prepared::General;
             };
+            let begin = glyphs.len();
             for g in layout.glyphs.into_iter().filter(|g| !g.c.is_control()) {
                 if g.font_id != c.sans || g.glyph_id == 0 || glyphs.len() >= 16384 {
                     return Prepared::General;
@@ -167,6 +208,15 @@ impl DisplayList {
                     y: g.y,
                     glyph_id: g.glyph_id,
                 });
+            }
+            if begin != glyphs.len() {
+                if let Some((prev, range)) = spans.last_mut()
+                    && prev == ink
+                {
+                    range.end = glyphs.len();
+                } else {
+                    spans.push((*ink, begin..glyphs.len()));
+                }
             }
         }
         if glyphs.is_empty() {
@@ -190,7 +240,7 @@ impl DisplayList {
             owner: Arc::downgrade(&c.identity),
             scale,
             size,
-            color,
+            spans,
             coords,
             glyphs,
         }))
@@ -208,9 +258,16 @@ impl DisplayList {
                 if run.prefix > 0 {
                     Self::paint_items(&self.items[..run.prefix], c);
                 }
-                let paint = c.font(run.color, run.size, 500., false);
-                c.vg.fill_glyph_run(c.sans, &run.coords, run.glyphs.iter().cloned(), &paint)
+                for (color, range) in &run.spans {
+                    let paint = c.font(*color, run.size, 500., false);
+                    c.vg.fill_glyph_run(
+                        c.sans,
+                        &run.coords,
+                        run.glyphs[range.clone()].iter().cloned(),
+                        &paint,
+                    )
                     .expect("text rendering");
+                }
                 return Ok(());
             }
             if let Prepared::Fills(id) = *prepared {
@@ -227,6 +284,7 @@ impl DisplayList {
                 if c.last_fill == Some(signature) {
                     c.draw_group(self.items.len(), [0., 0.], true);
                 } else {
+                    c.boxes.reserve_instances(self.items.len());
                     for op in &self.items {
                         let pushed = push_fill(c, op);
                         debug_assert!(pushed);
@@ -441,7 +499,7 @@ fn prepared_labels_match_vector_reference() {
             Rect::new(1.25, i as f32 * 24., 245., 22.),
             ["Inspector • Transform", "Çığ Şehir", "File 123"][i % 3],
             14.,
-            Color::rgba(220, 210, 180, 200),
+            Color::rgba(if i < 8 { 220 } else { 80 }, 210, 180, 200),
             [Align::Left, Align::Center, Align::Right][i % 3],
         );
     }
@@ -502,5 +560,17 @@ fn mixed_custom_face_stays_canvas_local() {
         };
         assert!(render(false) == render(true));
         assert!(matches!(list.prepared.get(), Some(Prepared::Labels(_))));
+    }
+}
+
+#[test]
+fn recording_preserves_interleaved_input_order() {
+    let inputs: Vec<_> = (0..4097).collect();
+    let list = DisplayList::record(&inputs, |&x, list| {
+        list.fill(Rect::new(x as f32, 0., 1., 1.), 0., Color::white())
+    });
+    assert_eq!(list.items.len(), inputs.len());
+    for (i, op) in list.items.iter().enumerate() {
+        assert!(matches!(op,Op::Fill(r,..) if r.x==i as f32));
     }
 }

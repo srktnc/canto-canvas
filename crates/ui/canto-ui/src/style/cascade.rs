@@ -3,6 +3,41 @@ use super::*;
 const UNLAYERED: usize = usize::MAX;
 const MAX_BRANCHES: usize = 4096;
 
+fn anchored(parts: &[Part]) -> bool {
+    parts.iter().any(|p| p.raw == "&" || anchored(&p.children))
+}
+
+// Count all tokens, including selector-function arguments, before duplicating
+// the parent. Repeated anchors must not grow past the selector budget.
+fn substitute(
+    parts: &[Part],
+    parent: &[Part],
+    depth: usize,
+    budget: &mut usize,
+) -> Result<Vec<Part>, String> {
+    if depth > 64 {
+        return Err("nested selector too deep".into());
+    }
+    let mut out = Vec::new();
+    for p in parts {
+        if p.raw == "&" && !parent.is_empty() {
+            out.extend(substitute(parent, &[], depth, budget)?);
+        } else {
+            *budget = budget.checked_sub(1).ok_or("nested selector too long")?;
+            out.push(Part {
+                location: p.location,
+                raw: p.raw.clone(),
+                children: if p.children.is_empty() {
+                    vec![]
+                } else {
+                    substitute(&p.children, parent, depth + 1, budget)?
+                },
+            });
+        }
+    }
+    Ok(out)
+}
+
 // Nested rules are expanded before matching. Preserve runs of declarations
 // on both sides of a nested block so equal-specificity source order survives.
 fn combine(parents: &[Vec<Part>], head: &[Part]) -> Result<Vec<Vec<Part>>, String> {
@@ -12,7 +47,7 @@ fn combine(parents: &[Vec<Part>], head: &[Part]) -> Result<Vec<Vec<Part>>, Strin
         if child.is_empty() {
             return Err("missing nested selector".into());
         }
-        let anchored = child.iter().any(|p| p.raw == "&");
+        let anchored = anchored(child);
         if parents.is_empty() {
             if anchored {
                 return Err("& requires a parent selector".into());
@@ -33,16 +68,10 @@ fn combine(parents: &[Vec<Part>], head: &[Part]) -> Result<Vec<Vec<Part>>, Strin
                     children: vec![],
                 });
             }
-            for p in child {
-                if p.raw == "&" {
-                    parts.extend_from_slice(parent)
-                } else {
-                    parts.push(p.clone())
-                }
-                if parts.len() > MAX_BRANCHES {
-                    return Err("nested selector too long".into());
-                }
-            }
+            let mut budget = MAX_BRANCHES
+                .checked_sub(parts.len())
+                .ok_or("nested selector too long")?;
+            parts.extend(substitute(child, parent, 0, &mut budget)?);
             out.push(parts);
         }
     }
@@ -257,13 +286,14 @@ impl Sheet {
         indices: &[usize],
         ctx: Context,
         scopes: Option<&Scope>,
+        parent: Option<&Style>,
     ) -> Vec<(State, &'a Decl)> {
         let mut props = vec![];
         for &i in indices {
             let rule = &self.rules[i];
             if rule.guards.iter().all(|(container, q)| {
                 if *container {
-                    q.in_container(scopes, ctx)
+                    q.in_container(scopes, ctx, parent)
                 } else {
                     q.matches(ctx.viewport, ctx.dark)
                 }

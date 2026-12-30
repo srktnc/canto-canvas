@@ -193,6 +193,40 @@ impl Studio {
             draft.editors[draft.tab].focus(w, true);
             return;
         }
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state.is_pressed()
+            && matches!(event.logical_key, Key::Named(NamedKey::F6))
+            && let Some(id) = &draft.selected_id
+            && let Some(range) = source::next_value(
+                draft.editors[1].document.text(),
+                id,
+                draft.editors[1].document.selection().end,
+            )
+        {
+            if draft.tab != 1 {
+                draft.editors[0].focus(w, false);
+            }
+            draft.tab = 1;
+            let css = &mut draft.editors[1];
+            css.document.select(range);
+            css.reveal_caret();
+            css.focus(w, true);
+            return;
+        }
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state.is_pressed()
+            && !event.repeat
+            && matches!(event.logical_key, Key::Named(NamedKey::F7))
+        {
+            if draft.error.is_none()
+                && let Some(id) = draft.caret_layer()
+            {
+                draft.selected_id = Some(id);
+                draft.editors[draft.tab].focus(w, false);
+                self.apply_source();
+            }
+            return;
+        }
         let active = &mut draft.editors[draft.tab];
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state.is_pressed()
@@ -325,4 +359,39 @@ fn source_reordering_keeps_selection_by_id() {
     studio.apply_source();
     assert_eq!(studio.selected, 0);
     assert_eq!(studio.project.layers[0].id.as_deref(), Some("layer1"));
+}
+
+impl Draft {
+    /// Identify the layer below the caret in either valid Studio buffer.
+    fn caret_layer(&self) -> Option<String> {
+        let doc = &self.editors[self.tab].document;
+        let at = doc.selection().start;
+        let text = doc.text();
+        if self.tab == 0 {
+            let tree = roxmltree::Document::parse(text).ok()?;
+            tree.root_element()
+                .children()
+                .find(|n| n.is_element() && n.range().contains(&at))?
+                .attribute("id")
+                .map(str::to_owned)
+        } else {
+            source::layer_at(text, at)
+        }
+    }
+}
+
+#[test]
+fn probe_293_roundtrip() {
+    let mut studio = Studio::new();
+    studio.begin_source();
+    let draft = studio.draft.as_mut().unwrap();
+    draft.reveal("layer2");
+    for tab in 0..2 {
+        draft.tab = tab;
+        assert_eq!(draft.caret_layer().as_deref(), Some("layer2"));
+    }
+    super::authoring::measure(293, "resolve_css_caret", || draft.caret_layer());
+    draft.selected_id = draft.caret_layer();
+    studio.apply_source();
+    assert_eq!(studio.selected, 2);
 }

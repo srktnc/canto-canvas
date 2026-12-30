@@ -8,5 +8,10 @@
   ["Root:has(> A + B){padding:4px}B{height:16px}", [4, 4, 232, 16]],
   ["Root{align-items:center}B{width:clamp(30px,50%,130px);height:18px}", [60, 0, 120, 18]],
   ["Root{flex-direction:row-reverse}A{width:64px}B{width:16px}", [160, 0, 16, 120]],
-  ["@layer a,b;@layer a{B{width:60px}}@layer b{B{width:12px;width:revert-layer}}", [0, 0, 60, 0]]
+  ["@layer a,b;@layer a{B{width:60px}}@layer b{B{width:12px;width:revert-layer}}", [0, 0, 60, 0]],
+  ["Root{display:grid;grid:auto-flow 18px / 30px}", [0, 18, 30, 18]],
+  ["Root{display:grid;grid:20px / dense auto-flow 42px}", [42, 0, 42, 20]],
+  ["Root{--density:compact}@container style(--density:compact){B{width:52px;height:16px}}", [0, 0, 52, 16]],
+  ["B{:is(&){width:37px;height:9px}}", [0, 0, 37, 9]],
+  ["Root{flex-direction:row}@layer base,override;@layer base{Root{gap:4px}A{width:20px}B{flex:1}}@layer override{Root{column-gap:45px;gap:revert-layer}B{flex-grow:0;flex-basis:50px;flex:revert-layer}}", [24, 0, 216, 120]]
 ]

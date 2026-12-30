@@ -227,3 +227,54 @@ fn retained_damage_matches_full_rgba_repaint() {
     let expected = render(&mut g, reference);
     assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn multiple_outputs_share_one_schedule() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut g = RenderGraph::new(&gpu, 65536);
+    let a = g.add([8, 8], Pass::List(DisplayList::default())).unwrap();
+    let layer = Layer {
+        source: a,
+        bounds: Rect::new(0., 0., 8., 8.),
+        opacity: 1.,
+    };
+    let b = g.add([8, 8], Pass::Composite(vec![layer])).unwrap();
+    let c = g.add([8, 8], Pass::Composite(vec![layer])).unwrap();
+    assert!(g.render_many(&[], 1., Duration::ZERO).is_err());
+    assert!(g.render_many(&[b, 99], 1., Duration::ZERO).is_err());
+    assert_eq!(
+        g.render_many(&[c, b, b], 1., Duration::ZERO).unwrap().drawn,
+        3
+    );
+    assert_eq!(g.schedule(), &[a, b, c]);
+    assert_eq!(
+        g.render_many(&[c, b], 1., Duration::ZERO).unwrap().reused,
+        3
+    );
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn distant_moves_restore_both_regions() {
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut g = RenderGraph::new(&gpu, 65536);
+    let mut list = DisplayList::default();
+    list.fill(Rect::new(0., 0., 8., 8.), 0., super::Color::white());
+    let source = g.add([8, 8], Pass::List(list)).unwrap();
+    let layer = |x| Layer {
+        source,
+        bounds: Rect::new(x, 0., 8., 8.),
+        opacity: 1.,
+    };
+    let out = g
+        .add([128, 8], Pass::Composite(vec![layer(0.), layer(60.)]))
+        .unwrap();
+    g.render(out, 1., Duration::ZERO).unwrap();
+    g.set_layer(out, 0, layer(120.)).unwrap();
+    assert_eq!(g.pending_regions(out).unwrap().len(), 2);
+    g.render(out, 1., Duration::ZERO).unwrap();
+    let px = crate::snapshot::read_rgba(&gpu, g.texture(out).unwrap()).unwrap();
+    let alpha = |x: usize| px[4 * (4 * 128 + x) + 3];
+    assert_eq!((alpha(4), alpha(64), alpha(124)), (0, 255, 255));
+}

@@ -166,3 +166,29 @@ validated board sizes. Linked appearance updates and stack reflow appear in
 the resulting changes. A patch that produces no changes is rejected. Dragging
 a patch into Design selects the first affected layer for review. Editing the
 draft clears the original summary. Apply creates one undo checkpoint.
+
+## Advanced authoring
+
+Hold Shift while dragging the resize handle to preserve the starting aspect ratio. Both dimensions remain at least eight board units.
+
+Drag a layer name onto another row in the flat layer list to take its stack position. The outlined row shows the destination. Dropping outside the list or pressing Escape cancels the drag. Group membership is preserved.
+
+Alt+Up expands selection to the nearest containing group. Alt+Down descends toward the original primary layer. Navigation expands the corresponding branch without adding history entries.
+
+F4 samples the primary layer’s appearance. F5 applies it to the entire selection as one undoable edit. Text, image and shape layers require a matching source kind. Position, content, links and animation keys stay intact.
+
+In Source, click an element in the preview. F6 selects the next CSS value in its ID rule and wraps at the end. Type to replace the selected value. Invalid drafts keep the last valid preview.
+
+Run `cargo run -p canto-studio --features desktop -- --export-rjx Postcard.rjx` for a compiler-checked, static poster at time zero. Optionally add `--open scene.canto` and `--patch edits.patch.json`. The new file includes typed properties, event attributes and scoped CSS. The host must register named images. The XML and CSS bundle remains the animated format with slots. Existing files are never replaced.
+
+F7 in Design opens Source at the selected layer. In a valid draft place the caret inside an XML layer or a CSS ID rule and press F7 to apply the draft and select that same layer in Design. Invalid drafts remain open.
+
+F8 checks base layout boxes against all artboards and displays the next board with overflow. The status shows the affected count. Hidden layers are ignored. This geometry check excludes animation, shadows and text overhang.
+
+In Design press F2 to sample, then F9 to see completion p95 and missed 60/120 Hz budgets. Exported traces include `fenced_budget` with missing samples and peak upload bytes. The fence includes host scheduling and does not isolate GPU execution.
+
+## Local command plugins
+
+Start with `cargo run -p canto-studio --features desktop -- --plugin apps/canto-studio/plugins/dim.json`. Select one or more layers, then press F10 to preview the current command in Source. Apply commits a single undo step and Escape discards the preview. Shift+F10 cycles through loaded commands. Pass `--plugin` up to eight times.
+
+The [example](../apps/canto-studio/plugins/dim.json) shows the version 1 data format. Each command has a unique identifier of at most 48 bytes and up to 32 edits targeting `$selected`. Studio expands every edit for each selected layer. Use the existing patch operations for text, fill, opacity, visibility, geometry or animation keys. The regular patch validator rejects incompatible edits before previewing. Documents are limited to 64 KiB and expansion to 256 edits. Plugins cannot load native code or scripts.

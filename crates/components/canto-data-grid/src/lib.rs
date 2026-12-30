@@ -325,3 +325,37 @@ mod tests {
         );
     }
 }
+
+impl Table {
+    /// Validate stable IDs and column bounds before changing any cells.
+    /// Duplicate destinations are rejected. Rebuild the sorted view at most once.
+    pub fn edit_batch(&mut self, edits: &[(Cell, &str)]) -> Result<usize, String> {
+        let mut targets = std::collections::HashSet::with_capacity(edits.len());
+        for &(cell, _) in edits {
+            if self.get(cell).is_none() || !targets.insert((cell.row, cell.column)) {
+                return Err("unknown or duplicate cell".into());
+            }
+        }
+        let mut count = 0;
+        let mut reindex = false;
+        for &(cell, value) in edits {
+            let dst = &mut self.rows[self.index[&cell.row]].1[cell.column];
+            if dst != value {
+                value.clone_into(dst);
+                count += 1;
+                reindex |= self.affects_order(cell.column);
+            }
+        }
+        if reindex {
+            self.rebuild();
+        }
+        Ok(count)
+    }
+}
+#[test]
+fn invalid_batch_leaves_original_cells() {
+    let mut t = Table::new(&["Title"], vec![(1, vec!["a".into()])], 24.).unwrap();
+    let a = Cell { row: 1, column: 0 };
+    assert!(t.edit_batch(&[(a, "b"), (a, "c")]).is_err());
+    assert_eq!(t.get(a), Some("a"));
+}

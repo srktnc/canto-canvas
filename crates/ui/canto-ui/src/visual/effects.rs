@@ -13,8 +13,8 @@ pub(super) struct Effects {
     subtract: bool,
     mask_pos: Vec<[Length; 2]>,
     mask_size: Vec<MaskSize>,
-    mask_padding: bool,
-    mask_clip_padding: Option<bool>,
+    mask_padding: Vec<bool>,
+    mask_clip_padding: Vec<Option<bool>>,
     luminance: Vec<bool>,
     filters: Vec<Pass>,
 }
@@ -63,7 +63,7 @@ impl MaskSize {
         }
     }
 }
-fn layer_value<T: Copy>(values: &[T], i: usize) -> Option<T> {
+pub(super) fn layer_value<T: Copy>(values: &[T], i: usize) -> Option<T> {
     if values.is_empty() {
         None
     } else {
@@ -391,8 +391,24 @@ impl Effects {
                     _ => return Err(format!("unsupported mask composition {v}")),
                 }
             }
-            "mask-origin" => self.mask_padding = padding_box(v)?,
-            "mask-clip" => self.mask_clip_padding = Some(padding_box(v)?),
+            "mask-origin" => {
+                self.mask_padding = list(v)?
+                    .into_iter()
+                    .map(padding_box)
+                    .collect::<Result<_, _>>()?
+            }
+            "mask-clip" => {
+                self.mask_clip_padding = list(v)?
+                    .into_iter()
+                    .map(|v| {
+                        if v == "no-clip" {
+                            Ok(None)
+                        } else {
+                            padding_box(v).map(Some)
+                        }
+                    })
+                    .collect::<Result<_, _>>()?
+            }
             "mask-position" => {
                 self.mask_pos = list(v)?
                     .into_iter()
@@ -518,7 +534,7 @@ impl Decoration {
                 effects = effects.with_blend(blend)
             }
             if let Some(name) = fx.masks.get(i) {
-                if let Some(padding) = fx.mask_clip_padding {
+                if let Some(padding) = layer_value(&fx.mask_clip_padding, i).flatten() {
                     let clip = self.painting_box(r, padding);
                     c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
                 }
@@ -605,7 +621,7 @@ impl Decoration {
     }
     fn mask_rect(&self, c: &Canvas, r: Rect, i: usize, id: femtovg::ImageId) -> Rect {
         let fx = &self.effects;
-        let origin = self.painting_box(r, fx.mask_padding);
+        let origin = self.painting_box(r, layer_value(&fx.mask_padding, i).unwrap_or(false));
         let (w, h) = match layer_value(&fx.mask_size, i) {
             Some(size) => size.resolve(origin, c.vg.image_size(id).unwrap_or((1, 1))),
             None => (origin.w, origin.h),
@@ -632,6 +648,10 @@ impl Decoration {
             let m = self.mask_rect(c, r, 1, id);
             if m.w > 0. && m.h > 0. {
                 c.vg.save();
+                if let Some(padding) = layer_value(&fx.mask_clip_padding, 1).flatten() {
+                    let clip = self.painting_box(r, padding);
+                    c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
+                }
                 c.vg.global_composite_operation(femtovg::CompositeOperation::DestinationOut);
                 c.rect(m, 0., &Paint::image(id, m.x, m.y, m.w, m.h, 0., 1.));
                 c.vg.restore();

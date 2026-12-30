@@ -61,6 +61,7 @@ impl Default for ShaderParams {
 pub struct Shader {
     format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
+    draw_bundle: std::sync::OnceLock<((u32, u32), wgpu::RenderBundle)>,
     uniforms: wgpu::Buffer,
     group: wgpu::BindGroup,
     source: Option<wgpu::Texture>,
@@ -282,6 +283,7 @@ impl Shader {
         Ok(Self {
             format,
             pipeline,
+            draw_bundle: Default::default(),
             uniforms,
             group,
             source: None,
@@ -389,9 +391,30 @@ impl Shader {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.group, &[]);
-            pass.draw(0..vertices, 0..instances);
+            // Bundles bind the persistent uniform buffer, never its contents.
+            let shape = (vertices, instances);
+            let (recorded, bundle) = self.draw_bundle.get_or_init(|| {
+                let mut b =
+                    gpu.device
+                        .create_render_bundle_encoder(&wgpu::RenderBundleEncoderDescriptor {
+                            label: Some("Canto shader pass"),
+                            color_formats: &[Some(self.format)],
+                            depth_stencil: None,
+                            sample_count: 1,
+                            multiview: None,
+                        });
+                b.set_pipeline(&self.pipeline);
+                b.set_bind_group(0, &self.group, &[]);
+                b.draw(0..vertices, 0..instances);
+                (shape, b.finish(&Default::default()))
+            });
+            if *recorded == shape {
+                pass.execute_bundles(std::iter::once(bundle));
+            } else {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.group, &[]);
+                pass.draw(0..vertices, 0..instances);
+            }
         }
     }
 

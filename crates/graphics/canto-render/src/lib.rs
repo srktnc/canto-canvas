@@ -267,6 +267,11 @@ impl Boxes {
         self.trim();
         reused
     }
+    /// Preallocate staging streams together, retaining capacity across frames.
+    pub fn reserve_instances(&mut self, additional: usize) {
+        self.data.centers.reserve(additional);
+        self.data.appearance.reserve(additional);
+    }
     pub fn push(&mut self, instance: Instance) {
         self.data.push(instance)
     }

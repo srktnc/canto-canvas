@@ -437,6 +437,9 @@ impl Canvas {
         ];
         self.last_fill = None;
         let reused = self.boxes.select(Some(id));
+        if !reused {
+            self.boxes.reserve_instances(count.min(65536));
+        }
         if !build(self, reused) {
             self.boxes.abandon();
             return false;

@@ -1,0 +1,118 @@
+use canto_canvas::widgets::*;
+use std::{hint::black_box, time::Instant};
+fn sample(name: &str, mut f: impl FnMut()) {
+    let mut times = Vec::with_capacity(200);
+    for i in 0..220 {
+        let t = Instant::now();
+        f();
+        if i >= 20 {
+            times.push(t.elapsed().as_nanos());
+        }
+    }
+    times.sort_unstable();
+    println!("{name},{},{}", times[99], times[189]);
+}
+fn main() {
+    println!("task,p50_ns,p95_ns");
+    sample("focus", || {
+        assert_eq!(
+            behavior::next_enabled(1000, None, false, |i| i == black_box(900)),
+            Some(900)
+        )
+    });
+    let sheet = canto_canvas::shadcn::stylesheet("");
+    sample("tabs", || {
+        let mut u=canto_canvas::ui::Ui::parse(r#"<Window><Row class="tabs" role="tablist"><Button class="tab" role="tab" aria-selected="true" id="a">One</Button></Row><Box class="separator"/><Text class="badge success">Saved</Text><Text class="alert error">Error</Text></Window>"#,&sheet).unwrap();
+        u.try_layout(360., 260.).unwrap();
+        assert_eq!(u.get("a").unwrap().bounds.h, 28.);
+    });
+    let dock = DockLayout::new(120);
+    sample("dock_preview", || {
+        black_box(
+            dock.preview_drop(3, 9, Placement::Split(Dock::Left, 0.3), |_, _, _| true)
+                .unwrap(),
+        );
+    });
+    let mut table = data::Table::new(
+        &["Item"],
+        (0..10000).map(|row| (row, vec![row.to_string()])).collect(),
+        24.,
+    )
+    .unwrap();
+    let mut tick = false;
+    sample("grid_batch", || {
+        tick = !tick;
+        let edits: Vec<_> = (0..100)
+            .map(|row| {
+                (
+                    data::Cell { row, column: 0 },
+                    if tick { "one" } else { "two" },
+                )
+            })
+            .collect();
+        assert_eq!(table.edit_batch(&edits).unwrap(), 100);
+    });
+    let mut tree = data::Tree::new(
+        (0..10000)
+            .map(|id| data::Item {
+                id,
+                label: id.to_string(),
+                branch: false,
+            })
+            .collect(),
+        24.,
+    )
+    .unwrap();
+    let mut id = 0;
+    sample("tree_reveal", || {
+        id = (id + 137) % 10000;
+        assert!(tree.reveal_path(id));
+    });
+    use canto_canvas::ui::text::{Paragraph, RichEditor, SpanStyle};
+    let mut p = Paragraph::new();
+    p.push_text("Hello World", SpanStyle::default());
+    let mut rich = RichEditor::new(p, 10).unwrap();
+    sample("rich_batch", || {
+        assert!(
+            rich.replace_many(&[(0..1, Paragraph::new()), (6..7, Paragraph::new())])
+                .unwrap()
+        );
+        assert!(rich.undo());
+    });
+    let mut doc = canto_canvas::editor::Document::new(&"    let a = 1;\n".repeat(100), true);
+    doc.select_all();
+    sample("comment_lines", || assert!(doc.toggle_line_comment("//")));
+    let mut graph = graph::Graph::default();
+    for i in 1..=3 {
+        graph.nodes.insert(
+            i,
+            graph::Node {
+                title: String::new(),
+                at: [0.; 2],
+            },
+        );
+    }
+    sample("wire_insert", || {
+        assert!(graph.connect(1, 2));
+        assert!(graph.insert_on_wire(2, 3));
+        graph.disconnect(3);
+    });
+    let objects = vec![1; 1000];
+    let selection: Vec<_> = (0..objects.len()).collect();
+    sample("inspector", || {
+        assert!(
+            PropertyValue::consensus(black_box(&objects), &selection, |v| PropertyValue::Integer(
+                *v
+            ))
+            .unwrap()
+            .is_some()
+        );
+    });
+    let mut track = canto_canvas::choreography::Timeline::default();
+    for i in 0..1000 {
+        track.key(i as f32 / 24., 0., "linear").unwrap();
+    }
+    sample("frame_grid", || {
+        black_box(track.clone().quantize(60.).unwrap());
+    });
+}

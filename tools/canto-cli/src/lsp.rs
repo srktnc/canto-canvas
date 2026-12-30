@@ -5,7 +5,11 @@ use std::io::{BufRead, Write};
 
 use canto_lsp::{byte_at, lookup, position, receive, row_fields, send, symbols};
 fn diagnostics(uri: &str, text: &str) -> Vec<Value> {
-    let error = if uri.ends_with(".css") {
+    let error = if uri.ends_with(".rjx") {
+        canto_canvas::compiler::compile_rjx(text)
+            .err()
+            .map(|e| (0, 0, e))
+    } else if uri.ends_with(".css") {
         if let Ok(edits) = canto_canvas::compiler::diagnostic::property_suggestions(text)
             && !edits.is_empty()
         {
@@ -75,6 +79,36 @@ fn complete(text: &str, params: &Value, css: bool) -> Value {
         return Value::Array(completions(false));
     };
     let prefix = &text[..i];
+    if params["textDocument"]["uri"]
+        .as_str()
+        .is_some_and(|uri| uri.ends_with(".rjx"))
+    {
+        let mut items = if prefix.rfind("style {") > prefix.rfind("view {") {
+            completions(true)
+        } else {
+            completions(false)
+        };
+        items.extend(
+            symbols(text)
+                .into_iter()
+                .map(|(name, ty, _)| json!({"label":name,"detail":ty,"kind":6})),
+        );
+        items.extend(
+            [
+                "component",
+                "prop",
+                "state",
+                "view",
+                "style",
+                "@click",
+                "if",
+                "for",
+            ]
+            .into_iter()
+            .map(|word| json!({"label":word,"kind":14})),
+        );
+        return Value::Array(items);
+    }
     if prefix.rfind("<Style>") > prefix.rfind("</Style>") {
         return Value::Array(completions(true));
     }
@@ -190,6 +224,65 @@ pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
     Ok(())
 }
 
+#[test]
+fn prop_locations_use_utf16_and_completion_uses_context() {
+    let text = "<Component props='gain:f32'><Prop name='title' type='String'/><Text>💡{gain}</Text></Component>";
+    let start = text.rfind("gain").unwrap();
+    let params = json!({"textDocument":{"uri":"file:///app.ui"},"position":position(text,start+1)});
+    assert_eq!(
+        lookup(text, &params, false)["range"]["start"],
+        position(text, text.find("gain").unwrap())
+    );
+    assert_eq!(
+        lookup(text, &params, true)["contents"]["value"],
+        "gain: f32"
+    );
+    assert_eq!(complete(text, &params, false)[1]["label"], "title");
+    assert_eq!(
+        byte_at(
+            text,
+            &json!({"line":0,"character":text.find('💡').unwrap()+1})
+        ),
+        None
+    );
+}
+
+#[test]
+fn field_completion_is_scoped_and_definitions_point_to_the_record() {
+    let text = "<Component><Prop name='books' type='rows' fields='id:String, year:u32'/><Box><Text each='b in books'>💡{b.year}</Text><Text>{b.year}</Text></Box></Component>";
+    let pos = |i| json!({"textDocument":{"uri":"file:///app.ui"},"position":position(text,i)});
+    let i = text.find("b.year").unwrap() + 2;
+    assert_eq!(complete(text, &pos(i), false)[1]["label"], "year");
+    assert_eq!(
+        lookup(text, &pos(i + 1), true)["contents"]["value"],
+        "year: u32"
+    );
+    assert_eq!(
+        lookup(text, &pos(i + 1), false)["range"]["start"],
+        position(text, text.find("year").unwrap())
+    );
+    assert!(lookup(text, &pos(text.rfind("year").unwrap() + 1), true).is_null());
+}
+
+#[test]
+fn rjx_buffers_use_the_frontend_and_offer_state_completions() {
+    let src = "component A { state n:i32=0; view {<span>{n}</span>} }";
+    assert!(diagnostics("file:///a.rjx", src).is_empty());
+    assert_eq!(
+        diagnostics("file:///a.rjx", &src.replace("{n}", "{missing}")).len(),
+        1
+    );
+    let params = json!({"textDocument":{"uri":"file:///a.rjx"},"position":position(src,src.find("{n}").unwrap()+1)});
+    let result = complete(src, &params, false);
+    assert!(
+        result
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["label"] == "n")
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,44 +323,4 @@ mod tests {
     fn rejects_invalid_content_length() {
         assert!(run("Content-Length: 9876543210\r\n\r\n".as_bytes(), vec![]).is_err());
     }
-}
-
-#[test]
-fn prop_locations_use_utf16_and_completion_uses_context() {
-    let text = "<Component props='gain:f32'><Prop name='title' type='String'/><Text>💡{gain}</Text></Component>";
-    let start = text.rfind("gain").unwrap();
-    let params = json!({"textDocument":{"uri":"file:///app.ui"},"position":position(text,start+1)});
-    assert_eq!(
-        lookup(text, &params, false)["range"]["start"],
-        position(text, text.find("gain").unwrap())
-    );
-    assert_eq!(
-        lookup(text, &params, true)["contents"]["value"],
-        "gain: f32"
-    );
-    assert_eq!(complete(text, &params, false)[1]["label"], "title");
-    assert_eq!(
-        byte_at(
-            text,
-            &json!({"line":0,"character":text.find('💡').unwrap()+1})
-        ),
-        None
-    );
-}
-
-#[test]
-fn field_completion_is_scoped_and_definitions_point_to_the_record() {
-    let text = "<Component><Prop name='books' type='rows' fields='id:String, year:u32'/><Box><Text each='b in books'>💡{b.year}</Text><Text>{b.year}</Text></Box></Component>";
-    let pos = |i| json!({"textDocument":{"uri":"file:///app.ui"},"position":position(text,i)});
-    let i = text.find("b.year").unwrap() + 2;
-    assert_eq!(complete(text, &pos(i), false)[1]["label"], "year");
-    assert_eq!(
-        lookup(text, &pos(i + 1), true)["contents"]["value"],
-        "year: u32"
-    );
-    assert_eq!(
-        lookup(text, &pos(i + 1), false)["range"]["start"],
-        position(text, text.find("year").unwrap())
-    );
-    assert!(lookup(text, &pos(text.rfind("year").unwrap() + 1), true).is_null());
 }

@@ -1,8 +1,9 @@
 {
   "name": "Canto UI",
-  "fileTypes": ["ui"],
+  "fileTypes": ["ui", "rjx"],
   "scopeName": "text.canto",
   "patterns": [
+    {"name":"keyword.control.canto", "match":"\\b(component|state|prop|view|style|if|else|for)\\b|@click"},
     {
       "name": "meta.style.canto",
       "begin": "(<Style>)",

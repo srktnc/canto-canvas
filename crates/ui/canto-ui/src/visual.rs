@@ -267,8 +267,8 @@ pub(crate) struct Decoration {
     outline: Option<Box<Border>>,
     outline_offset: f32,
     bg_repeat: [bool; 2],
-    bg_padding: bool,
-    bg_clip_padding: bool,
+    bg_padding: Vec<bool>,
+    bg_clip_padding: Vec<bool>,
     box_shadows: Vec<Shadow>,
     text_shadows: Vec<Shadow>,
     object_fit: Fit,
@@ -313,7 +313,7 @@ impl Decoration {
             || !self.box_shadows.is_empty()
             || self.isolates()
             || self.outline.is_some()
-            || self.bg_clip_padding
+            || self.bg_clip_padding.first() == Some(&true)
         {
             return None;
         }
@@ -351,8 +351,18 @@ impl Decoration {
                 }
             }
             "object-position" => self.object_pos = Some(position(v)?),
-            "background-origin" => self.bg_padding = padding_box(v)?,
-            "background-clip" => self.bg_clip_padding = padding_box(v)?,
+            "background-origin" => {
+                self.bg_padding = list(v)?
+                    .into_iter()
+                    .map(padding_box)
+                    .collect::<Result<_, _>>()?
+            }
+            "background-clip" => {
+                self.bg_clip_padding = list(v)?
+                    .into_iter()
+                    .map(padding_box)
+                    .collect::<Result<_, _>>()?
+            }
             "background-position" => self.bg_pos = Some(position(v)?),
             "background-size" => {
                 self.bg_fit = if let Ok(fit) = Fit::parse(v) {
@@ -491,12 +501,24 @@ impl Decoration {
             if blend {
                 let _ = c.vg.begin_layer(&LayerEffects::new());
             }
-            let path = self.shape(self.painting_box(r, self.bg_clip_padding));
-            let origin = self.painting_box(r, self.bg_padding);
+            // The color clips to the last image. Cycle shorter geometry
+            // lists in CSS source order while painting back to front.
+            let bottom = self.backgrounds.len().saturating_sub(1);
+            let mut clip = effects::layer_value(&self.bg_clip_padding, bottom).unwrap_or(false);
+            let mut path = self.shape(self.painting_box(r, clip));
             if bg.a > 0. {
                 c.vg.fill_path(&path, &Paint::color(bg))
             }
             for (i, layer) in self.backgrounds.iter().enumerate().rev() {
+                let layer_clip = effects::layer_value(&self.bg_clip_padding, i).unwrap_or(false);
+                if layer_clip != clip {
+                    clip = layer_clip;
+                    path = self.shape(self.painting_box(r, clip));
+                }
+                let origin = self.painting_box(
+                    r,
+                    effects::layer_value(&self.bg_padding, i).unwrap_or(false),
+                );
                 let mode = if blend {
                     self.bg_blends[i % self.bg_blends.len()]
                 } else {

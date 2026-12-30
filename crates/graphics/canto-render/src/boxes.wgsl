@@ -21,8 +21,12 @@ struct Vertex {
 ) -> Vertex {
     let signs = vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.;
     let p = signs * (size + 1.);
+    // Reject whole instances before interpolation, including the AA border.
+    // Absolute axes cover rotated and translated boxes conservatively.
+    let reach = abs(axes.xy) * (size.x + 1.) + abs(axes.zw) * (size.y + 1.);
+    let outside = any(abs(center + translation) > vec2f(1.00001) + reach);
     let xy = center + axes.xy * p.x + axes.zw * p.y;
-    return Vertex(vec4f(xy + translation, 0., 1.), p, vec4f(size, params), fill, stroke);
+    return Vertex(vec4f(select(xy + translation, vec2f(2.), outside), 0., 1.), p, vec4f(size, params), fill, stroke);
 }
 
 fn distance_to_box(p: vec2f, half_size: vec2f, radius: f32) -> f32 {

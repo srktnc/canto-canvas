@@ -252,3 +252,45 @@ fn rich_selection_round_trip_is_grapheme_safe_and_undoable() {
     assert!(edit.paragraph().spans[0].style.weight.is_none());
     assert!(edit.redo());
 }
+
+impl RichEditor {
+    /// Replace multiple disjoint ranges in original byte coordinates as one undo step.
+    pub fn replace_many(&mut self, edits: &[(Range<usize>, Paragraph)]) -> Result<bool, String> {
+        let mut cursor = 0;
+        let mut next = Paragraph::new();
+        for (range, fragment) in edits {
+            self.check(range)?;
+            fragment.validate()?;
+            if range.start < cursor {
+                return Err("ranges must be disjoint and ordered".into());
+            }
+            next.append_range(self.paragraph(), cursor..range.start);
+            next.append_range(fragment, 0..fragment.text.len());
+            cursor = range.end;
+        }
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        next.append_range(self.paragraph(), cursor..self.paragraph().text.len());
+        next.validate()?;
+        Ok(self.history.push(next))
+    }
+}
+#[test]
+fn rich_batch_is_atomic() {
+    let mut p = Paragraph::new();
+    p.push_text("aπc", SpanStyle::default());
+    let mut e = RichEditor::new(p, 8).unwrap();
+    assert!(
+        e.replace_many(&[(0..1, Paragraph::new()), (2..3, Paragraph::new())])
+            .is_err()
+    );
+    assert_eq!(e.paragraph().text(), "aπc");
+    assert!(
+        e.replace_many(&[(0..1, Paragraph::new()), (3..4, Paragraph::new())])
+            .unwrap()
+    );
+    assert_eq!(e.paragraph().text(), "π");
+    assert!(e.undo());
+    assert_eq!(e.paragraph().text(), "aπc");
+}

@@ -1,0 +1,11 @@
+phase,operation,median_ns,p95_ns
+287,resize_128,1500,1834
+288,drop_and_undo,55829375,58213416
+289,hierarchy_up_down,8250,8459
+290,apply_appearance_128,1750,1750
+291,css_value_navigation,94208,97375
+292,compile_rjx_poster,59677209,63211583
+293,resolve_css_caret,80292,96250
+294,check_two_boards,14625,15625
+295,summarize_60_frames,2417,3833
+296,expand_plugin_for_selection,3958,4042

@@ -190,7 +190,7 @@ impl Project {
             }
         }
     }
-    fn propose(&self, text: &str) -> Result<Self, String> {
+    pub(super) fn propose(&self, text: &str) -> Result<Self, String> {
         let edits: Vec<Edit> = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if !(1..=256).contains(&edits.len()) {
             return Err("expected 1 to 256 edits".into());
@@ -224,12 +224,15 @@ impl Project {
 impl Studio {
     pub fn review_patch(&mut self, path: &Path) -> Result<(), String> {
         let project = self.project.patched(path)?;
+        self.review_changes(project, "Patch")
+    }
+    pub fn review_changes(&mut self, project: Project, label: &str) -> Result<(), String> {
         let mut draft = draft::Draft::new(&project)?;
         let changes = project.changes(&self.project)?;
         let first = changes[0]["id"].as_str().ok_or("missing patch target")?;
         draft.reveal(first);
         draft.review = Some(format!(
-            "Patch preview · {} layer(s) changed · {} board(s) checked · First change: {first}",
+            "{label} preview · {} layer(s) changed · {} board(s) checked · First change: {first}",
             changes.len(),
             project.boards.len()
         ));

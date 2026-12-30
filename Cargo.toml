@@ -266,3 +266,7 @@ required-features = ["audio"]
 name = "orbit_android"
 path = "examples/portable/android.rs"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "control_tasks"
+required-features = ["widgets", "shadcn", "editor"]

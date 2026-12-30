@@ -560,6 +560,18 @@ impl Studio {
         ))
     }
     pub fn release(&mut self, c: &mut Canvas) {
+        if let Some(Drag {
+            tool: Tool::Select(from),
+            origin,
+            ..
+        }) = self.drag
+        {
+            self.drag = None;
+            if (self.pointer.1 - origin.1).abs() > 4. {
+                self.drop_layer(from);
+            }
+            return;
+        }
         if let Some(rect) = self.marquee() {
             self.select_rect(rect, self.mods.shift_key())
         }

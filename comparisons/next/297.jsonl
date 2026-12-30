@@ -1,0 +1,4 @@
+{"host": "Darwin", "probe": "window_probe", "args": [], "process_seconds": 7.662, "output": ["monitors=1 initial_scale=2", "frame=1 pixels=800x480 scale=2 format=Bgra8Unorm", "frame=2 pixels=800x480 scale=2 format=Bgra8Unorm"]}
+{"host": "Darwin", "probe": "rhi_probe", "args": ["metal"], "process_seconds": 1.011, "output": ["wgpu,static,0.214208,0.338625", "wgpu,group,0.205917,0.322291", "wgpu,tiles,0.196000,0.263917"]}
+{"target": "x86_64-pc-windows-msvc", "probe": "window_probe+rhi_probe", "mode": "cross-check", "seconds": 43.25, "revision": "f668f3d"}
+{"target": "x86_64-unknown-linux-gnu", "probe": "window_probe+rhi_probe", "mode": "cross-check", "seconds": 35.26, "revision": "f668f3d"}

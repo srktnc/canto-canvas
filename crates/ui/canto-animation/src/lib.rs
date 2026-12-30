@@ -394,3 +394,41 @@ fn spring_handles_bounds_fling_and_interruption() {
     assert_eq!(spring.velocity(), [0.; 2]);
     assert!(spring.advance_bounded(1., [10.; 2], [0.; 2]).is_err());
 }
+
+impl Timeline {
+    /// Snap key times to a frame grid while preserving outgoing easings.
+    /// Reject the entire operation if two keys would land on the same frame.
+    pub fn quantize(&mut self, fps: f32) -> Result<usize, String> {
+        if !fps.is_finite() || fps <= 0. {
+            return Err("invalid frame rate".into());
+        }
+        let snap = |t: f32| (t * fps).round() / fps;
+        let mut previous = f32::NEG_INFINITY;
+        let mut changed = 0;
+        for &(time, _, _) in &self.0 {
+            let t = snap(time);
+            if !t.is_finite() || t <= previous {
+                return Err("invalid or overlapping frames".into());
+            }
+            changed += usize::from(t != time);
+            previous = t;
+        }
+        for key in &mut self.0 {
+            key.0 = snap(key.0);
+        }
+        Ok(changed)
+    }
+}
+#[test]
+fn frame_snapping_preserves_order_or_rolls_back() {
+    let mut t = Timeline::default();
+    t.key(0.01, 0., "linear").unwrap();
+    t.key(0.02, 1., "linear").unwrap();
+    assert!(t.quantize(10.).is_err());
+    assert_eq!(t.points().next().unwrap().0, 0.01);
+    assert_eq!(
+        t.quantize(60.).unwrap_err(),
+        "invalid or overlapping frames"
+    );
+    assert!(t.quantize(120.).is_ok());
+}
