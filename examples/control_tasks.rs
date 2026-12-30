@@ -134,4 +134,10 @@ fn main() {
         assert!(next.transfer_group(0, 1, &[3, 4, 5, 6], None));
         black_box(next);
     });
+    let mut keys: Vec<String> = (0..50).map(|i| format!("panel_{i}")).collect();
+    let saved = windows.save_named(&keys).unwrap();
+    keys.reverse();
+    sample("restore_workspace", || {
+        black_box(DockWindows::load_named(&saved, &keys).unwrap());
+    });
 }

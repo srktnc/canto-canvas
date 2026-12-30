@@ -553,3 +553,72 @@ fn group_transfer_is_all_or_nothing() {
     assert!(matches!(&d.layout(2).unwrap().root,Node::Stack{tabs,..} if tabs==&[5,2,0]));
     assert_eq!(DockWindows::from_json(&d.to_json(), 8).unwrap(), d);
 }
+
+impl DockWindows {
+    /// Serialize with the application's stable panel keys in tab-index order.
+    pub fn save_named(&self, keys: &[String]) -> Result<String, String> {
+        Self::from_json(&self.to_json(), keys.len())?;
+        let distinct: std::collections::BTreeSet<_> = keys.iter().collect();
+        if distinct.len() != keys.len() || keys.iter().any(|s| s.trim().is_empty()) {
+            return Err("empty or duplicate panel ID".into());
+        }
+        serde_json::to_string(&(1u32, keys, self)).map_err(|e| e.to_string())
+    }
+    /// Restore a saved layout when the same panel IDs have different indices.
+    pub fn load_named(json: &str, keys: &[String]) -> Result<Self, String> {
+        let (version, stored, mut dock): (u32, Vec<String>, Self) =
+            serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if version != 1 || stored.len() != keys.len() {
+            return Err("workspace version or panel count changed".into());
+        }
+        dock.save_named(&stored)?;
+        let index: std::collections::BTreeMap<_, _> =
+            keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
+        let order = stored
+            .iter()
+            .map(|key| {
+                index
+                    .get(key)
+                    .copied()
+                    .ok_or_else(|| format!("missing panel {key}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        fn remap(n: &mut Node, order: &[usize]) {
+            match n {
+                Node::Stack { tabs, active } => {
+                    *active = order[*active];
+                    for i in tabs {
+                        *i = order[*i];
+                    }
+                }
+                Node::Split { children, .. } => {
+                    for child in children.iter_mut() {
+                        remap(child, order);
+                    }
+                }
+            }
+        }
+        for layout in dock.layouts.values_mut() {
+            remap(&mut layout.root, &order);
+            for f in &mut layout.floating {
+                f.tab = order[f.tab];
+            }
+        }
+        Ok(dock)
+    }
+}
+#[test]
+fn workspace_keys_survive_reordering() {
+    let mut w = DockWindows::new(3);
+    assert!(w.transfer(0, 1, 2, None));
+    let mut keys = ["files".into(), "edit".into(), "settings".into()];
+    let save = w.save_named(&keys).unwrap();
+    keys.swap(2, 0);
+    let restored = DockWindows::load_named(&save, &keys).unwrap();
+    assert!(matches!(
+        restored.layout(1).unwrap().root,
+        Node::Stack { active: 0, .. }
+    ));
+    keys[0] = keys[1].clone();
+    assert!(DockWindows::load_named(&save, &keys).is_err());
+}
