@@ -81,6 +81,9 @@ impl Patch {
 pub(crate) use canto_animation::{Curve, Timing, list, time};
 #[derive(Default)]
 pub(crate) struct Transitions {
+    ink: Timing,
+    border: Timing,
+    shadow: Timing,
     bg: Timing,
     opacity: Timing,
     transform: Timing,
@@ -91,9 +94,17 @@ impl Transitions {
         self.transform.seconds != 0. || self.transform.delay != 0.
     }
     pub fn immediate(&self) -> bool {
-        [self.bg, self.opacity, self.transform, self.distance]
-            .iter()
-            .all(|t| t.seconds == 0. && t.delay == 0.)
+        [
+            self.bg,
+            self.opacity,
+            self.transform,
+            self.distance,
+            self.ink,
+            self.border,
+            self.shadow,
+        ]
+        .iter()
+        .all(|t| t.seconds == 0. && t.delay == 0.)
     }
 
     pub fn parse(s: &str) -> Result<Self, String> {
@@ -113,12 +124,18 @@ impl Transitions {
             "all" => {
                 *self = Self {
                     bg: timing,
+                    ink: timing,
+                    border: timing,
+                    shadow: timing,
                     opacity: timing,
                     transform: timing,
                     distance: timing,
                 }
             }
             "background" | "background-color" => self.bg = timing,
+            "color" => self.ink = timing,
+            "border-color" => self.border = timing,
+            "box-shadow" => self.shadow = timing,
             "opacity" => self.opacity = timing,
             "transform" => self.transform = timing,
             "offset-distance" => self.distance = timing,
@@ -192,15 +209,110 @@ impl<T: Mix> Tween<T> {
     }
 }
 
+use crate::visual::Shadow;
+impl Mix for Option<Color> {
+    fn mix(self, b: Self, t: f32) -> Self {
+        match (self, b) {
+            (Some(a), Some(b)) => Some(a.mix(b, t)),
+            _ => {
+                if t < 0.5 {
+                    self
+                } else {
+                    b
+                }
+            }
+        }
+    }
+}
+impl Mix for Option<Shadow> {
+    fn mix(self, b: Self, t: f32) -> Self {
+        if t == 0. {
+            return self;
+        }
+        if t == 1. {
+            return b;
+        }
+        let zero = |s: Shadow| Shadow {
+            x: 0.,
+            y: 0.,
+            blur: 0.,
+            spread: 0.,
+            ink: Color::rgba(0, 0, 0, 0),
+            inset: s.inset,
+        };
+        let (a, b) = match (self, b) {
+            (Some(a), Some(b)) if a.inset == b.inset => (a, b),
+            (Some(a), None) => (a, zero(a)),
+            (None, Some(b)) => (zero(b), b),
+            _ => return if t < 0.5 { self } else { b },
+        };
+        Some(Shadow {
+            x: a.x.mix(b.x, t),
+            y: a.y.mix(b.y, t),
+            blur: a.blur.mix(b.blur, t).max(0.),
+            spread: a.spread.mix(b.spread, t),
+            ink: a.ink.mix(b.ink, t),
+            inset: a.inset,
+        })
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PaintSample {
+    pub ink: Color,
+    pub border: Option<Color>,
+    pub shadow: Option<Shadow>,
+}
+struct PaintTracks {
+    ink: Tween<Color>,
+    border: Tween<Option<Color>>,
+    shadow: Tween<Option<Shadow>>,
+    sample: PaintSample,
+    changed: bool,
+}
 pub(crate) struct Motion {
+    paint: Option<Box<PaintTracks>>,
     bg: Tween<Color>,
     opacity: Tween<f32>,
     transform: Tween<Transform>,
     distance: Tween<Distance>,
 }
 impl Motion {
+    pub fn paint(&self) -> Option<&PaintSample> {
+        self.paint.as_ref().map(|p| &p.sample)
+    }
+    pub fn changed_paint(&self) -> bool {
+        self.paint.as_ref().is_some_and(|p| p.changed)
+    }
+    pub fn paint_at(&mut self, s: &crate::style::Style, now: f64, running: &mut bool) {
+        let t = &s.transitions;
+        if [t.ink, t.border, t.shadow]
+            .iter()
+            .all(|p| p.seconds == 0. && p.delay == 0.)
+        {
+            self.paint = None;
+            return;
+        }
+        let v = s.decoration.colors(s.color);
+        let p = self.paint.get_or_insert_with(|| {
+            Box::new(PaintTracks {
+                ink: Tween::new(v.ink),
+                border: Tween::new(v.border),
+                shadow: Tween::new(v.shadow),
+                sample: v,
+                changed: false,
+            })
+        });
+        let sample = PaintSample {
+            ink: p.ink.update(v.ink, now, t.ink, running),
+            border: p.border.update(v.border, now, t.border, running),
+            shadow: p.shadow.update(v.shadow, now, t.shadow, running),
+        };
+        p.changed = sample != p.sample;
+        p.sample = sample;
+    }
     pub fn new(v: Visual) -> Self {
         Self {
+            paint: None,
             bg: Tween::new(v.bg),
             opacity: Tween::new(v.opacity),
             transform: Tween::new(v.transform),

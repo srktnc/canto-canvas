@@ -74,6 +74,7 @@ impl Element {
     }
     fn batch_box(&self) -> Option<crate::paint::SolidBox> {
         if !self.children.is_empty()
+            || self.motion.as_ref().and_then(Motion::paint).is_some()
             || !self.text.is_empty()
             || self.visual.opacity != 1.
             || self.style.hidden
@@ -1066,6 +1067,7 @@ impl Ui {
             } else {
                 let motion = el.motion.get_or_insert_with(|| Motion::new(target));
                 el.visual = motion.update(target, &s.transitions, now, &mut self.running);
+                motion.paint_at(s, now, &mut self.running);
             }
             self.playback.sample(i, el, elapsed, &mut self.running);
             el.style.path.apply(&mut el.visual);
@@ -1241,7 +1243,9 @@ impl Ui {
         {
             return;
         }
+        let sample = el.motion.as_ref().and_then(Motion::paint);
         if batch
+            && sample.is_none()
             && el.visual.bg.a == 0.
             && el.text.is_empty()
             && el.visual.opacity == 1.
@@ -1278,7 +1282,7 @@ impl Ui {
                 c.vg.begin_layer(&LayerEffects::new().with_opacity(el.visual.opacity));
         }
         let hover = Some(index) == self.hover;
-        s.decoration.paint(c, r, el.visual.bg);
+        s.decoration.paint(c, r, el.visual.bg, sample);
         let clip = el.style.layout.overflow;
         if clip.x != taffy::Overflow::Visible || clip.y != taffy::Overflow::Visible {
             let (w, h) = self.size.unwrap_or((r.w, r.h));
@@ -1316,8 +1320,14 @@ impl Ui {
             if let Some(p) = self.paragraphs.get(&index).filter(|p| p.text() == el.text) {
                 p.draw(&self.fonts, c, el.content, s, selection);
             } else {
-                s.text
-                    .draw(&self.fonts, c, el.content, &el.text, s, selection);
+                s.text.draw(
+                    &self.fonts,
+                    c,
+                    el.content,
+                    &el.text,
+                    (s, sample.map_or(s.color, |v| v.ink)),
+                    selection,
+                );
             }
         }
         if el.tag == "Slider" {

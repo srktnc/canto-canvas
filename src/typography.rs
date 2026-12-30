@@ -962,7 +962,7 @@ impl TextStyle {
         c: &mut Canvas,
         r: Rect,
         text: &str,
-        s: &Style,
+        (s, ink): (&Style, Color),
         selection: Option<Range<usize>>,
     ) {
         let display = self.display(text);
@@ -981,7 +981,7 @@ impl TextStyle {
             r
         };
         let metrics = self.paint(fonts, None, s.size, s.weight, s.color);
-        let paint = self.paint(fonts, Some(c), s.size, s.weight, s.color);
+        let paint = self.paint(fonts, Some(c), s.size, s.weight, ink);
         for line in self.positioned(fonts, r, text, &metrics, s.align).iter() {
             let visible = line.visible(text);
             if visible.is_empty() {

@@ -1,11 +1,11 @@
 use super::*;
 
-#[derive(Clone, Copy)]
-pub(super) struct Shadow {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Shadow {
     pub x: f32,
     pub y: f32,
     pub blur: f32,
-    spread: f32,
+    pub spread: f32,
     pub ink: Color,
     pub inset: bool,
 }
@@ -40,7 +40,13 @@ impl Shadow {
     }
 
     // Box gradients approximate the penumbra while avoiding a layer per shadow.
-    pub fn paint(self, c: &mut Canvas, r: Rect, radii: [f32; 4], shapes: [corners::Shape; 4]) {
+    pub(super) fn paint(
+        self,
+        c: &mut Canvas,
+        r: Rect,
+        radii: [f32; 4],
+        shapes: [corners::Shape; 4],
+    ) {
         let spread = if self.inset {
             -self.spread
         } else {

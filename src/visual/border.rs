@@ -154,7 +154,7 @@ impl Side {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Border {
     sides: [Side; 4],
     pub(super) radii: [Option<Length>; 4],
@@ -215,6 +215,25 @@ impl Decoration {
 }
 
 impl Border {
+    pub(super) fn color(&self) -> Option<Color> {
+        let c = self.sides[0].color;
+        self.sides
+            .iter()
+            .all(|s| s.color == c)
+            .then_some(c)
+            .flatten()
+    }
+    pub(super) fn draw_tinted(&self, c: &mut Canvas, r: Rect, ink: Option<Color>) {
+        if let Some(ink) = ink {
+            let mut border = self.clone();
+            for side in &mut border.sides {
+                side.color = Some(ink);
+            }
+            border.draw(c, r);
+        } else {
+            self.draw(c, r);
+        }
+    }
     pub fn uniform(&self, r: Rect) -> Option<(f32, f32, Color)> {
         if self.shapes != [Shape::Round; 4] {
             return None;

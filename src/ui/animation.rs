@@ -485,3 +485,66 @@ mod tests {
         assert_eq!(events.last().unwrap().iteration, 86_400_000);
     }
 }
+
+#[test]
+fn focus_ink_border_and_shadow_can_reverse_without_jumping() {
+    let mut ui=Ui::parse("<Root><Button id='go'>Go</Button></Root>", "Button{color:black;border:2px solid black;transition:color 1s linear,border-color 1s linear,box-shadow 1s linear}Button:focus{color:red;border-color:blue;box-shadow:0 4px 8px 2px black}").unwrap();
+    let sample = |ui: &mut Ui, now: f64| {
+        ui.try_layout(200., 100.).unwrap();
+        ui.update(now);
+        *ui.elements[1].motion.as_ref().unwrap().paint().unwrap()
+    };
+    let first = sample(&mut ui, 0.);
+    ui.focus = Some(1);
+    assert_eq!(sample(&mut ui, 1.), first);
+    let half = sample(&mut ui, 1.5);
+    assert_eq!(half.ink.r, 0.5);
+    assert_eq!(half.border.unwrap().b, 0.5);
+    let shadow = half.shadow.unwrap();
+    assert_eq!(
+        (shadow.y, shadow.blur, shadow.spread, shadow.ink.a),
+        (2., 4., 1., 0.5)
+    );
+    ui.focus = None;
+    assert!(sample(&mut ui, 1.5) == half);
+    assert_eq!(sample(&mut ui, 2.).ink.r, 0.25);
+    assert!(sample(&mut ui, 2.5) == first);
+    ui.focus = Some(1);
+    ui.set_reduced_motion(true);
+    ui.try_layout(200., 100.).unwrap();
+    ui.update(3.);
+    assert!(ui.elements[1].motion.as_ref().unwrap().paint().is_none());
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn focus_interpolation_repaints_cached_text_border_and_shadow() {
+    use crate::{
+        paint::Canvas,
+        ui::{Damage, SurfaceCache},
+        window::Gpu,
+    };
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let mut cache = SurfaceCache::default();
+    let mut ui=Ui::parse("<Root><Button id='go'>ABC</Button></Root>","Root{background:black;padding:16px}Button{width:96px;height:48px;color:black;font-size:24px;border:4px solid black;transition:color 1s linear,border-color 1s linear,box-shadow 1s linear}Button:focus{color:red;border-color:blue;box-shadow:0 0 0 10px lime}").unwrap();
+    let mut capture = |ui: &mut Ui, ms| {
+        let d = cache
+            .render(&gpu, &mut c, ui, [128, 80], 1., Duration::from_millis(ms))
+            .unwrap();
+        let pixels = crate::snapshot::read_rgba(&gpu, cache.texture().unwrap()).unwrap();
+        let channels: [u8; 3] =
+            std::array::from_fn(|i| pixels.chunks_exact(4).map(|p| p[i]).max().unwrap());
+        (d, channels)
+    };
+    assert_eq!(capture(&mut ui, 0).1, [0; 3]);
+    ui.focus = Some(1);
+    capture(&mut ui, 1000);
+    let (d, middle) = capture(&mut ui, 1500);
+    assert_eq!(d, Damage::Full);
+    let last = capture(&mut ui, 2000).1;
+    for i in 0..3 {
+        assert!(middle[i] > 0 && middle[i] < last[i], "{middle:?} {last:?}");
+    }
+    assert_eq!(capture(&mut ui, 2200).0, Damage::Clean);
+}

@@ -16,7 +16,7 @@ mod slice;
 use border::Border;
 use femtovg::{Align, FillRule, ImageFilter, LayerEffects};
 use gradient::Gradient;
-use shadow::Shadow;
+pub(crate) use shadow::Shadow;
 fn non_negative(n: f32) -> Result<f32, String> {
     if n >= 0. {
         Ok(n)
@@ -455,12 +455,35 @@ impl Decoration {
             }
         }
     }
-    pub fn paint(&self, c: &mut Canvas, r: Rect, bg: Color) {
+    pub fn colors(&self, ink: Color) -> crate::motion::PaintSample {
+        crate::motion::PaintSample {
+            ink,
+            border: self.border.color(),
+            shadow: match self.box_shadows.as_slice() {
+                [s] => Some(*s),
+                _ => None,
+            },
+        }
+    }
+    pub fn paint(
+        &self,
+        c: &mut Canvas,
+        r: Rect,
+        bg: Color,
+        sample: Option<&crate::motion::PaintSample>,
+    ) {
         if r.w <= 0. || r.h <= 0. {
             return;
         }
         let radii = self.border.radii(r);
-        for shadow in self.box_shadows.iter().rev().filter(|s| !s.inset) {
+        let shadows = if self.box_shadows.len() <= 1
+            && let Some(shadow) = sample
+        {
+            shadow.shadow.as_slice()
+        } else {
+            &self.box_shadows
+        };
+        for shadow in shadows.iter().rev().filter(|s| !s.inset) {
             shadow.paint(c, r, radii, self.border.shapes)
         }
         if bg.a > 0. || !self.backgrounds.is_empty() {
@@ -502,7 +525,7 @@ impl Decoration {
                 c.vg.end_layer();
             }
         }
-        for shadow in self.box_shadows.iter().rev().filter(|s| s.inset) {
+        for shadow in shadows.iter().rev().filter(|s| s.inset) {
             shadow.paint(c, r, radii, self.border.shapes)
         }
         if !self
@@ -510,7 +533,7 @@ impl Decoration {
             .as_ref()
             .is_some_and(|img| img.paint(c, r, self.border.widths()))
         {
-            self.border.draw(c, r);
+            self.border.draw_tinted(c, r, sample.and_then(|v| v.border));
         }
         if let Some(outline) = &self.outline {
             let outside = r.inset(-self.outline_offset - outline.widths()[0]);

@@ -135,6 +135,9 @@ impl SurfaceCache {
         }
         for (at, &i) in ui.active.iter().enumerate() {
             let e = &ui.elements[i];
+            if e.motion.as_ref().is_some_and(Motion::changed_paint) {
+                damage = Damage::Full;
+            }
             let next = (e.visual, ui.world(i));
             if let Some(prev) = self.previous.get_mut(at) {
                 if *prev != next {
