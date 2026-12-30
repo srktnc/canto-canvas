@@ -7,11 +7,11 @@ impl Document {
             return false;
         }
         let sel = self.selection();
-        let start = self.starts[self.row_at(sel.start)];
+        let start = self.line_range(self.row_at(sel.start)).start;
         let last = self.row_at(sel.end - usize::from(!sel.is_empty()));
         let end = self.line_range(last).end;
         let mut edited = String::new();
-        for (i, line) in self.text[start..end].split('\n').enumerate() {
+        for (i, line) in self.text()[start..end].split('\n').enumerate() {
             if i != 0 {
                 edited.push('\n')
             }
@@ -27,7 +27,7 @@ impl Document {
                 edited.push_str(line)
             }
         }
-        if edited == self.text[start..end] {
+        if edited == self.text()[start..end] {
             return false;
         }
         let reverse = self.selection.anchor > self.selection.caret;
@@ -55,8 +55,8 @@ impl Document {
             return false;
         }
         let range = self.selection();
-        let remove = self.text[..range.start].ends_with(marker)
-            && self.text[range.end..].starts_with(marker);
+        let remove = self.text()[..range.start].ends_with(marker)
+            && self.text()[range.end..].starts_with(marker);
         let len = range.len();
         let start = if remove {
             range.start - marker.len()

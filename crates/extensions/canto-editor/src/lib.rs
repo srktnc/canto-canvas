@@ -1,6 +1,8 @@
 //! Unicode document model. Public positions are UTF-8 byte offsets.
 use std::{collections::VecDeque, ops::Range};
 use unicode_segmentation::UnicodeSegmentation;
+mod pieces;
+use pieces::Pieces;
 
 #[derive(Clone, Copy, Default)]
 struct Selection {
@@ -29,6 +31,7 @@ impl Change {
 pub struct Document {
     text: String,
     starts: Vec<usize>,
+    pieces: Option<Box<Pieces>>,
     selection: Selection,
     extra: Vec<Selection>,
     undo: VecDeque<Change>,
@@ -44,13 +47,15 @@ fn normalize(s: &str, multiline: bool) -> String {
 
 impl Document {
     pub fn new(text: &str, multiline: bool) -> Self {
-        let text = normalize(text, multiline);
+        let mut text = normalize(text, multiline);
+        let pieces = Self::promote(&mut text);
         let starts = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(i, _)| i + 1))
             .collect();
         Self {
             text,
             starts,
+            pieces,
             selection: Selection::default(),
             extra: vec![],
             undo: VecDeque::new(),
@@ -60,20 +65,44 @@ impl Document {
             revision: 0,
         }
     }
+    // Keep small documents and single-line fields contiguous. Promotion
+    // is one-way to avoid oscillating at the size threshold.
+    fn promote(text: &mut String) -> Option<Box<Pieces>> {
+        (text.len() >= 128 * 1024 && text.contains('\n'))
+            .then(|| Box::new(Pieces::new(std::mem::take(text))))
+    }
+    /// Materializes a contiguous snapshot on first whole-document access
+    /// after an edit. Use line() or len_bytes() for viewport work.
     pub fn text(&self) -> &str {
-        &self.text
+        self.pieces.as_ref().map_or(&self.text, |p| p.text())
+    }
+    pub fn len_bytes(&self) -> usize {
+        self.pieces.as_ref().map_or(self.text.len(), |p| p.len())
+    }
+    fn slice(&self, r: Range<usize>) -> &str {
+        if let Some(p) = &self.pieces {
+            p.slice(r)
+        } else {
+            &self.text[r]
+        }
     }
     pub fn revision(&self) -> u64 {
         self.revision
     }
     pub fn line_count(&self) -> usize {
-        self.starts.len()
+        self.pieces.as_ref().map_or(self.starts.len(), |p| p.rows())
     }
     pub fn line(&self, row: usize) -> &str {
+        if let Some(p) = &self.pieces {
+            return p.line(row);
+        }
         &self.text[self.line_range(row)]
     }
     pub fn line_range(&self, row: usize) -> Range<usize> {
-        self.starts[row]..self.starts.get(row + 1).map_or(self.text.len(), |i| i - 1)
+        if let Some(p) = &self.pieces {
+            return p.range(row);
+        }
+        self.starts[row]..self.starts.get(row + 1).map_or(self.len_bytes(), |i| i - 1)
     }
     /// Whether newlines are preserved on input.
     pub fn is_multiline(&self) -> bool {
@@ -81,6 +110,9 @@ impl Document {
     }
     /// Zero-based row containing a byte offset. Offsets beyond the end map to the last row.
     pub fn row_at(&self, pos: usize) -> usize {
+        if let Some(p) = &self.pieces {
+            return p.row_at(pos);
+        }
         self.starts.partition_point(|i| *i <= pos) - 1
     }
     pub fn caret(&self) -> usize {
@@ -90,7 +122,7 @@ impl Document {
         self.row_at(self.caret())
     }
     pub fn column(&self) -> usize {
-        self.text[self.starts[self.row()]..self.caret()]
+        self.slice(self.line_range(self.row()).start..self.caret())
             .graphemes(true)
             .count()
     }
@@ -98,31 +130,42 @@ impl Document {
         self.selection.range()
     }
     pub fn selected_text(&self) -> &str {
-        &self.text[self.selection()]
+        self.slice(self.selection())
     }
     pub fn select_all(&mut self) {
         self.extra.clear();
         self.selection = Selection {
             anchor: 0,
-            caret: self.text.len(),
+            caret: self.len_bytes(),
         }
     }
     fn snap(&self, index: usize) -> usize {
-        let index = index.min(self.text.len());
-        let b = self.text.as_bytes();
+        let index = index.min(self.len_bytes());
+        if index == 0 || index == self.len_bytes() {
+            return index;
+        }
+        if self.pieces.is_some() {
+            let row = self.row_at(index);
+            let start = self.line_range(row).start;
+            return start + Self::snap_in(self.line(row), index - start);
+        }
+        Self::snap_in(&self.text, index)
+    }
+    fn snap_in(text: &str, index: usize) -> usize {
+        let b = text.as_bytes();
         if index == 0 || index == b.len() || (b[index].is_ascii() && b[index - 1].is_ascii()) {
             return index;
         }
         // Query the requested offset with full Unicode context instead of
         // segmenting the line prefix on every match.
-        let offset = self.text.ceil_char_boundary(index);
+        let offset = text.ceil_char_boundary(index);
         let mut cursor = unicode_segmentation::GraphemeCursor::new(offset, b.len(), true);
-        if cursor.is_boundary(&self.text, 0).expect("full document") {
+        if cursor.is_boundary(text, 0).expect("full line") {
             offset
         } else {
             cursor
-                .next_boundary(&self.text, 0)
-                .expect("full document")
+                .next_boundary(text, 0)
+                .expect("full line")
                 .unwrap_or(b.len())
         }
     }
@@ -144,19 +187,29 @@ impl Document {
             .grapheme_indices(true)
             .nth(self.column())
             .map_or(line.len(), |(i, _)| i);
-        self.move_to(self.starts[row] + column, extend);
+        self.move_to(self.line_range(row).start + column, extend);
     }
     fn neighbor(&self, caret: usize, forward: bool) -> usize {
+        let row = self.row_at(caret);
+        let range = self.line_range(row);
+        let line = self.line(row);
+        let at = caret - range.start;
         if forward {
-            self.text[caret..]
+            if at == line.len() {
+                return (caret + 1).min(self.len_bytes());
+            }
+            line[at..]
                 .graphemes(true)
                 .next()
                 .map_or(caret, |g| caret + g.len())
         } else {
-            self.text[..caret]
+            if at == 0 {
+                return caret.saturating_sub(1);
+            }
+            line[..at]
                 .grapheme_indices(true)
                 .next_back()
-                .map_or(caret, |(i, _)| i)
+                .map_or(caret, |(i, _)| range.start + i)
         }
     }
     /// Move to the next word end or previous word start, skipping whitespace.
@@ -164,12 +217,12 @@ impl Document {
     pub fn move_word(&mut self, forward: bool, extend: bool) {
         let caret = self.caret();
         let target = if forward {
-            self.text[caret..]
+            self.text()[caret..]
                 .split_word_bound_indices()
                 .find(|(_, part)| !part.trim().is_empty())
-                .map_or(self.text.len(), |(i, part)| caret + i + part.len())
+                .map_or(self.len_bytes(), |(i, part)| caret + i + part.len())
         } else {
-            self.text[..caret]
+            self.text()[..caret]
                 .split_word_bound_indices()
                 .rev()
                 .find(|(_, part)| !part.trim().is_empty())
@@ -212,6 +265,11 @@ impl Document {
         }
     }
     fn splice(&mut self, range: Range<usize>, s: &str) {
+        if let Some(p) = self.pieces.as_mut() {
+            p.splice(range, s);
+            self.revision = self.revision.wrapping_add(1);
+            return;
+        }
         // Only scan inserted bytes. Offsets after the replacement shift together.
         let first = self.row_at(range.start) + 1;
         let end = self.row_at(range.end) + 1;
@@ -223,6 +281,13 @@ impl Document {
             s.match_indices('\n').map(|(i, _)| range.start + i + 1),
         );
         self.text.replace_range(range, s);
+        if self.multiline
+            && self.starts.len() > 1
+            && let Some(p) = Self::promote(&mut self.text)
+        {
+            self.pieces = Some(p);
+            self.starts = Vec::new();
+        }
         self.revision = self.revision.wrapping_add(1);
     }
     fn replace(&mut self, range: Range<usize>, s: &str) {
@@ -234,7 +299,7 @@ impl Document {
         }
         let before = self.selection;
         let before_extra = std::mem::take(&mut self.extra);
-        let removed = self.text[range.clone()].to_owned();
+        let removed = self.slice(range.clone()).to_owned();
         let at = range.start;
         self.splice(range, s);
         self.move_to(carets.first().copied().unwrap_or(at + s.len()), false);

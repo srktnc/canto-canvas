@@ -404,7 +404,7 @@ impl Editor {
             ),
             Key::Named(NamedKey::End) => d.move_to(
                 if command {
-                    d.text().len()
+                    d.len_bytes()
                 } else {
                     d.line_range(d.row()).end
                 },
@@ -595,9 +595,7 @@ impl Editor {
         }
         c.vg.save();
         c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
-        if document.text().is_empty()
-            && !self.placeholder.is_empty()
-            && self.preedit.text.is_empty()
+        if document.len_bytes() == 0 && !self.placeholder.is_empty() && self.preedit.text.is_empty()
         {
             c.text(
                 r,
@@ -772,7 +770,7 @@ mod tests {
         d.move_word(true, false);
         d.move_word(false, true);
         assert_eq!(d.selected_text(), emoji);
-        d.move_to(d.text().len(), false);
+        d.move_to(d.len_bytes(), false);
         d.move_word(false, true);
         assert_eq!(d.selected_text(), "שלום");
     }
