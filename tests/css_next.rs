@@ -72,3 +72,15 @@ fn layer_rollback_clears_related_shorthand_slots() {
     let b = ui.elements()[2].bounds;
     assert_eq!((b.x, b.w), (24., 216.));
 }
+
+#[test]
+fn independent_mask_boxes_and_clipping() {
+    for op in ["intersect", "subtract"] {
+        let css = format!(
+            "B{{mask-image:url(a),url(b);mask-composite:{op};mask-origin:padding-box,border-box;mask-clip:no-clip,padding-box;filter:brightness(110%) blur(2px)}}"
+        );
+        let mut ui = Ui::parse("<Root><B/></Root>", &css).unwrap();
+        ui.try_layout(100., 100.).unwrap();
+    }
+    assert!(Ui::parse("<Root><B/></Root>", "B{mask-clip:no-clip,unknown-box}").is_err());
+}
