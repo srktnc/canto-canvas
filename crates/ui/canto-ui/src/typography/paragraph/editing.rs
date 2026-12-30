@@ -160,21 +160,56 @@ impl RichEditor {
     /// Image replacement metadata stays attached only to the original image.
     pub fn type_text(&mut self, r: Range<usize>, text: &str) -> Result<bool, String> {
         self.check(&r)?;
+        let style = self.typing_style(&r);
+        let mut inserted = Paragraph::new();
+        inserted.push_text(text, style);
+        self.replace(r, &inserted)
+    }
+    fn typing_style(&self, r: &Range<usize>) -> SpanStyle {
         let at = if r.is_empty() {
             r.start.saturating_sub(1)
         } else {
             r.start
         };
-        let style = self
-            .paragraph()
+        self.paragraph()
             .spans
             .iter()
             .find(|run| run.range.contains(&at) && run.image.is_none())
             .map(|run| run.style.clone())
-            .unwrap_or_default();
-        let mut inserted = Paragraph::new();
-        inserted.push_text(text, style);
-        self.replace(r, &inserted)
+            .unwrap_or_default()
+    }
+    /// Preview IME replacement without changing text or undo history. The
+    /// cursor uses draft-relative UTF-8 byte offsets. Return absolute offsets
+    /// suitable for the preview. Drop the result to cancel or call type_text
+    /// once with the final commit string and the same selection.
+    pub fn preedit(
+        &self,
+        range: Range<usize>,
+        draft: &str,
+        cursor: Option<Range<usize>>,
+    ) -> Result<(Paragraph, Option<Range<usize>>), String> {
+        self.check(&range)?;
+        if let Some(r) = &cursor
+            && (r.start > r.end
+                || [r.start, r.end].into_iter().any(|i| {
+                    i != draft.len() && !draft.grapheme_indices(true).any(|(at, _)| at == i)
+                }))
+        {
+            return Err("invalid composition cursor".into());
+        }
+        let mut style = self.typing_style(&range);
+        style.underline = Some(true);
+        let mut preview = Paragraph::new();
+        preview.append_range(self.paragraph(), 0..range.start);
+        if !draft.is_empty() {
+            preview.push_text(draft, style);
+        }
+        preview.append_range(self.paragraph(), range.end..self.paragraph().text().len());
+        preview.validate()?;
+        Ok((
+            preview,
+            cursor.map(|r| r.start + range.start..r.end + range.start),
+        ))
     }
     /// An empty fragment deletes the range. Validation precedes history changes.
     pub fn replace(&mut self, r: Range<usize>, fragment: &Paragraph) -> Result<bool, String> {
@@ -293,4 +328,20 @@ fn rich_batch_is_atomic() {
     assert_eq!(e.paragraph().text(), "π");
     assert!(e.undo());
     assert_eq!(e.paragraph().text(), "aπc");
+}
+
+#[test]
+fn preedit_is_transient_and_commit_is_one_undo_step() {
+    let mut p = Paragraph::new();
+    p.push_text("αX", SpanStyle::default());
+    let mut editor = RichEditor::new(p, 4).unwrap();
+    assert!(editor.preedit(2..3, "e\u{301}", Some(1..2)).is_err());
+    let (preview, cursor) = editor.preedit(2..3, "日本", Some(0..3)).unwrap();
+    assert_eq!(preview.text(), "α日本");
+    assert_eq!(cursor, Some(2..5));
+    assert_eq!(editor.paragraph().text(), "αX");
+    assert!(!editor.undo());
+    editor.type_text(2..3, "日").unwrap();
+    assert!(editor.undo());
+    assert_eq!(editor.paragraph().text(), "αX");
 }

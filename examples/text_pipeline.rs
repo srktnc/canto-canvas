@@ -73,4 +73,11 @@ fn main() {
     measure("weight800", || {
         black_box(heavy.shape(line, 18.).unwrap());
     });
+    use canto_canvas::ui::text::{Paragraph, RichEditor, SpanStyle};
+    let mut p = Paragraph::new();
+    p.push_text("可X", SpanStyle::default());
+    let editor = RichEditor::new(p, 4).unwrap();
+    measure("ime_preview", || {
+        black_box(editor.preedit(3..4, "日本", Some(0..3)).unwrap());
+    });
 }
