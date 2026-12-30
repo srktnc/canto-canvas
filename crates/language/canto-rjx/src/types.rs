@@ -9,7 +9,9 @@ fn type_name(name: &str) -> Result<(), String> {
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         || matches!(
             name,
-            "Event"
+            "Lifecycle"
+                | "Resources"
+                | "Event"
                 | "Props"
                 | "String"
                 | "Default"

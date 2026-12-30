@@ -256,6 +256,33 @@ fn parse_with(
         }
         rest = remaining.trim_start();
     }
+    if model.methods.contains_key("on_mount") || model.methods.contains_key("on_unmount") {
+        let mount = model.methods.remove("on_mount").unwrap_or_default();
+        let unmount = model.methods.remove("on_unmount").unwrap_or_default();
+        writeln!(
+            model.bindings.declarations,
+            r#"
+#[derive(Default)]
+pub struct Lifecycle {{ mounted: bool }}
+impl Lifecycle {{
+    pub fn is_mounted(&self)->bool{{self.mounted}}
+    #[allow(unused_variables)]
+    pub fn mount(&mut self, props:&mut Props)->bool{{
+        if self.mounted{{return false;}}
+        {mount}
+        self.mounted=true; true
+    }}
+    #[allow(unused_variables)]
+    pub fn unmount(&mut self, props:&mut Props)->bool{{
+        if !self.mounted{{return false;}}
+        {unmount}
+        self.mounted=false; true
+    }}
+}}
+"#
+        )
+        .unwrap();
+    }
     let content = block(
         rest.strip_prefix("view")
             .ok_or("expected view block after props")?,
@@ -529,4 +556,13 @@ fn controlled_inputs_require_mutable_fields_and_ids() {
     assert!(xml.contains("bind-value=\"x\""));
     assert!(lower(&src.replace("state x", "prop x")).is_err());
     assert!(lower(&src.replace("checked={on}", "checked={x}")).is_err());
+}
+
+#[test]
+fn hooks_are_not_ordinary_handlers() {
+    let src =
+        "component A {state n:i32=0;fn on_mount(&mut self){n+=1;}view{<button id='a'>Hi</button>}}";
+    let (_, model) = parse(src).unwrap();
+    assert!(model.bindings.declarations.contains("if self.mounted"));
+    assert!(lower(&src.replace("id='a'", "id='a' @click={on_mount}")).is_err());
 }
