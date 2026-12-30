@@ -60,15 +60,39 @@ fn render(
         "div" | "section" | "main" | "ul" | "li" => "Box",
         "span" | "h1" => "Text",
         "button" => "Button",
-        "Component" | "Include" | "Style" | "Prop" | "Slot" | "Fill" => {
+        "Slot" | "Fill" => {
+            if !directive.is_empty()
+                || node
+                    .attributes()
+                    .any(|a| a.name() != "name" || a.namespace().is_some())
+            {
+                return Err("slots accept only a name".into());
+            }
+            let tag = node.tag_name().name();
+            if tag == "Fill"
+                && (!node
+                    .parent_element()
+                    .is_some_and(|p| model.components.contains(p.tag_name().name()))
+                    || !node.has_attribute("name"))
+            {
+                return Err("named Fill must be a child of a component".into());
+            }
+            write!(out, "<{tag}").unwrap();
+            if let Some(name) = node.attribute("name") {
+                canto_parser::identifier(name)?;
+                write!(out, " name=\"{name}\"").unwrap();
+            }
+            out.push('>');
+            children(model, node, out)?;
+            write!(out, "</{tag}>").unwrap();
+            return Ok(());
+        }
+        "Component" | "Include" | "Style" | "Prop" => {
             return Err("RJX expects a native view element".into());
         }
         tag if TAGS.contains(&tag) => tag,
         custom if model.components.contains(custom) => {
-            if node.children().any(|child| {
-                child.is_element() || !child.text().unwrap_or_default().trim().is_empty()
-            }) || !directive.is_empty()
-            {
+            if !directive.is_empty() {
                 return Err(
                     "wrap composed components in an ordinary element for branches or loops".into(),
                 );
@@ -89,7 +113,13 @@ fn render(
                     write!(out, " prop-{field}=\"{value}\"").unwrap();
                 }
             }
-            out.push_str("/>");
+            if node.has_children() {
+                out.push('>');
+                children(model, node, out)?;
+                out.push_str("</Include>");
+            } else {
+                out.push_str("/>");
+            }
             return Ok(());
         }
         unknown => return Err(format!("unsupported RJX element {unknown:?}")),
@@ -565,4 +595,9 @@ fn hooks_are_not_ordinary_handlers() {
     let (_, model) = parse(src).unwrap();
     assert!(model.bindings.declarations.contains("if self.mounted"));
     assert!(lower(&src.replace("id='a'", "id='a' @click={on_mount}")).is_err());
+}
+
+#[test]
+fn reject_orphan_fill() {
+    assert!(lower("component A {view{<div><Fill name='body'/></div>}}").is_err());
 }

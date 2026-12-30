@@ -314,3 +314,15 @@ fn rjx_expression_and_list_use_native_generation() {
     assert!(generated.rust.contains("validate_keys(&props.items)"));
     assert!(generated.rust.contains("local_item.to_string()"));
 }
+
+#[test]
+fn rjx_named_and_default_slots_preserve_parent_identity() {
+    let sources=BTreeMap::from([
+        ("Page".into(),"component Page {prop title:String;view{<Window><Card><Fill name='label'><span id='label'>{title}</span></Fill><button id='close'>Close</button></Card></Window>}}".into()),
+        ("Card".into(),"component Card {view{<div><Slot name='label'><span>Fallback</span></Slot><Slot/></div>}}".into())
+    ]);
+    let generated = compile_rjx_components("Page", &sources).unwrap();
+    assert!(!generated.template.contains("Fallback"));
+    assert!(generated.template.contains("close"));
+    assert!(generated.rust.contains("props.title"));
+}
