@@ -1,0 +1,46 @@
+/* Adapted from shadcn/ui. Copyright (c) 2023 shadcn. MIT, see licenses/shadcn-MIT.txt */
+Row { flex-direction: row; align-items: center; }
+.fill { flex: 1 1 0%; }
+.panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    padding: var(--pad);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+Button {
+    cursor: pointer;
+    text-align: center;
+    height: 36px;
+    font-weight: 520;
+    border-radius: var(--control-radius);
+    transition: background 150ms ease-out;
+}
+.btn { padding: 0 16px; }
+.primary { background: var(--primary); color: var(--primary-foreground); }
+.primary:hover { background: color-mix(in srgb, var(--primary), var(--card) 16%); }
+.secondary { background: var(--secondary); }
+.outline, .input { background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.ghost:hover, .outline:hover, .secondary:hover, .mode:hover { background: var(--accent); }
+.destructive { background: var(--destructive); color: #ffffff; }
+.destructive:hover { background: #a21222; }
+.link:hover { text-decoration: underline; }
+.small { height: 32px; font-size: var(--caption); padding: 0 12px; }
+.large { height: 40px; padding: 0 22px; }
+.icon { width: 34px; height: 34px; padding: 0; }
+Button > Canvas { flex-grow: 1; }
+Button:active { opacity: 0.78; }
+Button:disabled { opacity: 0.48; cursor: default; }
+Button:focus-visible, .input:focus { box-shadow: 0 0 0 3px var(--ring); }
+.input { cursor: text; text-align: left; border-color: var(--input); font-weight: 400; }
+.input.invalid { border-color: var(--error); }
+.inactive { padding: 0 12px; background: var(--secondary); border-color: var(--border); }
+#overlay {
+    position: absolute; inset: 0;
+    align-items: center; justify-content: center;
+    background: #00000080;
+}
+#overlay.closed { display: none; }
+#dialog { width: 420px; box-shadow: 0 12px 36px #00000026; }
+#detail { margin-top: 12px; height: 24px; color: var(--muted-foreground); }
+.actions { margin-top: 28px; justify-content: flex-end; gap: 10px; }

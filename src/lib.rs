@@ -66,3 +66,6 @@ pub mod prelude {
         },
     };
 }
+
+#[cfg(feature = "shadcn")]
+pub use canto_shadcn as shadcn;

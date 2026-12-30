@@ -683,12 +683,14 @@ dependencies = [
  "canto-editor-view",
  "canto-events",
  "canto-gpu",
+ "canto-icons",
  "canto-input",
  "canto-layout",
  "canto-paint",
  "canto-render",
  "canto-rjx",
  "canto-runtime",
+ "canto-shadcn",
  "canto-shader",
  "canto-syntax",
  "canto-terminal",
@@ -916,6 +918,14 @@ name = "canto-history"
 version = "1.0.0-rc.2"
 
 [[package]]
+name = "canto-icons"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-paint",
+ "femtovg",
+]
+
+[[package]]
 name = "canto-image"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -1062,6 +1072,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-shadcn"
+version = "1.0.0-rc.2"
+
+[[package]]
 name = "canto-shader"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -1119,6 +1133,13 @@ dependencies = [
 
 [[package]]
 name = "canto-theme"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-tokens",
+]
+
+[[package]]
+name = "canto-tokens"
 version = "1.0.0-rc.2"
 
 [[package]]

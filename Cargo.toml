@@ -1,5 +1,8 @@
 [workspace]
 members = [
+    "crates/design/canto-shadcn",
+    "crates/design/canto-icons",
+    "crates/design/canto-tokens",
     "crates/components/canto-controls",
     "crates/ui/canto-behavior",
     "crates/components/canto-forms",
@@ -64,6 +67,9 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-shadcn = { path = "crates/design/canto-shadcn", version = "=1.0.0-rc.2" }
+canto-icons = { path = "crates/design/canto-icons", version = "=1.0.0-rc.2" }
+canto-tokens = { path = "crates/design/canto-tokens", version = "=1.0.0-rc.2" }
 canto-controls = { path = "crates/components/canto-controls", version = "=1.0.0-rc.2" }
 canto-behavior = { path = "crates/ui/canto-behavior", version = "=1.0.0-rc.2" }
 canto-forms = { path = "crates/components/canto-forms", version = "=1.0.0-rc.2" }
@@ -176,6 +182,7 @@ categories = ["gui", "graphics"]
 exclude = ["/integrations", "/bindings", "/comparisons", "/.github", "/.vscode", "/editors"]
 
 [features]
+shadcn = ["dep:canto-shadcn"]
 gamepad = ["canto-input/gamepad"]
 terminal = ["dep:canto-terminal","canto-controls/terminal"]
 audio = ["dep:canto-audio","dep:rfd"]
@@ -197,6 +204,8 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-shadcn = { workspace = true, optional = true }
+canto-icons.workspace = true
 canto-controls.workspace = true
 canto-editor-view.workspace = true
 canto-rjx.workspace = true
