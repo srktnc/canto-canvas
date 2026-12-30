@@ -5,7 +5,7 @@ pub use table::{Table, arrange_table};
 mod columns;
 pub use columns::{ColumnLayout, Columns};
 mod subgrid;
-pub use subgrid::resolve_subgrid;
+pub use subgrid::{intrinsic_tracks, resolve_subgrid};
 
 /// Values Taffy cannot distinguish after parsing (notably normal vs zero gap).
 #[derive(Debug, Default, Clone, Copy, PartialEq)]

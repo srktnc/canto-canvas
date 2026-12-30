@@ -216,3 +216,15 @@ fn nested_positioning_follows_scrollport_and_preserves_paint_order() {
     assert_eq!(ui.inspect_at(30., 5.), Some(2));
     assert_eq!(ui.inspect_at(30., 15.), Some(5));
 }
+
+#[test]
+fn explicit_subgrid_items_enlarge_parent_intrinsic_tracks() {
+    let mut ui=Ui::parse("<Root><Row><A id='a'/><B/></Row><Marker/></Root>","Root{display:grid;grid-template-columns:auto 1fr}Row{display:grid;grid-template-columns:subgrid;grid-column:1/-1}A{grid-column:1;width:84px}B{grid-column:2}Marker{grid-column:2}").unwrap();
+    for width in [84, 32, 110] {
+        ui.set_property("a", "width", &format!("{width}px"))
+            .unwrap();
+        ui.try_layout(240., 100.).unwrap();
+        assert_eq!(bounds(&ui, 4).0, width as f32);
+        assert_eq!(bounds(&ui, 3).0, width as f32);
+    }
+}

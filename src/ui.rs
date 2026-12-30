@@ -547,6 +547,22 @@ impl Ui {
         let mut layouts = Vec::new();
         let mut restore = Vec::new();
         for level in levels {
+            let mut adjusted = false;
+            for &index in &level {
+                let el = &self.elements[index];
+                if el.style.layout.display == Display::Grid
+                    && let Some(style) = crate::layout::intrinsic_tracks(&self.tree, el.node, |i| {
+                        self.elements[i].style.flow
+                    })
+                {
+                    self.tree.set_style(el.node, style).unwrap();
+                    restore.push(el.node);
+                    adjusted = true;
+                }
+            }
+            if adjusted {
+                self.compute_tracks(w, h);
+            }
             let mut columns = Vec::new();
             for index in level {
                 let el = &self.elements[index];
