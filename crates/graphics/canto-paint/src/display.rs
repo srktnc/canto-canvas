@@ -178,7 +178,7 @@ impl DisplayList {
 
     /// Return an error before drawing if any referenced image is missing.
     pub fn replay(&self, c: &mut Canvas) -> Result<(), String> {
-        if self.items.len() >= 16 && c.can_batch() {
+        if self.items.len() >= 16 && c.can_batch() && c.boxes.is_empty() {
             let prepared = self.prepared.get_or_init(|| self.prepare(c));
             if let Prepared::Labels(run) = prepared
                 && c.sans == c.builtin_sans
@@ -426,7 +426,7 @@ fn prepared_labels_match_vector_reference() {
     for scale in [1., 1.5, 2.] {
         let mut local = list.clone();
         let expected = render(&local, scale, false);
-        assert!(expected.chunks_exact(4).any(|p| p[0] > 0));
+        assert!(expected.as_chunks::<4>().0.iter().any(|p| p[0] > 0));
         let actual = render(&local, scale, true);
         assert!(matches!(local.prepared.get(), Some(Prepared::Labels(_))));
         assert!(
