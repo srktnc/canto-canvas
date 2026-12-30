@@ -120,3 +120,64 @@ fn search_preserves_ids() {
     let view = options("cmd", &["Open", "Save"], "av", Some(1));
     assert!(view.contains("cmd-1") && !view.contains("cmd-0"));
 }
+
+/// Gregorian date picker with a Monday-first calendar and stable day IDs.
+pub fn calendar(id: &str, year: u16, month: u8, selected: Option<u8>) -> Result<String, String> {
+    use std::fmt::Write;
+    if year == 0 || !(1..=12).contains(&month) {
+        return Err("invalid month or year".into());
+    }
+    let y = u32::from(year);
+    let leap = y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
+    let days = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    let m = usize::from(month - 1);
+    if selected.is_some_and(|d| d == 0 || d > days[m]) {
+        return Err("invalid day".into());
+    }
+    let past = y - 1;
+    let offset = (past * 365 + past / 4 - past / 100
+        + past / 400
+        + days[..m].iter().map(|d| u32::from(*d)).sum::<u32>())
+        % 7;
+    let id = escape(id);
+    let mut out =
+        format!(r#"<Box class="calendar" id="{id}" role="grid" aria-label="{year}-{month:02}">"#);
+    for _ in 0..offset {
+        out.push_str("<Box/>");
+    }
+    for day in 1..=days[m] {
+        let class = if Some(day) == selected {
+            "day primary"
+        } else {
+            "day ghost"
+        };
+        write!(out,r#"<Button class="{class}" id="{id}-{day}" aria-label="{year}-{month:02}-{day:02}">{day}</Button>"#).unwrap();
+    }
+    out.push_str("</Box>");
+    Ok(out)
+}
+#[test]
+fn leap_days_and_alignment() {
+    assert!(calendar("a", 1900, 2, Some(29)).is_err());
+    assert!(calendar("a", 2000, 2, Some(29)).is_ok());
+    assert_eq!(
+        calendar("a", 2024, 1, None)
+            .unwrap()
+            .matches("<Box/>")
+            .count(),
+        0
+    );
+}

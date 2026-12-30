@@ -40,4 +40,7 @@ fn main() {
             Some(1),
         ));
     });
+    sample("calendar", || {
+        black_box(calendar("c", 2028, 2, Some(29)).unwrap());
+    });
 }
