@@ -614,12 +614,12 @@ impl Editor {
             }
             for visual in start..end {
                 let i = self.source_row(visual);
-                let Some(mark) = marks(i) else {
+                let Some((mark,shift)) = marks(i) else {
                     continue;
                 };
                 let text = document.line(i);
                 let range = document.line_range(i);
-                let y = r.y + LEADING * visual as f32 - self.scroll.1;
+                let y = r.y + LEADING * visual as f32 - self.scroll.1 + shift;
                 if self.line_numbers && y + LEADING <= r.y + r.h && y >= r.y {
                     c.text(
                         Rect::new(self.bounds.x, y, 44., LEADING),

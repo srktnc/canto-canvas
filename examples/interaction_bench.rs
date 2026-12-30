@@ -30,7 +30,7 @@ fn main() {
     let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&g);
     let t = canto_canvas::shader::viewport(&g, &mut c, "test", 960, 720).unwrap();
-    let sans = c.sans;
+
     for case in ["mixed_labels", "custom_face"] {
         if case == "custom_face" {
             c.sans = c.cached_font(42, SERIF_FONT).unwrap();
@@ -58,7 +58,9 @@ fn main() {
             Some(&g),
         );
     }
-    c.sans = sans;
+    // Custom font registration disables retained editor surfaces.
+    let mut c = Canvas::new(&g);
+    let t = canto_canvas::shader::viewport(&g, &mut c, "editor", 960, 720).unwrap();
     let mut editor = Editor::new(&"let title = 15; // editor\n".repeat(1000), true);
     editor.highlight = Some(rust_syntax);
     editor.line_numbers = true;
@@ -95,4 +97,26 @@ fn main() {
             None,
         );
     }
+
+    let xml = format!(
+        "<Root><Button id='a'/><Button id='b'/>{}</Root>",
+        "<Box/>".repeat(2400)
+    );
+    let mut ui = Ui::parse(
+        &xml,
+        "Box,Button{height:10px}Button:focus-visible{color:red}",
+    )
+    .unwrap();
+    ui.try_layout(600., 24500.).unwrap();
+    let mut events = canto_canvas::ui::events::Events::default();
+    let mut toggle = false;
+    measure(
+        "focus",
+        || {
+            toggle = !toggle;
+            assert!(events.focus(&mut ui, if toggle { "a" } else { "b" }));
+            ui.try_layout(600., 24500.).unwrap();
+        },
+        None,
+    );
 }
