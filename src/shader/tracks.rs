@@ -70,3 +70,41 @@ fn instanced_steps_preserve_per_box_timing_and_gaps() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn local_endpoint_steps_match_cpu_and_reject_different_curves() {
+    use crate::{snapshot::read_rgba, ui::Ui};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut c, "endpoint", 32, 32).unwrap();
+    let scene = |extra: &str| {
+        let mut ui=Ui::parse("<Box/>",&format!("Box{{background:white;animation:fade 1s linear forwards}}@keyframes fade{{from{{opacity:0;animation-timing-function:steps(2,end)}}to{{opacity:1;{extra}}}}}")).unwrap();
+        ui.try_layout(32., 32.).unwrap();
+        ui
+    };
+    let mut ui = scene("");
+    let layer = ui.gpu_keyframes(&gpu, target.format()).unwrap();
+    for t in [0.25, 0.75, 1.] {
+        layer.render(&gpu, &target, t, 1.).unwrap();
+        let pixel = read_rgba(&gpu, &target).unwrap()[(16 * 32 + 16) * 4 + 3];
+        ui.advance_animations(std::time::Duration::from_secs_f32(t));
+        let expected = if t < 0.5 {
+            0
+        } else if t < 1. {
+            128
+        } else {
+            255
+        };
+        assert!(pixel.abs_diff(expected) <= 1);
+        assert!(
+            ui.motion_info(0)
+                .contains(&format!("Opacity {:.2}", expected as f32 / 255.))
+        );
+    }
+    assert!(
+        scene("background:blue")
+            .gpu_keyframes(&gpu, target.format())
+            .is_err()
+    );
+}

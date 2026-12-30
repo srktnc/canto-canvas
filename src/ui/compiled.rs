@@ -146,7 +146,7 @@ impl Ui {
             scroll: (0., 0.),
             limit: (0., 0.),
             local_matrix: Transform2D::identity(),
-            progress: 0.,
+            progress: [0.; 3],
             world: Transform2D::identity(),
             node,
             visual: style.base,

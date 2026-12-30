@@ -143,7 +143,7 @@ pub(crate) struct Animations(Vec<Animation>);
 
 impl Animations {
     pub fn local_clocks(&self) -> bool {
-        !self.0.is_empty() && self.0.iter().all(|a| !a.scroll)
+        !self.0.is_empty() && self.0.iter().all(|a| a.scroll.is_none())
     }
     // Compare resolved tracks, including the actual keyframe allocation.
     // A name alone cannot distinguish element-dependent CSS variables.
@@ -158,8 +158,8 @@ impl Animations {
                     && a.forwards == b.forwards
                     && a.backwards == b.backwards
                     && a.paused == b.paused
-                    && !a.scroll
-                    && !b.scroll
+                    && a.scroll.is_none()
+                    && b.scroll.is_none()
             })
     }
 
@@ -248,7 +248,7 @@ impl Animations {
 
     #[cfg(test)]
     pub fn apply_scrolled(&self, now: f64, progress: f32, v: &mut Visual, running: &mut bool) {
-        self.sample(now, progress, false, v, running, |_, _, _| {})
+        self.sample(now, [progress; 3], false, v, running, |_, _, _| {})
     }
 
     pub fn names(&self) -> impl ExactSizeIterator<Item = &str> {
@@ -258,7 +258,7 @@ impl Animations {
     pub fn sample(
         &self,
         now: f64,
-        progress: f32,
+        progress: [f32; 3],
         reduced: bool,
         v: &mut Visual,
         running: &mut bool,
@@ -266,12 +266,13 @@ impl Animations {
     ) {
         for (slot, a) in self.0.iter().enumerate() {
             if reduced {
-                if a.iterations.is_some() && !a.scroll && !a.paused {
+                if a.iterations.is_some() && a.scroll.is_none() && !a.paused {
                     a.apply(f64::INFINITY, v, &mut false);
                 }
                 continue;
             }
-            let phase = if a.scroll {
+            let phase = if let Some(axis) = a.scroll {
+                let progress = progress[axis];
                 let loops = a.iterations.unwrap_or(1.);
                 let [start, end] = a.range;
                 let t = if start == end {
@@ -298,7 +299,7 @@ struct Animation {
     forwards: bool,
     backwards: bool,
     paused: bool,
-    scroll: bool,
+    scroll: Option<usize>,
     range: [f32; 2],
     frames: Keyframes,
 }
@@ -330,7 +331,7 @@ impl Animation {
             forwards: false,
             backwards: false,
             paused: false,
-            scroll: false,
+            scroll: None,
             range: [0., 1.],
             frames,
         };
@@ -393,7 +394,10 @@ impl Animation {
                 )
             }
             ("animation-timing-function", _) => self.timing.curve = Curve::parse(field)?,
-            ("animation-timeline", "auto" | "scroll()") => self.scroll = field == "scroll()",
+            ("animation-timeline", "auto") => self.scroll = None,
+            ("animation-timeline", "scroll()") => self.scroll = Some(0),
+            ("animation-timeline", "scroll(x)" | "scroll(inline)") => self.scroll = Some(1),
+            ("animation-timeline", "scroll(y)" | "scroll(block)") => self.scroll = Some(2),
             _ => return Err(format!("invalid {key}: {field}")),
         }
         Ok(())
@@ -414,7 +418,7 @@ impl Animation {
             Some(count) if ns as u128 >= (count * (period as u128) as f64).round() as u128 => {
                 let last = (count.ceil() as u32) - 1;
                 let phase = Phase::Finished(last.into());
-                if !self.forwards && !self.scroll {
+                if !self.forwards && self.scroll.is_none() {
                     return phase;
                 }
                 (last, (count - f64::from(last)) as f32, phase)
@@ -469,10 +473,28 @@ impl Animations {
             let [a] = self.0.as_slice() else {
                 return Err("one GPU animation per box".into());
             };
-            if a.scroll || a.frames.1.distance {
+            if a.scroll.is_some() || a.frames.1.distance {
                 return Err("scroll and path motion need UI sampling".into());
             }
-            curve = match a.timing.curve {
+            // The endpoint shader has one curve. A local easing is valid
+            // only when every animated property has that outgoing segment.
+            let mut easing = a.timing.curve;
+            if let Some(Stop {
+                at: 0.,
+                patch,
+                easing: Some(local),
+            }) = a.frames.0.first()
+            {
+                let props = a.frames.1;
+                if (props.bg && patch.bg.is_none())
+                    || (props.opacity && patch.opacity.is_none())
+                    || (props.transform && patch.transform.is_none())
+                {
+                    return Err("different property curves need UI sampling".into());
+                }
+                easing = *local;
+            }
+            curve = match easing {
                 Curve::Linear => [0.; 4],
                 Curve::Bezier(v) => v,
                 Curve::Steps { n, first, jumps } => [n as f32, f32::from(first), jumps as f32, 0.],
@@ -483,17 +505,14 @@ impl Animations {
                 | u8::from(a.forwards) << 2
                 | u8::from(a.backwards) << 3
                 | u8::from(a.paused) << 4
-                | u8::from(matches!(a.timing.curve, Curve::Steps { .. })) << 5;
+                | u8::from(matches!(easing, Curve::Steps { .. })) << 5;
             timing = [
                 a.timing.delay as f32,
                 a.timing.seconds as f32,
                 a.iterations.unwrap_or(-1.) as f32,
                 flags as f32,
             ];
-            for Stop { at, patch, easing } in a.frames.0.iter() {
-                if easing.is_some() && *at < 1. {
-                    return Err("per-stop easing needs UI sampling".into());
-                }
+            for Stop { at, patch, .. } in a.frames.0.iter() {
                 if *at != 0. && *at != 1. {
                     return Err("intermediate stops need UI sampling".into());
                 }

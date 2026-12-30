@@ -548,3 +548,13 @@ fn focus_interpolation_repaints_cached_text_border_and_shadow() {
     }
     assert_eq!(capture(&mut ui, 2200).0, Damage::Clean);
 }
+
+#[test]
+fn independent_scroll_axes_on_the_same_element() {
+    let mut ui=Ui::parse("<Root><Box/></Root>","Root{overflow:auto}Box{width:200px;height:200px;animation:fade 1s linear,slide 1s linear;animation-timeline:scroll(x),scroll(block)}@keyframes fade{from{opacity:0}to{opacity:1}}@keyframes slide{to{transform:translateX(100px)}}").unwrap();
+    ui.try_layout(100., 100.).unwrap();
+    assert!(ui.scroll(50., 50., 25., 75.));
+    ui.update(1.);
+    assert_eq!(ui.elements[1].visual.opacity, 0.25);
+    assert_eq!(ui.elements[1].visual.transform.x, 75.);
+}

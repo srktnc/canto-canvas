@@ -56,7 +56,8 @@ pub struct Element {
     scroll: (f32, f32),
     limit: (f32, f32),
     local_matrix: Transform2D,
-    progress: f32,
+    // Nearest scrolling ancestor, horizontal and vertical timelines.
+    progress: [f32; 3],
     pub(crate) world: Transform2D,
     node: NodeId,
     style: Rc<Style>,
@@ -776,15 +777,15 @@ impl Ui {
                     }
                 }
                 m.translate(dx, dy);
-                el.progress = if p.limit.1 > 0.
-                    && p.style.layout.overflow.y == taffy::Overflow::Scroll
-                {
-                    p.scroll.1 / p.limit.1
-                } else if p.limit.0 > 0. && p.style.layout.overflow.x == taffy::Overflow::Scroll {
-                    p.scroll.0 / p.limit.0
-                } else {
-                    p.progress
-                };
+                el.progress = p.progress;
+                if p.limit.0 > 0. && p.style.layout.overflow.x == taffy::Overflow::Scroll {
+                    el.progress[1] = p.scroll.0 / p.limit.0;
+                    el.progress[0] = el.progress[1];
+                }
+                if p.limit.1 > 0. && p.style.layout.overflow.y == taffy::Overflow::Scroll {
+                    el.progress[2] = p.scroll.1 / p.limit.1;
+                    el.progress[0] = el.progress[2];
+                }
             }
             el.dirty = false;
             el.local_matrix = m;
