@@ -1,5 +1,6 @@
 //! Local MCP over stdio. A view lives only in this process. No command,
 //! compiler include, filesystem path or URL is accepted from the client.
+mod outline;
 mod project;
 mod report;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -30,6 +31,7 @@ fn tools(project: bool) -> Value {
     input["props"] = json!({"type":"object"});
     let mut catalog = json!({"tools":[
         {"name":"canto_recipe","description":"Get a packaged project example with props and replay steps.","inputSchema":{"type":"object","required":["name"],"properties":{"name":{"enum":canto_canvas::compiler::recipes::NAMES}},"additionalProperties":false}},
+        {"name":"canto_outline","description":"Page through retained parent indices, names, labels, roles and actions in paint-independent preorder.","inputSchema":{"type":"object","properties":{"start":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},"additionalProperties":false}},
         {"name":"canto_schema","description":"List Canto elements, control bindings and CSS names.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_validate","description":"Validate inline UI, CSS and optional component props without replacing the current view.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_interact","description":"Drive click, slide, focus, key and expect steps on the current view. Stop at the first failure. Earlier steps persist.","inputSchema":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object","required":["op"],"properties":{"op":{"enum":["click","slide","key","focus","expect"]}}}}},"additionalProperties":false}},
@@ -119,6 +121,7 @@ impl Session {
                 return canto_canvas::compiler::recipes::recipe(value("name")?)
                     .ok_or_else(|| "unknown recipe".into());
             }
+            Some("canto_outline") => return self.outline(args),
             Some("canto_schema") => return Ok(schema::catalog()),
             Some("canto_report") => return self.report(args),
             Some("canto_snapshot") => {
