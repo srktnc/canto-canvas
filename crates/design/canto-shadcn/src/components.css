@@ -63,3 +63,6 @@ Button:focus-visible, .input:focus { box-shadow: 0 0 0 3px var(--ring); }
 .sheet { top: 0; right: 0; bottom: 0; width: 320px; }
 .tooltip { padding: 8px; background: var(--primary); color: var(--primary-foreground); }
 .popover { width: 256px; }
+.menu { padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); gap: 2px; }
+.menu-item { padding: 0 10px; text-align: left; height: 32px; }
+.menu-item:hover { background: var(--accent); }

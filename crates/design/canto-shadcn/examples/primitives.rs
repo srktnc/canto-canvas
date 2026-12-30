@@ -32,4 +32,12 @@ fn main() {
     sample("dialog", || {
         black_box(Overlay::Dialog.view("info", "Details", "Confirm changes"));
     });
+    sample("options", || {
+        black_box(options(
+            "q",
+            &["Save", "Save As", "Close", "Export"],
+            "save",
+            Some(1),
+        ));
+    });
 }

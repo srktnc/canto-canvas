@@ -92,3 +92,31 @@ impl Overlay {
         )
     }
 }
+
+/// Filtering keeps the original option indices for command dispatch.
+pub fn options(id: &str, labels: &[&str], query: &str, selected: Option<usize>) -> String {
+    use std::fmt::Write;
+    let query = query.trim().to_lowercase();
+    let id = escape(id);
+    let mut out = format!(r#"<Box class="menu" id="{id}" role="menu">"#);
+    for (i, label) in labels
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.to_lowercase().contains(&query))
+    {
+        let text = escape(label);
+        let mark = if Some(i) == selected { "✓ " } else { "" };
+        write!(
+            out,
+            r#"<Button role="menuitem" class="menu-item" id="{id}-{i}">{mark}{text}</Button>"#
+        )
+        .unwrap();
+    }
+    out.push_str("</Box>");
+    out
+}
+#[test]
+fn search_preserves_ids() {
+    let view = options("cmd", &["Open", "Save"], "av", Some(1));
+    assert!(view.contains("cmd-1") && !view.contains("cmd-0"));
+}
