@@ -6,3 +6,6 @@ pub const COMPONENTS: &str = include_str!("components.css");
 pub fn stylesheet(overrides: &str) -> String {
     [TOKENS, COMPONENTS, overrides].concat()
 }
+
+mod model;
+pub use model::*;

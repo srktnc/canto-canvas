@@ -1,0 +1,21 @@
+use canto_shadcn::*;
+use std::{hint::black_box, time::Instant};
+fn sample(name: &str, mut run: impl FnMut()) {
+    let mut times = Vec::with_capacity(300);
+    for i in 0..320 {
+        let t = Instant::now();
+        run();
+        if i >= 20 {
+            times.push(t.elapsed().as_nanos());
+        }
+    }
+    times.sort_unstable();
+    println!("{name},{},{}", times[149], times[284]);
+}
+fn main() {
+    println!("case,p50_ns,p95_ns");
+    let mut c = Choice::default();
+    sample("select", || {
+        black_box(c.step(100, false, |i| i % 3 != 0));
+    });
+}
