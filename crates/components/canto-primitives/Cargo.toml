@@ -1,0 +1,10 @@
+[package]
+name = "canto-primitives"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Panel colors and interaction primitives shared by Canto canvas controls"
+
+[dependencies]
+canto-paint.workspace = true

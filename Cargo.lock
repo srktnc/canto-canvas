@@ -666,11 +666,13 @@ dependencies = [
  "arboard",
  "canto-animation",
  "canto-audio",
+ "canto-color-picker",
  "canto-commands",
  "canto-compiler",
  "canto-compositor",
  "canto-core",
  "canto-css",
+ "canto-curve-editor",
  "canto-data-grid",
  "canto-desktop",
  "canto-editor",
@@ -680,6 +682,7 @@ dependencies = [
  "canto-layout",
  "canto-node-graph",
  "canto-paint",
+ "canto-primitives",
  "canto-render",
  "canto-runtime",
  "canto-shader",
@@ -733,6 +736,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-color-picker"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-paint",
+ "canto-primitives",
+]
+
+[[package]]
 name = "canto-commands"
 version = "1.0.0-rc.2"
 
@@ -769,6 +780,15 @@ version = "1.0.0-rc.2"
 dependencies = [
  "cssparser",
  "roxmltree",
+]
+
+[[package]]
+name = "canto-curve-editor"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-animation",
+ "canto-paint",
+ "canto-primitives",
 ]
 
 [[package]]
@@ -904,6 +924,13 @@ dependencies = [
  "rustybuzz",
  "unicode-properties",
  "wgpu",
+]
+
+[[package]]
+name = "canto-primitives"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-paint",
 ]
 
 [[package]]

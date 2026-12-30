@@ -1,5 +1,8 @@
 [workspace]
 members = [
+    "crates/components/canto-curve-editor",
+    "crates/components/canto-color-picker",
+    "crates/components/canto-primitives",
     "crates/components/canto-node-graph",
     "crates/components/canto-tree-view",
     "crates/components/canto-data-grid",
@@ -50,6 +53,9 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-curve-editor = { path = "crates/components/canto-curve-editor", version = "=1.0.0-rc.2" }
+canto-color-picker = { path = "crates/components/canto-color-picker", version = "=1.0.0-rc.2" }
+canto-primitives = { path = "crates/components/canto-primitives", version = "=1.0.0-rc.2" }
 canto-node-graph = { path = "crates/components/canto-node-graph", version = "=1.0.0-rc.2" }
 canto-tree-view = { path = "crates/components/canto-tree-view", version = "=1.0.0-rc.2" }
 canto-data-grid = { path = "crates/components/canto-data-grid", version = "=1.0.0-rc.2" }
@@ -169,6 +175,9 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-curve-editor.workspace = true
+canto-color-picker.workspace = true
+canto-primitives.workspace = true
 canto-node-graph.workspace = true
 canto-tree-view.workspace = true
 canto-data-grid.workspace = true

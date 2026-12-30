@@ -10,32 +10,44 @@ use winit::{
     window::Window,
 };
 
-/// Colors may be shared by several panels.
-#[derive(Clone, Copy)]
-pub struct Theme {
-    pub ink: Color,
-    pub muted: Color,
-    pub panel: Color,
-    pub surface: Color,
-    pub hover: Color,
-    pub accent: Color,
-    pub dark: Color,
-}
-impl Default for Theme {
-    fn default() -> Self {
-        Self {
-            ink: Color::hex("f1effc"),
-            muted: Color::hex("a8abc0"),
-            panel: Color::hex("1a1b25"),
-            surface: Color::hex("292a39"),
-            hover: Color::hex("3d3c56"),
-            accent: Color::hex("bcabff"),
-            dark: Color::hex("1a1430"),
+use canto_primitives::Target;
+pub use canto_primitives::Theme;
+impl canto_primitives::Panel for Panel<'_> {
+    fn theme(&self) -> Theme {
+        self.theme
+    }
+    fn input(&self) -> canto_primitives::Input {
+        canto_primitives::Input {
+            pointer: self.state.pointer,
+            pressed_at: self.state.pressed_at,
+            drag: self.state.drag,
+            click: self.state.click,
+            shift: self.state.shift,
         }
+    }
+    fn canvas(&mut self) -> &mut Canvas {
+        self.canvas
+    }
+    fn hit(&mut self, key: Target, r: Rect) -> bool {
+        Panel::hit(self, key, r)
+    }
+    fn hot(&self, key: Target, r: Rect) -> bool {
+        Panel::hot(self, key, r)
+    }
+    fn fill(&mut self, r: Rect, radius: f32, ink: Color) {
+        Panel::fill(self, r, radius, ink)
+    }
+    fn text(&mut self, r: Rect, value: &str, ink: Color, size: f32, align: Align) {
+        Panel::text(self, r, value, ink, size, align)
+    }
+    fn label(&mut self, r: Rect, value: &str) {
+        Panel::label(self, r, value)
+    }
+    fn slider(&mut self, id: u64, r: Rect, value: &mut f32) -> bool {
+        Panel::slider(self, id, r, value)
     }
 }
 
-type Target = (u64, usize);
 struct Hit {
     key: Target,
     bounds: Rect,
