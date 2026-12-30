@@ -62,4 +62,15 @@ fn main() {
     measure("distance_field", || {
         black_box(face.distance_field(g, 18., 4).unwrap());
     });
+    let heavy = OutlineFace::parse(SANS_FONT, 0)
+        .unwrap()
+        .with_axis(*b"wght", 800.)
+        .unwrap();
+    assert_ne!(
+        face.coverage(g, 18.).unwrap().alpha,
+        heavy.coverage(g, 18.).unwrap().alpha
+    );
+    measure("weight800", || {
+        black_box(heavy.shape(line, 18.).unwrap());
+    });
 }

@@ -208,3 +208,29 @@ impl OutlineFace<'_> {
         })
     }
 }
+
+impl OutlineFace<'_> {
+    /// Return minimum, default and maximum design values for an OpenType axis.
+    pub fn axis(&self, tag: [u8; 4]) -> Option<[f32; 3]> {
+        let a = self
+            .0
+            .as_ref()
+            .variation_axes()
+            .into_iter()
+            .find(|a| a.tag.to_bytes() == tag)?;
+        Some([a.min_value, a.def_value, a.max_value])
+    }
+    /// Set one axis for shaping and outline rasterization together. A cache
+    /// takes the configured face by value so it cannot outlive axis changes.
+    pub fn with_axis(mut self, tag: [u8; 4], value: f32) -> Result<Self, String> {
+        let [min, _, max] = self.axis(tag).ok_or("font axis unavailable")?;
+        if !(min..=max).contains(&value) {
+            return Err("axis value outside font bounds".into());
+        }
+        self.0.set_variations(&[rustybuzz::Variation {
+            tag: rustybuzz::ttf_parser::Tag::from_bytes(&tag),
+            value,
+        }]);
+        Ok(self)
+    }
+}
