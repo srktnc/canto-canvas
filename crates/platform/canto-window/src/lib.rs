@@ -390,4 +390,4 @@ pub fn run_android<S: Scene>(
 #[cfg(not(target_arch = "wasm32"))]
 mod worker;
 #[cfg(not(target_arch = "wasm32"))]
-pub use worker::RenderWorker;
+pub use worker::{LatestFrame, RenderWorker};

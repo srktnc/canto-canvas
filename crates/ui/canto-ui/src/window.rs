@@ -1,7 +1,7 @@
 //! Bridge the public UI scene callbacks to the independent window host.
-#[cfg(not(target_arch = "wasm32"))]
-pub use canto_window::RenderWorker;
 pub use canto_window::{Gpu, attributes};
+#[cfg(not(target_arch = "wasm32"))]
+pub use canto_window::{LatestFrame, RenderWorker};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
