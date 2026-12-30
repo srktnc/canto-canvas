@@ -1,0 +1,36 @@
+[
+  {
+    "revision": "423dc5e288aeff1d9a41c59b01f41445d2aeccb7",
+    "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+    "features": "default including shadcn",
+    "build_cache": "shared dependency cache, fresh source archive",
+    "target": "aarch64-apple-ios-sim",
+    "example": "portable",
+    "operation": "build",
+    "physical_device_run": false,
+    "success": true,
+    "sdk": "27.3",
+    "wall_seconds": 27.491,
+    "bytes": 63824080,
+    "platform": "IOSSIMULATOR",
+    "adhoc_verified": true,
+    "simulator_run": false
+  },
+  {
+    "revision": "423dc5e288aeff1d9a41c59b01f41445d2aeccb7",
+    "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+    "features": "default including shadcn",
+    "build_cache": "shared dependency cache, fresh source archive",
+    "target": "aarch64-apple-ios",
+    "example": "portable",
+    "operation": "build",
+    "physical_device_run": false,
+    "success": true,
+    "sdk": "27.3",
+    "wall_seconds": 15.445,
+    "bytes": 63532776,
+    "platform": "IPHONEOS",
+    "adhoc_verified": true,
+    "simulator_run": false
+  }
+]
