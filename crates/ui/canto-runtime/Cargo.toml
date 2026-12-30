@@ -1,0 +1,13 @@
+[package]
+name = "canto-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reactive application services, navigation, history, keyed lists and resources"
+
+[dependencies]
+canto-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unicode-segmentation.workspace = true

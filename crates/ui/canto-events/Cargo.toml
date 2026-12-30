@@ -1,0 +1,10 @@
+[package]
+name = "canto-events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Window-event vocabulary and two-phase routing for retained Canto trees"
+
+[dependencies]
+winit.workspace = true

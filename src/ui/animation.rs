@@ -3,25 +3,7 @@ use super::{Duration, Element, Ui};
 use crate::keyframes::Phase;
 use std::{collections::VecDeque, rc::Rc};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AnimationKind {
-    Start,
-    Iteration,
-    End,
-    Cancel,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AnimationEvent {
-    /// Preorder index in [Ui::elements], including anonymous elements.
-    pub index: usize,
-    /// Zero-based position in the element's CSS animation list.
-    pub slot: usize,
-    pub name: String,
-    pub kind: AnimationKind,
-    /// Zero-based cycle. A fractional final cycle retains its own index.
-    pub iteration: u64,
-}
+pub use canto_events::{AnimationEvent, AnimationKind};
 
 const CAPACITY: usize = 256;
 

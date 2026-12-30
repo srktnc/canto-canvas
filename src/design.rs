@@ -7,7 +7,6 @@ use crate::{
     window::Gpu,
 };
 use std::fmt::Write;
-use unicode_segmentation::UnicodeSegmentation;
 
 /// Presets share the same semantic tokens and component class names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -137,55 +136,7 @@ impl Theme {
     }
 }
 
-/// Run rules in order, returning the first failing diagnostic. Empty optional
-/// fields bypass constraints unless Required is present.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Rule {
-    Required,
-    Length { min: usize, max: usize },
-    Range { min: f64, max: f64 },
-    Email,
-}
-pub fn validate(value: &str, rules: &[Rule]) -> Result<(), String> {
-    let s = value.trim();
-    if s.is_empty() {
-        return if rules.contains(&Rule::Required) {
-            Err("Enter a value.".into())
-        } else {
-            Ok(())
-        };
-    }
-    for rule in rules {
-        match *rule {
-            Rule::Required => (),
-            Rule::Length { min, max } => {
-                if !(min..=max).contains(&s.graphemes(true).count()) {
-                    return Err(format!("Use {min} to {max} characters."));
-                }
-            }
-            Rule::Range { min, max } => {
-                if !s
-                    .parse::<f64>()
-                    .is_ok_and(|n| n.is_finite() && (min..=max).contains(&n))
-                {
-                    return Err(format!("Enter a number from {min} to {max}."));
-                }
-            }
-            Rule::Email => {
-                let valid = s.split_once('@').is_some_and(|(user, domain)| {
-                    !user.is_empty()
-                        && !domain.contains('@')
-                        && domain.contains('.')
-                        && domain.split('.').all(|p| !p.is_empty())
-                });
-                if !valid || s.chars().any(char::is_whitespace) {
-                    return Err("Enter an email address.".into());
-                }
-            }
-        }
-    }
-    Ok(())
-}
+pub use canto_runtime::{Rule, validate};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Icon {

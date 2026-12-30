@@ -1,72 +1,19 @@
 //! Input routing for a retained tree. Keep one dispatcher per view.
 //! Register on the empty id to observe the root, even when it has a name.
 use super::{Action, Pointer, Ui};
-use std::collections::HashMap;
-pub use winit::keyboard::{Key, ModifiersState, NamedKey};
+pub use canto_events::{Event, EventKind, EventPhase, Key, ModifiersState, NamedKey};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EventPhase {
-    Capture,
-    Bubble,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum EventKind {
-    PointerDown(f32, f32),
-    PointerMove(f32, f32),
-    PointerUp(f32, f32),
-    PointerCancel,
-    DragStart,
-    Drop { source: String, x: f32, y: f32 },
-    FileDrop(std::path::PathBuf),
-    PointerEnter,
-    PointerLeave,
-    ContextMenu(f32, f32),
-    DoubleClick,
-    Animation(super::animation::AnimationEvent),
-    Resize(f32, f32),
-    Drag { x: f32, y: f32, dx: f32, dy: f32 },
-    Wheel(f32, f32),
-    KeyDown(Key, ModifiersState),
-    KeyUp(Key, ModifiersState),
-    Focus,
-    Blur,
-    Click,
-    Slide(f32),
-    Custom(String, String),
-    Mount,
-    Update,
-    Unmount,
-}
-
-/// Capture walks from root to target. Bubble visits the same nodes in reverse.
-pub struct Event {
-    pub kind: EventKind,
-    pub target: String,
-    pub current_target: String,
-    pub phase: EventPhase,
-    stopped: bool,
-    prevented: bool,
-}
-impl Event {
-    /// Finish listeners on this node, then stop walking the tree.
-    pub fn stop_propagation(&mut self) {
-        self.stopped = true
+impl canto_events::EventTree for Ui {
+    fn event_id(&self, i: usize) -> Option<&str> {
+        self.elements.get(i).map(|e| e.id.as_str())
     }
-    /// Suppress the default behavior of raw pointer, wheel or key input.
-    /// Click, Slide, focus and lifecycle events report completed changes.
-    pub fn prevent_default(&mut self) {
-        self.prevented = true
-    }
-    pub fn default_prevented(&self) -> bool {
-        self.prevented
+    fn parent(&self, i: usize) -> Option<usize> {
+        self.elements.get(i)?.parent
     }
 }
-
-type Listener = (EventPhase, Box<dyn FnMut(&mut Event, &mut Ui)>);
 #[derive(Default)]
 pub struct Events {
-    listeners: HashMap<String, Vec<Listener>>,
+    listeners: canto_events::Listeners<Ui>,
     capture: Option<(usize, f32, f32)>,
     drag_origin: Option<(f32, f32)>,
     dragging: bool,
@@ -94,63 +41,11 @@ impl Events {
         phase: EventPhase,
         f: impl FnMut(&mut Event, &mut Ui) + 'static,
     ) {
-        self.listeners
-            .entry(id.into())
-            .or_default()
-            .push((phase, Box::new(f)));
+        self.listeners.on(id, phase, f);
     }
 
     fn dispatch(&mut self, ui: &mut Ui, target: usize, kind: EventKind) -> bool {
-        if self.listeners.is_empty() {
-            return true;
-        }
-        let Some(element) = ui.elements.get(target) else {
-            return false;
-        };
-        let mut event = Event {
-            kind,
-            target: element.id.clone(),
-            current_target: String::new(),
-            phase: EventPhase::Capture,
-            stopped: false,
-            prevented: false,
-        };
-        let path: Vec<_> =
-            std::iter::successors(Some(target), |&i| ui.elements[i].parent).collect();
-        for phase in [EventPhase::Capture, EventPhase::Bubble] {
-            event.phase = phase;
-            for offset in 0..path.len() {
-                let i = path[if phase == EventPhase::Capture {
-                    path.len() - 1 - offset
-                } else {
-                    offset
-                }];
-                let Some(e) = ui.elements.get(i) else {
-                    return false;
-                };
-                event.current_target.clone_from(&e.id);
-                let id = event.current_target.clone();
-                let mut visit = |id: &str| {
-                    if let Some(handlers) = self.listeners.get_mut(id) {
-                        for (p, f) in handlers {
-                            if *p == phase {
-                                f(&mut event, ui);
-                            }
-                        }
-                    }
-                };
-                if i == 0 {
-                    visit("");
-                }
-                if !id.is_empty() {
-                    visit(&id);
-                }
-                if event.stopped {
-                    return !event.prevented;
-                }
-            }
-        }
-        !event.prevented
+        self.listeners.dispatch(ui, target, kind)
     }
 
     /// Emit a named application event. Returns false on a missing target or veto.
@@ -181,32 +76,12 @@ impl Events {
             if id.is_empty() || other.is_some_and(|prev| ui.same_node(prev, id)) {
                 continue;
             }
-            let Some(listeners) = self.listeners.get_mut(id) else {
-                continue;
+            let kind = if mount {
+                EventKind::Mount
+            } else {
+                EventKind::Unmount
             };
-            let mut event = Event {
-                kind: if mount {
-                    EventKind::Mount
-                } else {
-                    EventKind::Unmount
-                },
-                target: id.clone(),
-                current_target: id.clone(),
-                phase: EventPhase::Capture,
-                stopped: false,
-                prevented: false,
-            };
-            for phase in [EventPhase::Capture, EventPhase::Bubble] {
-                event.phase = phase;
-                for (p, handler) in listeners.iter_mut() {
-                    if *p == phase {
-                        handler(&mut event, ui);
-                    }
-                }
-                if event.stopped {
-                    break;
-                }
-            }
+            self.listeners.local(ui, index, kind);
         }
     }
 

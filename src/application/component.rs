@@ -1,5 +1,5 @@
 //! A mounted view owns its listener and effect lifetimes.
-use super::Context;
+use super::{Context, KeyedList};
 use crate::{
     reactive::{Scope, effect, untracked},
     ui::{
@@ -9,8 +9,6 @@ use crate::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
-    hash::Hash,
     rc::Rc,
 };
 
@@ -74,10 +72,7 @@ impl Component {
     /// Its scope survives moves and is dropped when the element disappears.
     pub fn node_scope(&mut self, id: &str) -> Option<&mut Scope> {
         self.ui.get(id)?;
-        if !self.nodes.rows.contains_key(id) {
-            self.nodes.order.push(id.to_string());
-        }
-        Some(&mut self.nodes.rows.entry(id.to_string()).or_default().0)
+        Some(self.nodes.scope_or_default(id.to_owned()))
     }
 
     /// Track all signals read by `read` and retain only the newest value.
@@ -163,8 +158,8 @@ impl Component {
             let old = std::mem::replace(&mut self.ui, next);
             let retained = self
                 .nodes
-                .order
                 .iter()
+                .map(|(id, _)| id)
                 .filter(|id| old.same_node(&self.ui, id))
                 .cloned()
                 .collect::<Vec<_>>();
@@ -194,54 +189,6 @@ impl Drop for Component {
         self.events
             .child_lifecycle(&mut self.ui, None, EventKind::Unmount);
         self.events.lifecycle(&mut self.ui, EventKind::Unmount);
-    }
-}
-
-/// Reconcile state by stable user key. Row scopes own subscriptions and
-/// cleanup even when rows move. Duplicate keys reject the whole update.
-pub struct KeyedList<K, T> {
-    order: Vec<K>,
-    rows: HashMap<K, (Scope, T)>,
-}
-impl<K, T> Default for KeyedList<K, T> {
-    fn default() -> Self {
-        Self {
-            order: Vec::new(),
-            rows: HashMap::new(),
-        }
-    }
-}
-impl<K: Eq + Hash + Clone, T> KeyedList<K, T> {
-    /// Mount only new keys, then drop removed rows. Returns the conflicting
-    /// key without mounting or unmounting anything on invalid input.
-    pub fn reconcile(
-        &mut self,
-        keys: impl IntoIterator<Item = K>,
-        mut mount: impl FnMut(&K, &mut Scope) -> T,
-    ) -> Result<(), K> {
-        let order: Vec<K> = keys.into_iter().collect();
-        let mut unique = HashSet::with_capacity(order.len());
-        for k in &order {
-            if !unique.insert(k) {
-                return Err(k.clone());
-            }
-        }
-        for k in &order {
-            self.rows.entry(k.clone()).or_insert_with(|| {
-                let mut scope = Scope::default();
-                let row = mount(k, &mut scope);
-                (scope, row)
-            });
-        }
-        self.rows.retain(|k, _| unique.contains(k));
-        self.order = order;
-        Ok(())
-    }
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&K, &T)> {
-        self.order.iter().map(|k| (k, &self.rows[k].1))
-    }
-    pub fn get_mut(&mut self, key: &K) -> Option<&mut T> {
-        self.rows.get_mut(key).map(|(_, row)| row)
     }
 }
 
@@ -285,25 +232,5 @@ mod tests {
             *log.borrow(),
             ["mount", "read", "read", "read", "update", "unmount"]
         );
-    }
-
-    #[test]
-    fn reconciliation_preserves_state_and_cleans_up_once() {
-        let drops = Rc::new(RefCell::new(Vec::new()));
-        let mut rows = KeyedList::default();
-        rows.reconcile([1, 2, 3], |&id, scope| {
-            let trace = drops.clone();
-            scope.on_cleanup(move || trace.borrow_mut().push(id));
-            id
-        })
-        .unwrap();
-        *rows.get_mut(&2).unwrap() = 8;
-        assert_eq!(rows.reconcile([4, 4], |_, _| panic!()), Err(4));
-        assert!(drops.borrow().is_empty());
-        rows.reconcile([2, 1], |_, _| panic!()).unwrap();
-        assert_eq!(rows.iter().map(|(_, v)| *v).collect::<Vec<_>>(), [8, 1]);
-        assert_eq!(*drops.borrow(), [3]);
-        drop(rows);
-        assert_eq!(drops.borrow().len(), 3);
     }
 }

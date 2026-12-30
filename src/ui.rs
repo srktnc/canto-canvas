@@ -40,17 +40,7 @@ pub struct SceneStats {
 }
 use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree, length};
 
-#[derive(PartialEq, Debug)]
-pub enum Action {
-    Click(String),
-    Slide(String, f32),
-}
-#[derive(PartialEq, Debug)]
-pub enum Pointer {
-    Move,
-    Down,
-    Up,
-}
+pub use canto_events::{Action, Pointer};
 pub struct Element {
     pub tag: String,
     pub id: String,
