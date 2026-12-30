@@ -43,4 +43,7 @@ fn main() {
     sample("calendar", || {
         black_box(calendar("c", 2028, 2, Some(29)).unwrap());
     });
+    sample("tabs", || {
+        black_box(tabs("tab", &["Build", "Preview", "Release"], 1));
+    });
 }

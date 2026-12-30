@@ -181,3 +181,69 @@ fn leap_days_and_alignment() {
         0
     );
 }
+
+pub fn tabs(id: &str, labels: &[&str], selected: usize) -> String {
+    use std::fmt::Write;
+    let id = escape(id);
+    let mut out = format!(r#"<Row class="tabs" role="tablist" id="{id}">"#);
+    for (i, label) in labels.iter().enumerate() {
+        write!(
+            out,
+            r#"<Button class="tab" id="{id}-{i}" role="tab" aria-selected="{}">{}</Button>"#,
+            i == selected,
+            escape(label)
+        )
+        .unwrap();
+    }
+    out.push_str("</Row>");
+    out
+}
+pub fn accordion(id: &str, label: &str, details: &str, expanded: bool) -> String {
+    let id = escape(id);
+    let body = if expanded {
+        format!("<Text>{}</Text>", escape(details))
+    } else {
+        String::new()
+    };
+    format!(
+        r#"<Box class="accordion"><Button class="btn ghost" id="{id}" aria-expanded="{expanded}">{}</Button>{body}</Box>"#,
+        escape(label)
+    )
+}
+#[derive(Clone, Copy, Default)]
+pub struct Carousel {
+    pub index: usize,
+}
+impl Carousel {
+    pub fn advance(&mut self, items: usize, back: bool) -> Option<usize> {
+        if items == 0 {
+            self.index = 0;
+            return None;
+        }
+        self.index %= items;
+        self.index = if back {
+            self.index.checked_sub(1).unwrap_or(items - 1)
+        } else {
+            (self.index + 1) % items
+        };
+        Some(self.index)
+    }
+    pub fn view(&self, id: &str, items: &[&str]) -> String {
+        let Some(title) = items.get(self.index) else {
+            return String::new();
+        };
+        format!(
+            r#"<Row class="carousel">{}<Text class="fill">{}</Text>{}</Row>"#,
+            Control::Outline.view(&format!("{id}-prev"), "‹"),
+            escape(title),
+            Control::Outline.view(&format!("{id}-next"), "›")
+        )
+    }
+}
+#[test]
+fn carousel_wraps_and_clears() {
+    let mut c = Carousel::default();
+    assert_eq!(c.advance(3, true), Some(2));
+    assert_eq!(c.advance(0, false), None);
+    assert_eq!(c.index, 0);
+}
