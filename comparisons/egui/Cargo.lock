@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "canto-animation"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-core",
  "cssparser",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "canto-atlas"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-image",
  "canto-math",
@@ -352,14 +352,14 @@ dependencies = [
 
 [[package]]
 name = "canto-behavior"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-math",
 ]
 
 [[package]]
 name = "canto-canvas"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-core",
  "canto-ui",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "canto-clipboard"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "arboard",
  "canto-editor",
@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "canto-codegen"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-parser",
  "roxmltree",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "canto-color-picker"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-paint",
  "canto-primitives",
@@ -394,11 +394,11 @@ dependencies = [
 
 [[package]]
 name = "canto-commands"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "canto-compiler"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-codegen",
  "canto-parser",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "canto-compositor"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-gpu",
  "canto-paint",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "canto-controls"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-behavior",
  "canto-color-picker",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "canto-core"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-math",
  "canto-reactive",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "canto-css"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "cssparser",
  "roxmltree",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "canto-curve-editor"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-animation",
  "canto-paint",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "canto-data-grid"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-core",
  "winit",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "canto-docking"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-core",
  "serde",
@@ -480,14 +480,14 @@ dependencies = [
 
 [[package]]
 name = "canto-editor"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "canto-editor-view"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-clipboard",
  "canto-editor",
@@ -518,21 +518,21 @@ dependencies = [
 
 [[package]]
 name = "canto-events"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "winit",
 ]
 
 [[package]]
 name = "canto-forms"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "canto-gpu"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-rhi",
  "wgpu 31.0.1",
@@ -540,11 +540,11 @@ dependencies = [
 
 [[package]]
 name = "canto-history"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "canto-icons"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-paint",
  "femtovg",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "canto-image"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-vector",
  "image",
@@ -562,21 +562,21 @@ dependencies = [
 
 [[package]]
 name = "canto-ime"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "canto-input"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "winit",
 ]
 
 [[package]]
 name = "canto-layout"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "cssparser",
  "taffy",
@@ -584,11 +584,11 @@ dependencies = [
 
 [[package]]
 name = "canto-math"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "canto-node-graph"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-events",
  "canto-paint",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "canto-paint"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-atlas",
  "canto-core",
@@ -620,32 +620,32 @@ dependencies = [
 
 [[package]]
 name = "canto-parser"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "roxmltree",
 ]
 
 [[package]]
 name = "canto-primitives"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-paint",
 ]
 
 [[package]]
 name = "canto-reactive"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "canto-render"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "wgpu 31.0.1",
 ]
 
 [[package]]
 name = "canto-rhi"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "pollster",
  "wgpu 31.0.1",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "canto-rjx"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-compiler",
  "canto-parser",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "canto-runtime"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-core",
  "canto-forms",
@@ -673,11 +673,11 @@ dependencies = [
 
 [[package]]
 name = "canto-shadcn"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "canto-shader"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-gpu",
  "canto-paint",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "canto-style"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-css",
  "color",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "canto-syntax"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "femtovg",
  "unicode-segmentation",
@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "canto-text"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-vector",
  "femtovg",
@@ -714,25 +714,25 @@ dependencies = [
 
 [[package]]
 name = "canto-theme"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-tokens",
 ]
 
 [[package]]
 name = "canto-tokens"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "canto-tree"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-math",
 ]
 
 [[package]]
 name = "canto-tree-view"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-core",
  "winit",
@@ -740,7 +740,7 @@ dependencies = [
 
 [[package]]
 name = "canto-ui"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "arboard",
  "canto-animation",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "canto-vector"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "resvg",
  "rustybuzz",
@@ -795,11 +795,11 @@ dependencies = [
 
 [[package]]
 name = "canto-virtual-list"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "canto-widgets"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-data-grid",
  "canto-docking",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "canto-window"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "canto-gpu",
  "wasm-bindgen",

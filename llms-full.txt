@@ -25,7 +25,7 @@ Run canto schema before choosing properties. Use canto check app.ui style.css --
 
 Use canto recipe mixer for a self-contained example. Run canto interact with view, stylesheet and steps paths followed by --props and a JSON path. Use canto compare with two PNG paths to enforce visual parity. For in-memory tools, see the [MCP guide](docs/portable.md#inline-ai-tools).
 
-## CLI 1.0.0-rc.2
+## CLI 1.0.0-rc.3
 
 ```text
 Canto Canvas
@@ -619,6 +619,6 @@ for application-owned rendering.
     "light",
     "minimal"
   ],
-  "version": "1.0.0-rc.2"
+  "version": "1.0.0-rc.3"
 }
 ```

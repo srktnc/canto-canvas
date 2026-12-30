@@ -1,7 +1,7 @@
 # Canto Canvas
 
 [![Desktop checks](https://github.com/srktnc/canto-canvas/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/srktnc/canto-canvas/actions/workflows/verify.yml)
-[![Release candidate](https://img.shields.io/badge/release-1.0.0--rc.2-c5afff)](https://github.com/srktnc/canto-canvas/releases/tag/v1.0.0-rc.2)
+[![Release candidate](https://img.shields.io/badge/release-1.0.0--rc.3-c5afff)](https://crates.io/crates/canto-canvas/1.0.0-rc.3)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
 [Developer guide](https://srktnc.github.io/canto-canvas/) · [CSS reference](CSS_SUPPORT.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
@@ -34,7 +34,7 @@ See the [workspace map](docs/workspace.md) for package boundaries, optional feat
 
 ## Run from source
 
-Use stable Rust and a desktop GPU with a wgpu-compatible driver. The release candidate is available from GitHub. The project has been exercised on Apple silicon macOS. See [verification and platform limits](docs/release.md) before using it in production.
+Use stable Rust and a desktop GPU with a wgpu-compatible driver. The project has been exercised on Apple silicon macOS. See [verification and platform limits](docs/release.md) before using it in production.
 
 ```sh
 git clone https://github.com/srktnc/canto-canvas.git
@@ -42,11 +42,11 @@ cd canto-canvas
 cargo run --locked --release --bin canto-canvas
 ```
 
-To add the engine to an existing Cargo project, pin the Git tag in your dependencies.
+To add the engine to an existing Cargo project, pin the release candidate in your dependencies.
 
 ```toml
 [dependencies]
-canto-canvas = { git = "https://github.com/srktnc/canto-canvas.git", tag = "v1.0.0-rc.2" }
+canto-canvas = "=1.0.0-rc.3"
 ```
 
 ## Try the development branch

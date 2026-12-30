@@ -65,7 +65,7 @@ exclude = ["comparisons/egui", "integrations", "bindings"]
 resolver = "3"
 
 [workspace.package]
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 license = "MIT OR Apache-2.0"
 edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
@@ -76,62 +76,62 @@ accesskit_winit = { version="0.34.3" }
 arboard = { version="3.7", default-features=false }
 base64 = "0.22.1"
 bytemuck = "1"
-canto-accessibility = { path = "crates/ui/canto-accessibility", version = "=1.0.0-rc.2" }
-canto-animation = { path = "crates/ui/canto-animation", version = "=1.0.0-rc.2" }
-canto-atlas = { path = "crates/graphics/canto-atlas", version = "=1.0.0-rc.2" }
-canto-audio = { path = "crates/extensions/canto-audio", version = "=1.0.0-rc.2" }
-canto-behavior = { path = "crates/ui/canto-behavior", version = "=1.0.0-rc.2" }
-canto-canvas = {path=".",version="=1.0.0-rc.2"}
-canto-clipboard = { path = "crates/platform/canto-clipboard", version = "=1.0.0-rc.2" }
-canto-codegen = { path = "crates/language/canto-codegen", version = "=1.0.0-rc.2" }
-canto-color-picker = { path = "crates/components/canto-color-picker", version = "=1.0.0-rc.2" }
-canto-commands = { path = "crates/foundation/canto-commands", version = "=1.0.0-rc.2" }
-canto-compiler = { path = "crates/language/canto-compiler", version = "=1.0.0-rc.2" }
-canto-compositor = { path = "crates/graphics/canto-compositor", version = "=1.0.0-rc.2" }
-canto-controls = { path = "crates/components/canto-controls", version = "=1.0.0-rc.2" }
-canto-core = { path = "crates/foundation/canto-core", version = "=1.0.0-rc.2" }
-canto-css = { path = "crates/ui/canto-css", version = "=1.0.0-rc.2" }
-canto-curve-editor = { path = "crates/components/canto-curve-editor", version = "=1.0.0-rc.2" }
-canto-data-grid = { path = "crates/components/canto-data-grid", version = "=1.0.0-rc.2" }
-canto-desktop = { path = "crates/platform/canto-desktop", version = "=1.0.0-rc.2" }
-canto-docking = { path = "crates/components/canto-docking", version = "=1.0.0-rc.2" }
-canto-editor = { path = "crates/extensions/canto-editor", version = "=1.0.0-rc.2" }
-canto-editor-view = { path = "crates/extensions/canto-editor-view", version = "=1.0.0-rc.2" }
-canto-events = { path = "crates/ui/canto-events", version = "=1.0.0-rc.2" }
-canto-forms = { path = "crates/components/canto-forms", version = "=1.0.0-rc.2" }
-canto-gpu = { path = "crates/graphics/canto-gpu", version = "=1.0.0-rc.2" }
-canto-history = { path = "crates/foundation/canto-history", version = "=1.0.0-rc.2" }
-canto-icons = { path = "crates/design/canto-icons", version = "=1.0.0-rc.2" }
-canto-image = { path = "crates/graphics/canto-image", version = "=1.0.0-rc.2" }
-canto-ime = { path = "crates/platform/canto-ime", version = "=1.0.0-rc.2" }
-canto-input = { path = "crates/platform/canto-input", version = "=1.0.0-rc.2" }
-canto-layout = { path = "crates/ui/canto-layout", version = "=1.0.0-rc.2" }
-canto-lsp = { path = "crates/language/canto-lsp", version = "=1.0.0-rc.2" }
-canto-math = { path = "crates/foundation/canto-math", version = "=1.0.0-rc.2" }
-canto-node-graph = { path = "crates/components/canto-node-graph", version = "=1.0.0-rc.2" }
-canto-paint = { path = "crates/graphics/canto-paint", version = "=1.0.0-rc.2" }
-canto-parser = { path = "crates/language/canto-parser", version = "=1.0.0-rc.2" }
-canto-primitives = { path = "crates/components/canto-primitives", version = "=1.0.0-rc.2" }
-canto-reactive = { path = "crates/foundation/canto-reactive", version = "=1.0.0-rc.2" }
-canto-render = { path = "crates/graphics/canto-render", version = "=1.0.0-rc.2" }
-canto-rhi = { path = "crates/graphics/canto-rhi", version = "=1.0.0-rc.2" }
-canto-rjx = { path = "crates/language/canto-rjx", version = "=1.0.0-rc.2" }
-canto-runtime = { path = "crates/ui/canto-runtime", version = "=1.0.0-rc.2" }
-canto-shadcn = { path = "crates/design/canto-shadcn", version = "=1.0.0-rc.2" }
-canto-shader = { path = "crates/graphics/canto-shader", version = "=1.0.0-rc.2" }
-canto-style = { path = "crates/ui/canto-style", version = "=1.0.0-rc.2" }
-canto-syntax = { path = "crates/extensions/canto-syntax", version = "=1.0.0-rc.2" }
-canto-terminal = { path = "crates/extensions/canto-terminal", version = "=1.0.0-rc.2" }
-canto-text = { path = "crates/graphics/canto-text", version = "=1.0.0-rc.2" }
-canto-theme = { path = "crates/ui/canto-theme", version = "=1.0.0-rc.2" }
-canto-tokens = { path = "crates/design/canto-tokens", version = "=1.0.0-rc.2" }
-canto-tree = { path = "crates/ui/canto-tree", version = "=1.0.0-rc.2" }
-canto-tree-view = { path = "crates/components/canto-tree-view", version = "=1.0.0-rc.2" }
-canto-ui = { default-features = false, path = "crates/ui/canto-ui", version = "=1.0.0-rc.2" }
-canto-vector = { path = "crates/graphics/canto-vector", version = "=1.0.0-rc.2" }
-canto-virtual-list = { path = "crates/foundation/canto-virtual-list", version = "=1.0.0-rc.2" }
-canto-widgets = { path = "crates/ui/canto-widgets", version = "=1.0.0-rc.2" }
-canto-window = { path = "crates/platform/canto-window", version = "=1.0.0-rc.2" }
+canto-accessibility = { path = "crates/ui/canto-accessibility", version = "=1.0.0-rc.3" }
+canto-animation = { path = "crates/ui/canto-animation", version = "=1.0.0-rc.3" }
+canto-atlas = { path = "crates/graphics/canto-atlas", version = "=1.0.0-rc.3" }
+canto-audio = { path = "crates/extensions/canto-audio", version = "=1.0.0-rc.3" }
+canto-behavior = { path = "crates/ui/canto-behavior", version = "=1.0.0-rc.3" }
+canto-canvas = {path=".",version="=1.0.0-rc.3"}
+canto-clipboard = { path = "crates/platform/canto-clipboard", version = "=1.0.0-rc.3" }
+canto-codegen = { path = "crates/language/canto-codegen", version = "=1.0.0-rc.3" }
+canto-color-picker = { path = "crates/components/canto-color-picker", version = "=1.0.0-rc.3" }
+canto-commands = { path = "crates/foundation/canto-commands", version = "=1.0.0-rc.3" }
+canto-compiler = { path = "crates/language/canto-compiler", version = "=1.0.0-rc.3" }
+canto-compositor = { path = "crates/graphics/canto-compositor", version = "=1.0.0-rc.3" }
+canto-controls = { path = "crates/components/canto-controls", version = "=1.0.0-rc.3" }
+canto-core = { path = "crates/foundation/canto-core", version = "=1.0.0-rc.3" }
+canto-css = { path = "crates/ui/canto-css", version = "=1.0.0-rc.3" }
+canto-curve-editor = { path = "crates/components/canto-curve-editor", version = "=1.0.0-rc.3" }
+canto-data-grid = { path = "crates/components/canto-data-grid", version = "=1.0.0-rc.3" }
+canto-desktop = { path = "crates/platform/canto-desktop", version = "=1.0.0-rc.3" }
+canto-docking = { path = "crates/components/canto-docking", version = "=1.0.0-rc.3" }
+canto-editor = { path = "crates/extensions/canto-editor", version = "=1.0.0-rc.3" }
+canto-editor-view = { path = "crates/extensions/canto-editor-view", version = "=1.0.0-rc.3" }
+canto-events = { path = "crates/ui/canto-events", version = "=1.0.0-rc.3" }
+canto-forms = { path = "crates/components/canto-forms", version = "=1.0.0-rc.3" }
+canto-gpu = { path = "crates/graphics/canto-gpu", version = "=1.0.0-rc.3" }
+canto-history = { path = "crates/foundation/canto-history", version = "=1.0.0-rc.3" }
+canto-icons = { path = "crates/design/canto-icons", version = "=1.0.0-rc.3" }
+canto-image = { path = "crates/graphics/canto-image", version = "=1.0.0-rc.3" }
+canto-ime = { path = "crates/platform/canto-ime", version = "=1.0.0-rc.3" }
+canto-input = { path = "crates/platform/canto-input", version = "=1.0.0-rc.3" }
+canto-layout = { path = "crates/ui/canto-layout", version = "=1.0.0-rc.3" }
+canto-lsp = { path = "crates/language/canto-lsp", version = "=1.0.0-rc.3" }
+canto-math = { path = "crates/foundation/canto-math", version = "=1.0.0-rc.3" }
+canto-node-graph = { path = "crates/components/canto-node-graph", version = "=1.0.0-rc.3" }
+canto-paint = { path = "crates/graphics/canto-paint", version = "=1.0.0-rc.3" }
+canto-parser = { path = "crates/language/canto-parser", version = "=1.0.0-rc.3" }
+canto-primitives = { path = "crates/components/canto-primitives", version = "=1.0.0-rc.3" }
+canto-reactive = { path = "crates/foundation/canto-reactive", version = "=1.0.0-rc.3" }
+canto-render = { path = "crates/graphics/canto-render", version = "=1.0.0-rc.3" }
+canto-rhi = { path = "crates/graphics/canto-rhi", version = "=1.0.0-rc.3" }
+canto-rjx = { path = "crates/language/canto-rjx", version = "=1.0.0-rc.3" }
+canto-runtime = { path = "crates/ui/canto-runtime", version = "=1.0.0-rc.3" }
+canto-shadcn = { path = "crates/design/canto-shadcn", version = "=1.0.0-rc.3" }
+canto-shader = { path = "crates/graphics/canto-shader", version = "=1.0.0-rc.3" }
+canto-style = { path = "crates/ui/canto-style", version = "=1.0.0-rc.3" }
+canto-syntax = { path = "crates/extensions/canto-syntax", version = "=1.0.0-rc.3" }
+canto-terminal = { path = "crates/extensions/canto-terminal", version = "=1.0.0-rc.3" }
+canto-text = { path = "crates/graphics/canto-text", version = "=1.0.0-rc.3" }
+canto-theme = { path = "crates/ui/canto-theme", version = "=1.0.0-rc.3" }
+canto-tokens = { path = "crates/design/canto-tokens", version = "=1.0.0-rc.3" }
+canto-tree = { path = "crates/ui/canto-tree", version = "=1.0.0-rc.3" }
+canto-tree-view = { path = "crates/components/canto-tree-view", version = "=1.0.0-rc.3" }
+canto-ui = { default-features = false, path = "crates/ui/canto-ui", version = "=1.0.0-rc.3" }
+canto-vector = { path = "crates/graphics/canto-vector", version = "=1.0.0-rc.3" }
+canto-virtual-list = { path = "crates/foundation/canto-virtual-list", version = "=1.0.0-rc.3" }
+canto-widgets = { path = "crates/ui/canto-widgets", version = "=1.0.0-rc.3" }
+canto-window = { path = "crates/platform/canto-window", version = "=1.0.0-rc.3" }
 color = "0.3"
 cssparser = "0.38"
 femtovg = { version = "0.29.1", default-features = false, features = ["textlayout"] }

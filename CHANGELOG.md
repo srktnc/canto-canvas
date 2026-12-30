@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.3
 
 - Add a native application builder, routed events, accessibility metadata and reactive component scopes.
 - Add runtime CSS edits, optional declaration diagnostics, incremental layout counters and conformance tests.
