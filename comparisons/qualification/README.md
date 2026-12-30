@@ -20,3 +20,15 @@ and 1104/2016 µs with it. Neither measures physical input or monitor scanout.
 CPU includes submission. Fence time includes host scheduling. The isolated
 box probe (`--features profiling --example profile -- --timestamps`) returned
 79 valid pairs out of 120 on Metal, insufficient for GPU percentiles.
+
+## Editor resource cycling
+
+Run `cargo build --release --locked -p canto-canvas --features profiling --example editor_soak`
+and `/usr/bin/time -l target/release/examples/editor_soak 60`. In the
+[60-cycle sample](soak.csv) four 10,000-line editors scroll and edit together
+for 120 frames, then two empty frames allow recycling. The process reached
+85,884,928 bytes peak RSS. After each drop the backend reported 8 buffers
+and 2 textures. Known editor RGBA8 storage totals 3,932,160 bytes while
+active. This excludes driver allocations and other textures. Rust allocator
+calls include all threads and default reallocations. These counters do not
+estimate total VRAM or rule out long-term leaks.
