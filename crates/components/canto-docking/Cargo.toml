@@ -1,0 +1,12 @@
+[package]
+name = "canto-docking"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Serializable workspace, split geometry and multi-window dock transfers"
+
+[dependencies]
+canto-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

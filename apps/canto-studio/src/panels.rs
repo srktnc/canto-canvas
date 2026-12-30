@@ -870,6 +870,7 @@ impl Studio {
         let status = draft
             .error
             .as_deref()
+            .or(draft.review.as_deref())
             .unwrap_or("View and styles are valid");
         let ink = if valid { "75dbb4" } else { "ff9e83" };
         c.dot(26., r.h - 35., 4., Color::hex(ink));

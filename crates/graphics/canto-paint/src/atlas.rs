@@ -1,7 +1,7 @@
 //! Equal-cell icon atlas. Decode independent images off the rendering thread,
 //! copy their edge texels into gutters, then upload once to the host canvas.
 use super::{Canvas, Paint, Rect};
-use resvg::tiny_skia::Pixmap;
+use canto_atlas::AtlasPage;
 
 pub struct Atlas {
     image: femtovg::ImageId,
@@ -11,74 +11,12 @@ pub struct Atlas {
 
 impl Atlas {
     pub fn load(canvas: &mut Canvas, items: &[&[u8]]) -> Result<Self, String> {
-        if items.is_empty() || items.len() > 1024 {
-            return Err("expected 1–1024 sprite images".into());
-        }
-        // Borrow payloads during construction only. Full slice equality disambiguates hash collisions.
-        let mut indices = std::collections::HashMap::with_capacity(items.len());
-        let mut unique = Vec::with_capacity(items.len());
-        let mut mapping = Vec::with_capacity(items.len());
-        for &item in items {
-            if item.len() > 64 * 1024 * 1024 {
-                return Err("encoded image exceeds budget".into());
-            }
-            let index = *indices.entry(item).or_insert_with(|| {
-                unique.push(item);
-                unique.len() - 1
-            });
-            mapping.push(index);
-        }
-        let items = &unique;
-        let workers = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(4);
-        let mut maps = vec![];
-        std::thread::scope(|scope| -> Result<(), String> {
-            let handles: Vec<_> = items
-                .chunks(items.len().div_ceil(workers))
-                .map(|chunk| {
-                    scope.spawn(move || {
-                        chunk
-                            .iter()
-                            .map(|data| super::decode(data))
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-                })
-                .collect();
-            for handle in handles {
-                maps.extend(handle.join().map_err(|_| "image worker failed")??)
-            }
-            Ok(())
-        })?;
-        let cols = (maps.len() as f64).sqrt().ceil() as u32;
-        let rows = (maps.len() as u32).div_ceil(cols);
-        let cw = maps.iter().map(Pixmap::width).max().unwrap() + 2;
-        let ch = maps.iter().map(Pixmap::height).max().unwrap() + 2;
-        let w = cw * cols;
-        let h = ch * rows;
-        if w.max(h) > canvas.device.limits().max_texture_dimension_2d
-            || u64::from(w) * u64::from(h) > 16_777_216
-        {
-            return Err("sprite atlas exceeds texture budget".into());
-        }
-        let mut page = Pixmap::new(w, h).ok_or("invalid atlas size")?;
-        let mut cells = Vec::with_capacity(maps.len());
-        for (i, m) in maps.iter().enumerate() {
-            let x = i as u32 % cols * cw;
-            let y = i as u32 / cols * ch;
-            copy_gutter(&mut page, m, x, y);
-            cells.push(Rect::new(
-                (x + 1) as f32,
-                (y + 1) as f32,
-                m.width() as f32,
-                m.height() as f32,
-            ))
-        }
-        let image = canvas.upload(&page)?;
+        let AtlasPage { pixels, cells } =
+            AtlasPage::pack(items, canvas.device.limits().max_texture_dimension_2d)?;
         Ok(Self {
-            image,
-            size: (w as f32, h as f32),
-            cells: mapping.into_iter().map(|i| cells[i]).collect(),
+            image: canvas.upload(&pixels)?,
+            size: (pixels.width() as f32, pixels.height() as f32),
+            cells,
         })
     }
     pub fn paint(&self, i: usize, r: Rect, alpha: f32) -> Option<Paint> {
@@ -151,46 +89,9 @@ impl Atlas {
     }
 }
 
-fn copy_gutter(page: &mut Pixmap, m: &Pixmap, x: u32, y: u32) {
-    let stride = page.width() as usize;
-    let width = m.width() as usize;
-    let rows = m.pixels();
-    let dst = page.pixels_mut();
-    for dy in 0..m.height() + 2 {
-        let src = dy.saturating_sub(1).min(m.height() - 1) as usize * width;
-        let start = (y + dy) as usize * stride + x as usize;
-        dst[start] = rows[src];
-        dst[start + 1..start + 1 + width].copy_from_slice(&rows[src..src + width]);
-        dst[start + 1 + width] = rows[src + width - 1];
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn gutters_copy_corners_and_preserve_neighbors() {
-        let mut page = Pixmap::new(7, 6).unwrap();
-        let mut map = Pixmap::new(2, 2).unwrap();
-        for (i, p) in map.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            p[3] = i as u8 + 1
-        }
-        copy_gutter(&mut page, &map, 1, 1);
-        let rows: Vec<Vec<_>> = page
-            .pixels()
-            .as_chunks::<7>()
-            .0
-            .iter()
-            .map(|row| row.iter().map(|p| p.alpha()).collect())
-            .collect();
-        assert_eq!(rows[0], [0; 7]);
-        assert_eq!(rows[1], [0, 1, 1, 2, 2, 0, 0]);
-        assert_eq!(rows[2], rows[1]);
-        assert_eq!(rows[3], [0, 3, 3, 4, 4, 0, 0]);
-        assert_eq!(rows[4], rows[3]);
-        assert_eq!(rows[5], [0; 7]);
-    }
-
     #[test]
     #[ignore = "requires a GPU"]
     fn svg_duplicates_batch_in_paint_order() {

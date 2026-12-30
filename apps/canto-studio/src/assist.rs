@@ -69,8 +69,47 @@ impl Project {
         }
         Ok(project)
     }
-    pub fn describe(&self) -> Result<String, String> {
-        serde_json::to_string_pretty(&serde_json::json!({"version":1,"time_unit":"centisecond","project":self.named()?,"operations":["text","fill","opacity","geometry","visible","key","add"]})).map_err(|e|e.to_string())
+    fn changes(&self, original: &Project) -> Result<Vec<serde_json::Value>, String> {
+        let original = original.named()?;
+        let mut edits = vec![];
+        for layer in &self.layers {
+            let Some(old) = original.layers.iter().find(|l| l.id == layer.id) else {
+                edits.push(serde_json::json!({"id":layer.id,"added":layer}));
+                continue;
+            };
+            let before = serde_json::json!(old);
+            let after = serde_json::json!(layer);
+            let mut fields = serde_json::Map::new();
+            for key in before
+                .as_object()
+                .unwrap()
+                .keys()
+                .chain(after.as_object().unwrap().keys())
+            {
+                if before[key] != after[key] {
+                    fields.insert(
+                        key.clone(),
+                        serde_json::json!({"before":before[key],"after":after[key]}),
+                    );
+                }
+            }
+            if !fields.is_empty() {
+                edits.push(serde_json::json!({"id":layer.id,"fields":fields}));
+            }
+        }
+        Ok(edits)
+    }
+    pub fn describe(&self, patch: Option<&Path>) -> Result<String, String> {
+        let next = match patch {
+            Some(file) => self.patched(file)?,
+            None => self.named()?,
+        };
+        let mut result = serde_json::json!({"version":1,"time_unit":"centisecond","project":next,"operations":["text","fill","opacity","geometry","visible","key","add"]});
+        if patch.is_some() {
+            result["changes"] = serde_json::Value::Array(next.changes(self)?);
+            result["validatedBoards"] = serde_json::json!(next.boards);
+        }
+        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
     }
     fn edit(&mut self, op: Edit) -> Result<(), String> {
         let find = |id: &str| {
@@ -162,7 +201,15 @@ impl Project {
                 .map_err(|e| format!("edit {}: {e}", i + 1))?;
         }
         next.reflow();
-        next.view()?;
+        let mut preview = next.view()?;
+        for &[width, height] in &next.boards[1..] {
+            preview
+                .try_layout(width.into(), height.into())
+                .map_err(|error| format!("{width}x{height}: {error}"))?;
+        }
+        if next.changes(self)?.is_empty() {
+            return Err("patch makes no changes".into());
+        }
         let (xml, css) = next.source();
         Project::from_sources(&xml, &css)?;
         Ok(next)
@@ -177,7 +224,15 @@ impl Project {
 impl Studio {
     pub fn review_patch(&mut self, path: &Path) -> Result<(), String> {
         let project = self.project.patched(path)?;
-        let draft = draft::Draft::new(&project)?;
+        let mut draft = draft::Draft::new(&project)?;
+        let changes = project.changes(&self.project)?;
+        let first = changes[0]["id"].as_str().ok_or("missing patch target")?;
+        draft.reveal(first);
+        draft.review = Some(format!(
+            "Patch preview · {} layer(s) changed · {} board(s) checked · First change: {first}",
+            changes.len(),
+            project.boards.len()
+        ));
         self.playing = None;
         self.drag = None;
         self.draft = Some(draft);
@@ -205,4 +260,44 @@ fn complete_patch_is_atomic_and_round_trips() {
     assert_eq!(s.project.source(), project.source());
     s.restore(true);
     assert_eq!(s.project.source(), before);
+}
+
+#[test]
+fn review_reports_exact_changes_and_undo_is_a_single_step() {
+    let mut s = Studio::new();
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes/Evening.patch.json");
+    let before = s.project.source();
+    let report: serde_json::Value =
+        serde_json::from_str(&s.project.describe(Some(&file)).unwrap()).unwrap();
+    assert_eq!(
+        report["validatedBoards"].as_array().unwrap().len(),
+        s.project.boards.len()
+    );
+    let changes = report["changes"].as_array().unwrap();
+    assert!(
+        changes
+            .iter()
+            .any(|e| e["id"] == "clock" && e["added"]["text"] == "22:04")
+    );
+    assert!(
+        changes
+            .iter()
+            .any(|e| e["fields"]["text"]["after"] == "Nightfall")
+    );
+    assert!(
+        s.project
+            .propose(r#"[{"op":"opacity","id":"layer0","value":1.0}]"#)
+            .is_err()
+    );
+    s.review_patch(&file).unwrap();
+    assert_eq!(before, s.project.source());
+    assert!(s.draft.as_ref().unwrap().review.is_some());
+    s.apply_source();
+    let after = s.project.source();
+    assert_ne!(before, after);
+    assert_eq!(s.undo.len(), 1);
+    s.restore(true);
+    assert_eq!(before, s.project.source());
+    s.restore(false);
+    assert_eq!(after, s.project.source());
 }

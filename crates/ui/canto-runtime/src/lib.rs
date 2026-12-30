@@ -4,66 +4,15 @@ use canto_core::reactive::{Effect, Scope, Signal, effect, signal};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     any::{Any, TypeId},
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, HashMap},
     fs,
     io::{self, Write},
     path::Path,
     sync::mpsc,
 };
 use std::{collections::HashSet, hash::Hash};
-use unicode_segmentation::UnicodeSegmentation;
 
-/// Bounded snapshot history. A new edit after undo discards the redo branch.
-pub struct History<T> {
-    past: VecDeque<T>,
-    current: T,
-    future: Vec<T>,
-    limit: usize,
-}
-impl<T> History<T> {
-    pub fn new(initial: T, limit: usize) -> Self {
-        Self {
-            past: VecDeque::new(),
-            current: initial,
-            future: vec![],
-            limit,
-        }
-    }
-    pub fn current(&self) -> &T {
-        &self.current
-    }
-    pub fn push(&mut self, next: T) -> bool
-    where
-        T: PartialEq,
-    {
-        if self.current == next {
-            return false;
-        }
-        self.future.clear();
-        self.past
-            .push_back(std::mem::replace(&mut self.current, next));
-        if self.past.len() > self.limit {
-            self.past.pop_front();
-        }
-        true
-    }
-    pub fn undo(&mut self) -> bool {
-        let Some(previous) = self.past.pop_back() else {
-            return false;
-        };
-        self.future
-            .push(std::mem::replace(&mut self.current, previous));
-        true
-    }
-    pub fn redo(&mut self) -> bool {
-        let Some(next) = self.future.pop() else {
-            return false;
-        };
-        self.past
-            .push_back(std::mem::replace(&mut self.current, next));
-        true
-    }
-}
+pub use canto_history::History;
 
 /// A matched page plus all the registered layouts along its route.
 #[derive(Debug, PartialEq)]
@@ -353,65 +302,7 @@ impl<K: Eq + Hash + Clone, T> KeyedList<K, T> {
     }
 }
 
-/// Run rules in order, returning the first failing diagnostic. Empty optional
-/// fields bypass constraints unless Required is present.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Rule {
-    Required,
-    Length { min: usize, max: usize },
-    Range { min: f64, max: f64 },
-    Email,
-}
-pub fn validate(value: &str, rules: &[Rule]) -> Result<(), String> {
-    let s = value.trim();
-    if s.is_empty() {
-        return if rules.contains(&Rule::Required) {
-            Err("Enter a value.".into())
-        } else {
-            Ok(())
-        };
-    }
-    for rule in rules {
-        match *rule {
-            Rule::Required => (),
-            Rule::Length { min, max } => {
-                if !(min..=max).contains(&s.graphemes(true).count()) {
-                    return Err(format!("Use {min} to {max} characters."));
-                }
-            }
-            Rule::Range { min, max } => {
-                if !s
-                    .parse::<f64>()
-                    .is_ok_and(|n| n.is_finite() && (min..=max).contains(&n))
-                {
-                    return Err(format!("Enter a number from {min} to {max}."));
-                }
-            }
-            Rule::Email => {
-                let valid = s.split_once('@').is_some_and(|(user, domain)| {
-                    !user.is_empty()
-                        && !domain.contains('@')
-                        && domain.contains('.')
-                        && domain.split('.').all(|p| !p.is_empty())
-                });
-                if !valid || s.chars().any(char::is_whitespace) {
-                    return Err("Enter an email address.".into());
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Return every invalid field, keyed by its control ID.
-pub fn validate_form<'a>(
-    fields: impl IntoIterator<Item = (&'a str, &'a str, &'a [Rule])>,
-) -> BTreeMap<&'a str, String> {
-    fields
-        .into_iter()
-        .filter_map(|(id, value, rules)| validate(value, rules).err().map(|error| (id, error)))
-        .collect()
-}
+pub use canto_forms::{Rule, validate, validate_form};
 
 /// Lookup order is exact locale, primary language, default locale, key.
 #[derive(Default)]

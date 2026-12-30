@@ -4,6 +4,8 @@
 //! `frame.controls`. Pass trusted WGSL supplied by the application.
 
 mod material;
+mod plane_map;
+pub use plane_map::{MappedPlane, PlaneMap};
 mod tracks;
 mod viewport3d;
 use canto_gpu::Gpu;
@@ -83,6 +85,10 @@ impl Shader {
         format: wgpu::TextureFormat,
         source: &wgpu::Texture,
     ) -> Result<Self, String> {
+        Self::validate_source(source)?;
+        Self::compile(gpu, wgsl, format, Some(source))
+    }
+    fn validate_source(source: &wgpu::Texture) -> Result<(), String> {
         if !matches!(
             source.format(),
             wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba16Float
@@ -95,7 +101,7 @@ impl Shader {
         {
             return Err("expected a sampleable RGBA8 or RGBA16Float 2D texture".into());
         }
-        Self::compile(gpu, wgsl, format, Some(source))
+        Ok(())
     }
     /// Replace a trusted material atomically. A failed reload leaves the last
     /// valid pipeline and its source binding intact.

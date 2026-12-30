@@ -7,6 +7,8 @@ repository.workspace = true
 description = "Canto data grids, file browsing and dockable workspace models"
 
 [dependencies]
+canto-docking.workspace = true
+canto-data-grid.workspace = true
+
+[dev-dependencies]
 canto-core.workspace = true
-serde.workspace = true
-serde_json.workspace = true

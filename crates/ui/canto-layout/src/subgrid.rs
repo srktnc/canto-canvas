@@ -117,3 +117,125 @@ pub fn resolve_subgrid(
     }
     Some(style)
 }
+
+/// Transfer definite contributions of single-track subgrid items back to an
+/// explicit parent track. Repeated, implicit and multi-span tracks retain the
+/// regular placement algorithm. Values are recomputed from authored inputs.
+pub fn intrinsic_tracks(
+    tree: &TaffyTree<usize>,
+    parent: NodeId,
+    flow: impl Fn(usize) -> Flow,
+) -> Option<Style> {
+    let DetailedLayoutInfo::Grid(grid) = tree.detailed_layout_info(parent) else {
+        return None;
+    };
+    let mut result = tree.style(parent).unwrap().clone();
+    let mut changed = false;
+    let mut column_min = vec![0f32; result.grid_template_columns.len()];
+    let mut row_min = vec![0f32; result.grid_template_rows.len()];
+    let in_flow = |node: &NodeId| {
+        let s = tree.style(*node).unwrap();
+        s.display != Display::None && !s.position.is_out_of_flow()
+    };
+    for (node, area) in tree
+        .children(parent)
+        .unwrap()
+        .into_iter()
+        .filter(in_flow)
+        .zip(&grid.items)
+    {
+        let sub = flow(*tree.get_node_context(node).unwrap());
+        if !(sub.subgrid_rows || sub.subgrid_columns) {
+            continue;
+        }
+        let DetailedLayoutInfo::Grid(inner) = tree.detailed_layout_info(node) else {
+            continue;
+        };
+        for columns in [true, false] {
+            let (start, end, tracks, outer, enabled) = if columns {
+                (
+                    area.column_start,
+                    area.column_end,
+                    &mut result.grid_template_columns,
+                    &grid.columns,
+                    sub.subgrid_columns,
+                )
+            } else {
+                (
+                    area.row_start,
+                    area.row_end,
+                    &mut result.grid_template_rows,
+                    &grid.rows,
+                    sub.subgrid_rows,
+                )
+            };
+            if !enabled
+                || outer.negative_implicit_tracks != 0
+                || tracks
+                    .iter()
+                    .any(|t| matches!(t, GridTemplateComponent::Repeat(_)))
+            {
+                continue;
+            }
+            let flip = columns && result.direction != tree.style(node).unwrap().direction;
+            let span = usize::from(end - start);
+            let minima = if columns {
+                &mut column_min
+            } else {
+                &mut row_min
+            };
+            for (cell, placement) in tree
+                .children(node)
+                .unwrap()
+                .into_iter()
+                .filter(in_flow)
+                .zip(&inner.items)
+            {
+                let style = tree.style(cell).unwrap();
+                let size = tree.unrounded_layout(cell).size;
+                let (a, b, dim, used) = if columns {
+                    (
+                        placement.column_start,
+                        placement.column_end,
+                        style.size.width,
+                        size.width,
+                    )
+                } else {
+                    (
+                        placement.row_start,
+                        placement.row_end,
+                        style.size.height,
+                        size.height,
+                    )
+                };
+                if b - a != 1 || usize::from(a) > span || dim.is_auto() {
+                    continue;
+                }
+                let axis = if flip {
+                    span - usize::from(a)
+                } else {
+                    usize::from(a) - 1
+                };
+                if let Some(value) = minima.get_mut(usize::from(start) - 1 + axis) {
+                    *value = value.max(used);
+                }
+            }
+        }
+    }
+    for (tracks, minima, outer) in [
+        (&mut result.grid_template_columns, column_min, &grid.columns),
+        (&mut result.grid_template_rows, row_min, &grid.rows),
+    ] {
+        for ((track, minimum), used) in tracks.iter_mut().zip(minima).zip(&outer.positions) {
+            if let GridTemplateComponent::Single(track) = track
+                && track.min.is_intrinsic()
+                && track.max.is_intrinsic()
+                && minimum > (used.end - used.start).abs()
+            {
+                track.min = length(minimum);
+                changed = true;
+            }
+        }
+    }
+    changed.then_some(result)
+}

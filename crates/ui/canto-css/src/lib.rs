@@ -261,6 +261,36 @@ pub struct Selector {
     pub specificity: [u16; 3],
 }
 impl Selector {
+    /// A local mutation can affect this node alone when no atom follows
+    /// relationships to other nodes. Keep logical and filtered cases conservative.
+    pub fn simple_subject(&self) -> bool {
+        self.joins.is_empty()
+            && self
+                .compounds
+                .iter()
+                .flatten()
+                .all(|a| matches!(a, Atom::Simple(_)))
+    }
+    /// This form of :has can only change on ancestors of a changed node.
+    pub fn ancestor_subject(&self) -> bool {
+        self.joins.is_empty()
+            && self.compounds.iter().flatten().all(|atom| match atom {
+                Atom::Simple(_) => true,
+                Atom::Has(list) => list
+                    .iter()
+                    .all(|(join, s)| matches!(join, ' ' | '>') && s.simple_subject()),
+                _ => false,
+            })
+    }
+    /// Sibling combinators with simple compounds stay in the parent's subtree.
+    pub fn sibling_subject(&self) -> bool {
+        self.joins.iter().all(|c| matches!(c, '+' | '~'))
+            && self
+                .compounds
+                .iter()
+                .flatten()
+                .all(|a| matches!(a, Atom::Simple(_)))
+    }
     pub fn parse(parts: &[Part]) -> Result<Self, String> {
         let mut s = Self {
             compounds: vec![],

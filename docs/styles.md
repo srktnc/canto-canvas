@@ -46,7 +46,7 @@ Nesting expands selector lists into concrete branches. The cascade retains the s
 - `LottieTransform::parse` samples one named, unparented 2D layer. Supported channels are position, anchor, scale, rotation and opacity. Constant values, linear, hold and temporal Bézier keys work. Supply the artwork separately. Layer composition, spatial splines, time remapping, expressions, masks, 3D layers and shape imports are outside this subset.
 - [The particle shader](../examples/motion/embers.wgsl) evaluates the particle field analytically on the GPU. Its input is the same six-second clock as the SVG morph and imported transform. CSS animation sampling and gesture integration still run on the CPU.
 
-The [timeline API](../src/choreography.rs) and [transform importer](../src/choreography/lottie.rs) each have focused tests. Run `cargo test --lib choreography` and `cargo test --example motion`.
+The [timeline API](../crates/ui/canto-ui/src/choreography.rs) and [transform importer](../crates/ui/canto-animation/src/lottie.rs) each have focused tests. Run `cargo test --lib choreography` and `cargo test --example motion`.
 
 ## Design tokens and the Aster dashboard
 
@@ -74,7 +74,7 @@ let view = theme.parse(
 validate("125", &[Rule::Required, Rule::Range { min: 1., max: 500. }])?;
 ```
 
-[Theme](../src/design.rs) builds a named CSS layer. Normal unlayered rules have priority. The [shared stylesheet](../crates/ui/canto-theme/src/design/components.css) uses the following tokens and classes.
+[Theme](../crates/ui/canto-ui/src/design.rs) builds a named CSS layer. Normal unlayered rules have priority. The [shared stylesheet](../crates/ui/canto-theme/src/design/components.css) uses the following tokens and classes.
 
 | Purpose | Names |
 | --- | --- |

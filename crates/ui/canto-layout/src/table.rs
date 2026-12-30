@@ -6,6 +6,8 @@ use taffy::prelude::*;
 pub struct Table {
     container: bool,
     row: bool,
+    caption: bool,
+    collapsed: bool,
     fixed: bool,
     spacing: [f32; 2],
 }
@@ -17,12 +19,25 @@ impl Table {
 
     pub fn display(&mut self, style: &mut Style, value: &str) -> Result<(), String> {
         style.display = match value {
-            "table" | "table-cell" => Display::Block,
+            "table" | "table-cell" | "table-caption" => Display::Block,
             "table-row" => Display::Flex,
             _ => super::parse(value)?,
         };
         self.container = value == "table";
         self.row = value == "table-row";
+        self.caption = value == "table-caption";
+        Ok(())
+    }
+
+    pub fn is_caption(self) -> bool {
+        self.caption
+    }
+    pub fn collapse(&mut self, value: &str) -> Result<(), String> {
+        self.collapsed = match value {
+            "collapse" => true,
+            "separate" => false,
+            _ => return Err(format!("invalid border-collapse {value}")),
+        };
         Ok(())
     }
 
@@ -68,19 +83,66 @@ pub fn arrange_table(
     table: Table,
     restore: &mut Vec<NodeId>,
 ) {
-    let rows = in_flow(tree, parent)
+    arrange_spans(tree, parent, table, restore, |_| (false, 1, 1));
+}
+
+/// Each metadata tuple identifies captions, column span and row span.
+pub fn arrange_spans(
+    tree: &mut TaffyTree<usize>,
+    parent: NodeId,
+    table: Table,
+    restore: &mut Vec<NodeId>,
+    metadata: impl Fn(usize) -> (bool, usize, usize),
+) {
+    let meta = |n| metadata(*tree.get_node_context(n).unwrap());
+    let [x, y] = if table.collapsed {
+        [0., 0.]
+    } else {
+        table.spacing
+    };
+    let nodes = in_flow(tree, parent)
         .into_iter()
-        .map(|row| (row, in_flow(tree, row)))
+        .filter(|&n| !meta(n).0)
         .collect::<Vec<_>>();
-    let count = rows
-        .iter()
-        .map(|(_, cells)| cells.len())
-        .max()
-        .unwrap_or_default();
+    let mut occupied = Vec::<usize>::new();
+    let mut heights = vec![0f32; nodes.len()];
+    let mut spanning = false;
+    let mut rows = Vec::new();
+    for (i, &row) in nodes.iter().enumerate() {
+        let mut col = 0;
+        let mut cells = Vec::new();
+        for node in in_flow(tree, row) {
+            let (_, cols, lines) = meta(node);
+            let cols = cols.clamp(1, 1000);
+            let lines = lines.clamp(1, nodes.len() - i);
+            while let Some(index) = occupied
+                .iter()
+                .skip(col)
+                .take(cols)
+                .position(|&end| end > i)
+            {
+                col += index + 1;
+            }
+            if col + cols >= i16::MAX as usize {
+                return;
+            }
+            occupied.resize(occupied.len().max(col + cols), 0);
+            occupied[col..col + cols].fill(i + lines);
+            let h =
+                (tree.unrounded_layout(node).size.height - y * (lines - 1) as f32) / lines as f32;
+            for v in &mut heights[i..i + lines] {
+                *v = v.max(h);
+            }
+            spanning |= lines > 1;
+            cells.push((node, col, cols, lines));
+            col += cols;
+        }
+        rows.push((row, cells));
+    }
+    let count = occupied.len();
     if count == 0 {
         return;
     }
-    let [x, y] = table.spacing;
     let layout = tree.unrounded_layout(parent);
     let available = (layout.content_box_width() - x * (count + 1) as f32).max(0.);
     let mut widths = vec![0f32; count];
@@ -89,11 +151,15 @@ pub fn arrange_table(
         if table.fixed && i > 0 {
             break;
         }
-        for (col, node) in cells.iter().enumerate() {
-            let definite = !tree.style(*node).unwrap().size.width.is_auto();
+        for &(node, col, cols, _) in cells {
+            let definite = !tree.style(node).unwrap().size.width.is_auto();
             if !table.fixed || definite {
-                widths[col] = widths[col].max(tree.unrounded_layout(*node).size.width);
-                specified[col] |= definite;
+                let used =
+                    (tree.unrounded_layout(node).size.width - x * (cols - 1) as f32) / cols as f32;
+                for k in col..col + cols {
+                    widths[k] = widths[k].max(used);
+                    specified[k] |= definite;
+                }
             }
         }
     }
@@ -116,16 +182,33 @@ pub fn arrange_table(
     style.padding.bottom = length(layout.padding.bottom + y);
     tree.set_style(parent, style).unwrap();
     restore.push(parent);
-    for (row, cells) in rows {
+    for (i, (row, cells)) in rows.into_iter().enumerate() {
         let mut style = tree.style(row).unwrap().clone();
         style.display = Display::Grid;
         style.gap.width = length(x);
         style.align_items = AlignItems::STRETCH;
         style.grid_template_columns = widths.iter().copied().map(length).collect();
+        if spanning {
+            style.grid_template_rows = vec![length(heights[i])];
+            style.size.height = length(heights[i]);
+        }
         tree.set_style(row, style).unwrap();
         restore.push(row);
-        for cell in cells {
+        for (cell, col, cols, lines) in cells {
             let mut style = tree.style(cell).unwrap().clone();
+            style.grid_column = Line {
+                start: line((col + 1) as i16),
+                end: span(cols as u16),
+            };
+            style.grid_row = Line {
+                start: line(1),
+                end: span(1),
+            };
+            if lines > 1 {
+                style.align_self = Some(AlignSelf::START);
+                style.size.height =
+                    length(heights[i..i + lines].iter().sum::<f32>() + y * (lines - 1) as f32);
+            }
             style.size.width = auto();
             style.min_size.width = length(0.);
             style.justify_self = Some(AlignSelf::STRETCH);

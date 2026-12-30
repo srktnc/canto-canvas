@@ -264,60 +264,66 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-atlas"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-image",
+ "canto-math",
+ "resvg",
+]
+
+[[package]]
+name = "canto-behavior"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-math",
+]
+
+[[package]]
 name = "canto-canvas"
 version = "1.0.0-rc.2"
 dependencies = [
- "arboard",
- "canto-animation",
- "canto-compiler",
- "canto-compositor",
  "canto-core",
- "canto-css",
- "canto-editor",
- "canto-events",
- "canto-gpu",
- "canto-input",
- "canto-layout",
- "canto-paint",
- "canto-render",
- "canto-runtime",
- "canto-shader",
- "canto-text",
- "canto-theme",
- "canto-widgets",
- "canto-window",
- "color",
- "cssparser",
- "femtovg",
- "image",
- "imgref",
- "kurbo",
- "memmap2",
- "png",
- "pollster",
- "resvg",
- "rgb",
- "roxmltree",
- "rustybuzz",
- "serde",
+ "canto-ui",
  "serde_json",
- "taffy",
- "unicode-bidi",
- "unicode-properties",
- "unicode-segmentation",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "web-time",
  "wgpu",
  "winit",
 ]
 
 [[package]]
+name = "canto-clipboard"
+version = "1.0.0-rc.2"
+dependencies = [
+ "arboard",
+ "canto-editor",
+]
+
+[[package]]
+name = "canto-codegen"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-parser",
+ "roxmltree",
+]
+
+[[package]]
+name = "canto-color-picker"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-paint",
+ "canto-primitives",
+]
+
+[[package]]
+name = "canto-commands"
+version = "1.0.0-rc.2"
+
+[[package]]
 name = "canto-compiler"
 version = "1.0.0-rc.2"
 dependencies = [
- "roxmltree",
+ "canto-codegen",
+ "canto-parser",
 ]
 
 [[package]]
@@ -329,6 +335,26 @@ dependencies = [
  "canto-shader",
  "femtovg",
  "wgpu",
+]
+
+[[package]]
+name = "canto-controls"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-behavior",
+ "canto-color-picker",
+ "canto-commands",
+ "canto-curve-editor",
+ "canto-data-grid",
+ "canto-editor-view",
+ "canto-events",
+ "canto-history",
+ "canto-node-graph",
+ "canto-paint",
+ "canto-primitives",
+ "canto-tree-view",
+ "canto-widgets",
+ "winit",
 ]
 
 [[package]]
@@ -349,6 +375,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-curve-editor"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-animation",
+ "canto-paint",
+ "canto-primitives",
+]
+
+[[package]]
+name = "canto-data-grid"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "winit",
+]
+
+[[package]]
+name = "canto-docking"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "canto-editor"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -356,10 +408,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-editor-view"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-clipboard",
+ "canto-editor",
+ "canto-ime",
+ "canto-paint",
+ "canto-syntax",
+ "canto-text",
+ "femtovg",
+ "winit",
+]
+
+[[package]]
 name = "canto-events"
 version = "1.0.0-rc.2"
 dependencies = [
  "winit",
+]
+
+[[package]]
+name = "canto-forms"
+version = "1.0.0-rc.2"
+dependencies = [
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -378,9 +451,13 @@ dependencies = [
 name = "canto-gpu"
 version = "1.0.0-rc.2"
 dependencies = [
- "pollster",
+ "canto-rhi",
  "wgpu",
 ]
+
+[[package]]
+name = "canto-history"
+version = "1.0.0-rc.2"
 
 [[package]]
 name = "canto-host"
@@ -392,12 +469,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-icons"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-paint",
+ "femtovg",
+]
+
+[[package]]
 name = "canto-image"
 version = "1.0.0-rc.2"
 dependencies = [
+ "canto-vector",
  "image",
  "resvg",
  "zune-jpeg",
+]
+
+[[package]]
+name = "canto-ime"
+version = "1.0.0-rc.2"
+dependencies = [
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -420,13 +513,24 @@ name = "canto-math"
 version = "1.0.0-rc.2"
 
 [[package]]
+name = "canto-node-graph"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-events",
+ "canto-paint",
+ "kurbo",
+]
+
+[[package]]
 name = "canto-paint"
 version = "1.0.0-rc.2"
 dependencies = [
+ "canto-atlas",
  "canto-core",
  "canto-gpu",
  "canto-image",
  "canto-render",
+ "canto-rhi",
  "canto-text",
  "femtovg",
  "imgref",
@@ -434,8 +538,24 @@ dependencies = [
  "resvg",
  "rgb",
  "rustybuzz",
+ "unicode-bidi",
  "unicode-properties",
+ "unicode-segmentation",
  "wgpu",
+]
+
+[[package]]
+name = "canto-parser"
+version = "1.0.0-rc.2"
+dependencies = [
+ "roxmltree",
+]
+
+[[package]]
+name = "canto-primitives"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-paint",
 ]
 
 [[package]]
@@ -450,13 +570,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-rhi"
+version = "1.0.0-rc.2"
+dependencies = [
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
+name = "canto-rjx"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-compiler",
+ "canto-parser",
+ "roxmltree",
+]
+
+[[package]]
 name = "canto-runtime"
 version = "1.0.0-rc.2"
 dependencies = [
  "canto-core",
+ "canto-forms",
+ "canto-history",
  "serde",
  "serde_json",
- "unicode-segmentation",
 ]
 
 [[package]]
@@ -471,12 +609,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "canto-text"
+name = "canto-style"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-css",
+ "color",
+]
+
+[[package]]
+name = "canto-syntax"
 version = "1.0.0-rc.2"
 dependencies = [
  "femtovg",
- "resvg",
- "rustybuzz",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "canto-text"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-vector",
+ "femtovg",
  "unicode-bidi",
  "unicode-segmentation",
 ]
@@ -484,6 +637,82 @@ dependencies = [
 [[package]]
 name = "canto-theme"
 version = "1.0.0-rc.2"
+dependencies = [
+ "canto-tokens",
+]
+
+[[package]]
+name = "canto-tokens"
+version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-tree"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-math",
+]
+
+[[package]]
+name = "canto-tree-view"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "winit",
+]
+
+[[package]]
+name = "canto-ui"
+version = "1.0.0-rc.2"
+dependencies = [
+ "arboard",
+ "canto-animation",
+ "canto-compiler",
+ "canto-compositor",
+ "canto-controls",
+ "canto-core",
+ "canto-css",
+ "canto-editor",
+ "canto-editor-view",
+ "canto-events",
+ "canto-gpu",
+ "canto-icons",
+ "canto-input",
+ "canto-layout",
+ "canto-paint",
+ "canto-render",
+ "canto-rjx",
+ "canto-runtime",
+ "canto-shader",
+ "canto-style",
+ "canto-text",
+ "canto-theme",
+ "canto-tree",
+ "canto-window",
+ "cssparser",
+ "femtovg",
+ "kurbo",
+ "png",
+ "resvg",
+ "roxmltree",
+ "rustybuzz",
+ "serde",
+ "serde_json",
+ "taffy",
+ "unicode-bidi",
+ "unicode-segmentation",
+ "wasm-bindgen",
+ "web-time",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
+name = "canto-vector"
+version = "1.0.0-rc.2"
+dependencies = [
+ "resvg",
+ "rustybuzz",
+]
 
 [[package]]
 name = "canto-virtual-list"
@@ -493,9 +722,8 @@ version = "1.0.0-rc.2"
 name = "canto-widgets"
 version = "1.0.0-rc.2"
 dependencies = [
- "canto-core",
- "serde",
- "serde_json",
+ "canto-data-grid",
+ "canto-docking",
 ]
 
 [[package]]

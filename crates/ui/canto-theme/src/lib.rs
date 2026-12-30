@@ -11,20 +11,7 @@ pub enum Preset {
     Minimal,
 }
 
-/// Color tokens used by both canvas callbacks and generated CSS.
-#[derive(Clone, Copy)]
-pub struct Palette<C> {
-    pub ground: C,
-    pub panel: C,
-    pub raised: C,
-    pub ink: C,
-    pub muted: C,
-    pub edge: C,
-    pub accent: C,
-    pub positive: C,
-    pub negative: C,
-    pub secondary: C,
-}
+pub use canto_tokens::Palette;
 impl Preset {
     pub const ALL: [Self; 4] = [Self::Glass, Self::Dark, Self::Light, Self::Minimal];
     pub fn name(self) -> &'static str {

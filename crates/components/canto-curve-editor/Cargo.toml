@@ -1,0 +1,12 @@
+[package]
+name = "canto-curve-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Scalar keyframe and synchronized multi-channel editors"
+
+[dependencies]
+canto-primitives.workspace = true
+canto-paint.workspace = true
+canto-animation.workspace = true

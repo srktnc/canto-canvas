@@ -1,0 +1,10 @@
+trial,input_tokens,output_tokens,elapsed_ms,missing_markers,response_sha256
+1/settings/React,85,320,6341,breakpoint,24575f476295913aab90bea5549ac0eb897d48501b0411509017d3d530bbd488
+1/queue/React,95,278,5539,imports,18cc4922231553919848e55e484015d3bf55a315a57566db6cf8150bbab87709
+1/mixer/React,103,326,5942,events ids,64da704d4424c6d3a66b48f41beed23ba99d1cd9cb84b78f122534560802490f
+1/mixer/Canto,109,422,7591,component css props events ids,428442dc3f14ff3a650cd5e3e30b61d637e4ed8a7c563ffbae7263075c89b87c
+1/settings/Canto,91,245,4767,component css props events ids breakpoint,ae6ba0769b2286a0e719701a7a78ecc58872d358669a16cb165f77c4742e8369
+1/settings/Qt Quick,88,257,4631,props events ids breakpoint,bd018b7c0c32f54e3b772ded61c03263e6640257ebcf1efb893a180236cdf74a
+1/queue/Qt Quick,98,192,3948,balanced props events,b61c000c3334adc900fe2c33ae6d7e44228df853d63e3b649ee7402a003fb878
+1/mixer/Qt Quick,106,437,7903,props events ids,6eb898f74088d5059ea6683de712d081545cd51441e5421792b9aad42208f8de
+1/queue/Canto,101,491,8197,component props events,052cfac69533a6e55bd38064254fae0bd57e038ef5bb9a71298b287ebc412f97

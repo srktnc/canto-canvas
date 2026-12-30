@@ -1,0 +1,11 @@
+[package]
+name = "canto-color-picker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Gradient stop model and interactive RGBA controls"
+
+[dependencies]
+canto-primitives.workspace = true
+canto-paint.workspace = true

@@ -29,6 +29,7 @@ APPS = {
     "examples/viewport3d": "Canto Basalt",
     "examples/curve_studio": "Canto Curve Studio",
     "examples/compact": "Canto Output",
+    "examples/reader_probe": "Canto Screen Reader",
     "examples/dock_windows": "Canto Dock",
 }
 

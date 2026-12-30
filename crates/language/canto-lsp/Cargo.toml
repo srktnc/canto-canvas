@@ -1,0 +1,11 @@
+[package]
+name = "canto-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canto LSP framing, UTF-16 positions, hover and symbol resolution"
+
+[dependencies]
+serde_json.workspace = true
+roxmltree.workspace = true

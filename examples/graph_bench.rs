@@ -24,12 +24,20 @@ fn main() {
             assert!(g.connect(i - 1, i))
         }
     }
+    let linear = std::env::args().any(|s| s == "--linear");
     g.pointer([180., 90.], Pointer::Down);
+    let index = (!linear).then(|| g.index());
     let mut times = Vec::with_capacity(60);
     for i in 0..70 {
-        g.pointer([180. - i as f32 * 40., 90.], Pointer::Move);
+        let shift = -(i as f32) * 40.;
         let start = Instant::now();
-        c.frame(&gpu, &target, 1., |c, area| g.draw(c, area));
+        c.frame(&gpu, &target, 1., |c, area| {
+            if let Some(index) = &index {
+                index.draw(c, area, [shift, 0.])
+            } else {
+                g.draw_offset(c, area, [shift, 0.])
+            }
+        });
         gpu.device
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();

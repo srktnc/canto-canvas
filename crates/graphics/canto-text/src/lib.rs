@@ -1,8 +1,7 @@
 //! Mapping shaped text to caret positions, hit tests and visual selections.
+pub use canto_vector::Glyph;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
-mod glyph;
-pub use glyph::Glyph;
 /// Mapping between byte offsets and visual advances on a shaped line. For
 /// ligatures spanning several graphemes split the cluster advance evenly.
 #[derive(Default)]

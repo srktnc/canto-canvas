@@ -13,12 +13,15 @@ meta = json.loads(subprocess.check_output(["cargo","metadata","--locked","--form
 target = Path(meta["target_directory"])
 packages = target / "package"
 assets = {
-    "canto-canvas": ["llms.txt", "docs/ui-language.md", "recipes/mixer/view.ui"],
+    "canto-canvas": ["llms.txt", "docs/ui-language.md", "recipes/mixer/view.ui", "tests/chromium_geometry.json"],
+    "canto-shadcn": ["src/components.css", "src/theme.css", "src/licenses/shadcn-MIT.txt"],
+    "canto-ui": ["src/design/mesh.wgsl", "src/ui.rs"],
+    "canto-rjx": ["Welcome.rjx"],
     "canto-compiler": ["src/properties.txt"],
     "canto-paint": ["fonts/inter.txt", "fonts/inter.ttf", "fonts/dmserifdisplay.txt",
                     "fonts/dmserifdisplay.ttf"],
     "canto-render": ["src/boxes.wgsl"],
-    "canto-shader": [f"src/{name}.wgsl" for name in ("plane", "tracks", "css-motion", "mesh", "liquid")],
+    "canto-shader": [f"src/{name}.wgsl" for name in ("plane", "plane_map", "tracks", "css-motion", "mesh", "liquid")],
 }
 # Cargo reports publish = false as an empty registry list. Binary-only tools
 # are tested from the checkout and must not be dependencies of the consumer.
@@ -45,7 +48,10 @@ for item in publishable:
                 raise SystemExit(f"stale packaged file {name}/{file}")
             if file.startswith("LICENSE-") and data != (root/file).read_bytes():
                 raise SystemExit(f"license mismatch in {name}")
-        revision = json.load(archive.extractfile(prefix + "/.cargo_vcs_info.json"))["git"]["sha1"]
+        vcs = json.load(archive.extractfile(prefix + "/.cargo_vcs_info.json"))["git"]
+        if vcs.get("dirty"):
+            raise SystemExit(f"dirty source in {name}")
+        revision = vcs["sha1"]
         if revision != head:
             raise SystemExit(f"stale package {name}, rerun the workspace packaging step in docs/release.md")
     records[name] = dict(version=version, archive=path.name, sha256=hashlib.sha256(path.read_bytes()).hexdigest(), revision=revision)
@@ -76,6 +82,10 @@ fn main()->Result<(),String>{
     assert_eq!(model["gain"],0.75);
     assert_eq!(canto_canvas::Rect::new(0.,0.,20.,30.).center(),(10.,15.));
     assert!(canto_canvas::render::Boxes::default().is_empty());
+    let mut editor=canto_canvas::editor::Editor::new("Document",true);
+    editor.scroll_to_y(24.);
+    let sample=canto_canvas::inspector::FrameSample::default();
+    assert!(sample.gpu_pass_ms.is_none());
     Ok(())
 }
 ''')

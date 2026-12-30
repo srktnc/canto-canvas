@@ -1,0 +1,10 @@
+[package]
+name = "canto-ime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Grapheme-safe preedit text and IME cursor ranges"
+
+[dependencies]
+unicode-segmentation.workspace = true

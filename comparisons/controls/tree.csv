@@ -1,0 +1,17 @@
+pair,version,batch_ns
+1,before,7717792.0
+1,after,335000.0
+2,after,244708.0
+2,before,5244042.0
+3,before,7434834.0
+3,after,381917.0
+4,after,323875.0
+4,before,6920333.0
+5,before,5342375.0
+5,after,256292.0
+6,after,248583.0
+6,before,5717000.0
+7,before,5633000.0
+7,after,310209.0
+8,after,292334.0
+8,before,5833000.0

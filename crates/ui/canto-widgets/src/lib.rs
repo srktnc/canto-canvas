@@ -1,7 +1,7 @@
 //! UI-independent models for composite controls and multi-window workspaces.
-use canto_core::{Rect, virtual_list::VirtualList};
-mod docking;
-pub use docking::{DockLayout, DockView, DockWindows, NodeRef, Placement};
+#[cfg(test)]
+use canto_core::Rect;
+pub use canto_docking::{Dock, DockLayout, DockView, DockWindows, NodeRef, Placement};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -24,72 +24,7 @@ impl Date {
     }
 }
 
-#[derive(Default, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum Dock {
-    #[default]
-    Left,
-    Right,
-    Top,
-    Bottom,
-}
-impl Dock {
-    pub fn vertical(self) -> bool {
-        matches!(self, Self::Top | Self::Bottom)
-    }
-    pub fn reversed(self) -> bool {
-        matches!(self, Self::Right | Self::Bottom)
-    }
-    pub fn parts(self, r: Rect, fraction: f32) -> (Rect, Rect, Rect) {
-        let axis = if self.vertical() { r.h } else { r.w };
-        let span = (axis - 10.).max(0.);
-        let n = span * fraction.clamp(0.1, 0.9);
-        let split = if self.reversed() { span - n } else { n };
-        let rect = |offset, size| {
-            if self.vertical() {
-                Rect {
-                    y: r.y + offset,
-                    h: size,
-                    ..r
-                }
-            } else {
-                Rect {
-                    x: r.x + offset,
-                    w: size,
-                    ..r
-                }
-            }
-        };
-        let a = rect(0., split);
-        let b = rect(split + 10., span - split);
-        let divider = rect(split, 10.);
-        if self.reversed() {
-            (b, a, divider)
-        } else {
-            (a, b, divider)
-        }
-    }
-}
-
-/// Sort order and a virtualized row viewport. The model owns the rows.
-pub struct DataGrid {
-    pub rows: VirtualList,
-    pub sort: Option<(usize, bool)>,
-    pub selected: Option<usize>,
-}
-impl DataGrid {
-    pub fn new(count: usize, row_height: f32) -> Self {
-        Self {
-            rows: VirtualList::new(count, row_height),
-            sort: None,
-            selected: None,
-        }
-    }
-    pub fn sort_by(&mut self, index: usize) {
-        self.sort = Some((index, !matches!(self.sort,Some((n,true)) if n==index)));
-        self.selected = None;
-        self.rows.jump_to(0.);
-    }
-}
+pub use canto_data_grid::DataGrid;
 #[derive(Debug)]
 pub struct Entry {
     pub path: PathBuf,

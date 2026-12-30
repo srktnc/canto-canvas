@@ -1,6 +1,7 @@
 //! Immediate and retained 2D painting with wgpu and FemtoVG.
 pub mod assets;
 mod display;
+pub mod mixed;
 pub use canto_text::Glyph;
 pub mod emoji;
 mod surface;
@@ -228,16 +229,7 @@ impl Canvas {
         if !target
             .usage()
             .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-            || !matches!(
-                target.format(),
-                wgpu::TextureFormat::Rgba8Unorm
-                    | wgpu::TextureFormat::Bgra8Unorm
-                    | wgpu::TextureFormat::Rgba16Float
-            )
-            || target.dimension() != wgpu::TextureDimension::D2
-            || target.sample_count() != 1
-            || target.mip_level_count() != 1
-            || target.depth_or_array_layers() != 1
+            || !canto_rhi::supports_color_target(target)
         {
             return Err("expected a single-layer, single-sample RGBA8/BGRA8 Unorm or RGBA16Float 2D render attachment with one mip".into());
         }
@@ -391,16 +383,10 @@ impl Canvas {
     pub fn can_batch(&self) -> bool {
         self.batch_enabled
             && !self.vg.touched
-            && self.frame.as_ref().is_some_and(|f| {
-                matches!(
-                    f.target.format(),
-                    wgpu::TextureFormat::Rgba8Unorm
-                        | wgpu::TextureFormat::Bgra8Unorm
-                        | wgpu::TextureFormat::Rgba16Float
-                ) && f.target.sample_count() == 1
-                    && f.target.mip_level_count() == 1
-                    && f.target.depth_or_array_layers() == 1
-            })
+            && self
+                .frame
+                .as_ref()
+                .is_some_and(|f| canto_rhi::supports_color_target(&f.target))
     }
     #[doc(hidden)]
     pub fn push_box(&mut self, shape: SolidBox, m: femtovg::Transform2D) -> bool {

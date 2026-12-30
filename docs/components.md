@@ -33,11 +33,11 @@ For a second starter, run `canto new mixer --template controls --theme light`. B
 
 Run `canto component panel.ui` to create a reusable panel with a title slot and a default body. The command leaves existing files untouched. Use `<Include src="panel.ui"/>` to insert it in your view. See the [application guide](application.md) for named fills and the generated two-way binding API. The [editor guide](../editors/vscode/README.md) covers local VSIX packaging and JetBrains TextMate setup.
 
-The CLI expects a single-binary project. The generated app implements `--snapshot` and `--inspect`. Keep these entry points if you replace the starter. In dev mode changes to UI, CSS, Rust or TOML files under the project trigger a rebuild. The previous app remains available after a build error. A successful rebuild restarts the app and resets its in-memory state. For state-preserving edits on a runtime-parsed view, see [LiveView](../src/live.rs).
+The CLI expects a single-binary project. The generated app implements `--snapshot` and `--inspect`. Keep these entry points if you replace the starter. In dev mode changes to UI, CSS, Rust or TOML files under the project trigger a rebuild. The previous app remains available after a build error. A successful rebuild restarts the app and resets its in-memory state. For state-preserving edits on a runtime-parsed view, see [LiveView](../crates/ui/canto-ui/src/live.rs).
 
 ## Build-time views
 
-The starter calls [compile_to](../src/compiler.rs) in [build.rs](../tools/canto-cli/src/templates/build.rs.in). Both the application and build script depend on the same Canto version. Rust compiles the generated source with the rest of the app.
+The starter calls [compile_to](../crates/ui/canto-ui/src/compiler.rs) in [build.rs](../tools/canto-cli/src/templates/build.rs.in). Both the application and build script depend on the same Canto version. Rust compiles the generated source with the rest of the app.
 
 ```xml
 <Component name="Counter">
@@ -207,3 +207,11 @@ canto interact target/installed-mixer/view.ui target/installed-mixer/view.css re
 ```
 
 Add and install both validate the component and refuse to overwrite an existing entry or destination. Installed folders contain view.ui, view.css, props.schema.json and canto.lock. A catalog entry contains source data only. No install hooks, URL fetches or dependency resolution. Includes must be flattened before adding. The local pin records the version, not an authenticity guarantee.
+
+### Watch a running preview
+
+Run `canto open view.ui view.css --watch --props data.json` to poll the UI,
+nested includes and stylesheet every 300 ms in the window event loop. The JSON
+file seeds the model once. Two-way bindings update that model as you interact.
+Invalid saves leave the working component mounted. Keep IDs and control types
+stable to retain focus and local state. Closing the preview stops polling.

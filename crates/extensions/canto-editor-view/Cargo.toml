@@ -1,0 +1,21 @@
+[package]
+name = "canto-editor-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Window events and retained native rendering for Canto documents"
+
+[dependencies]
+canto-editor.workspace = true
+canto-paint.workspace = true
+canto-text.workspace = true
+canto-clipboard.workspace = true
+canto-ime.workspace = true
+canto-syntax.workspace = true
+femtovg.workspace = true
+winit.workspace = true
+
+[dev-dependencies]
+wgpu.workspace = true
+canto-gpu.workspace = true

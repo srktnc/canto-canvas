@@ -5,9 +5,9 @@ The [developer guide](https://srktnc.github.io/canto-canvas/) and [release check
 | Phase | Available to try | Limits and next checks |
 | --- | --- | --- |
 | 21. Native windows | [Canto Launch and Float](docs/desktop.md), native materials, global shortcut, draggable header and transparent hit regions | Test mixed-DPI placement, compositor restrictions and assistive tools on real Windows and Linux desktops |
-| 22. Rendering | [Parallel preview layouts, cached surfaces](src/ui/cache.rs), [GPU tracks](crates/graphics/canto-shader/src/tracks.rs), [sprite atlas](crates/graphics/canto-paint/src/atlas.rs) and a bounded texture pool | Layout of a single tree is serial. The font atlas belongs to FemtoVG. GPU tracks cover eased rectangles, not every CSS animation. Some performance targets are open |
+| 22. Rendering | [Parallel preview layouts, cached surfaces](crates/ui/canto-ui/src/ui/cache.rs), [GPU tracks](crates/graphics/canto-shader/src/tracks.rs), [sprite atlas](crates/graphics/canto-paint/src/atlas.rs) and a bounded texture pool | Layout of a single tree is serial. The font atlas belongs to FemtoVG. GPU tracks cover eased rectangles, not every CSS animation. Some performance targets are open |
 | 23. CSS | [Coverage matrix](CSS_SUPPORT.md), responsive ranges, SVG paths and markers, named keyframes, corners, image borders and CSS math | Browser parity, general nested 3D transforms and full SVG filters remain open. Track draft properties separately |
-| 24. Components | [Design system](src/design.rs) with four palettes, shared tokens, validation, vector icons, mesh gradients and the Aster dashboard | Expand the component set and accessibility coverage |
+| 24. Components | [Design system](crates/ui/canto-ui/src/design.rs) with four palettes, shared tokens, validation, vector icons, mesh gradients and the Aster dashboard | Expand the component set and accessibility coverage |
 | 25. Text | [Canto Code](docs/widgets.md), multiple cursors, search, selection, tree-sitter analysis, folds, completion and Markdown highlighting | Large files skip full analysis. Completion is lexical. Rich document layout, color emoji and broad IME coverage need further work |
 | 26. Studio | [Studio 2.0](docs/studio.md), zoom, pan, selection, alignment, stacks, retiming, source preview and import | Flat scenes and bounded curves. Persistent nested groups, arbitrary CSS import and a general Bézier editor remain open |
 | 27. Applications | [Gallery](https://srktnc.github.io/canto-canvas/#examples), launcher, local player, code workspace, file browser, dashboard and Forge viewport | These are interactive samples. Forge edits the scene in memory. Real audio playback requires user-supplied files |
@@ -60,7 +60,7 @@ Each row records a working deliverable and its remaining limitations. These are 
 | 39–42. Host and rendering | [SDL3, GLFW and Bevy](integrations/README.md), bounded worker and selective text relayout | Native Vulkan interoperability, broad incremental layout and GPU budgets |
 | 43. Text | Grapheme-aware editing, Unicode word motion, IME selection ranges and fallback editor fonts | Color emoji, document-wide rich text and native IME matrix |
 | 44. CSS | [Nested cascade layers and nine math functions](CSS_SUPPORT.md) | 343 standard names, 42 draft names and an extension. The 500-name stretch target and broader conformance remain open |
-| 45. Animation | [Springs, inertia, repeat and blend](src/choreography.rs), fractional animation iterations | Hardware frame pacing checks at 120–240 Hz |
+| 45. Animation | [Springs, inertia, repeat and blend](crates/ui/canto-ui/src/choreography.rs), fractional animation iterations | Hardware frame pacing checks at 120–240 Hz |
 | 46–47. Widgets and workspace | [Tab stacks, splits, floating panels and persistent Forge layouts](docs/widgets.md) | Cross-window tab transfer, extended controls and full keyboard accessibility |
 | 48. Media | [glTF and GLB meshes, metallic-roughness shading, normal maps, mipmaps, alpha modes, per-node pose editing, GPU skinning, morph targets, clip crossfades, APNG export, orbit and picking](integrations/README.md), FFmpeg frames and GPU upload | Shared Bevy render textures, editable track export and synchronized media playback |
 | 49. Desktop | Window placement restoration, lifecycle hooks and native services | Mixed-DPI hardware, compositor and assistive technology checks |
@@ -80,7 +80,7 @@ These are scoped implementation and validation results on the development branch
 | 56. Display lists | [Recorded fills, labels, images and clips](docs/rendering.md) | Opt-in recording. Conservative occlusion handles covered fills. |
 | 57. Compositor | [Ordered GPU passes](crates/graphics/canto-compositor/src/lib.rs) share cached inputs and update alpha and bounds separately | RGBA8 or RGBA16Float layers. Presentation color management belongs to the host. |
 | 58. Memory | Shared box pipelines, bounded idle runs, transient buffer recycling and indexed animation tracks | Total VRAM and zero-allocation frames remain unverified. |
-| 59. Invalidation | [Class, variable, state and inline changes](src/ui/cascade.rs) | Relational selectors can scan the whole view. Compiled views retain static selector metadata. |
+| 59. Invalidation | [Class, variable, state and inline changes](crates/ui/canto-ui/src/ui/cascade.rs) | Relational selectors can scan the whole view. Compiled views retain static selector metadata. |
 | 60. CSS | [Opt-in diagnostics and state selectors](CSS_SUPPORT.md) | 343 standard names plus drafts and an extension. Unsupported values can still fail. |
 | 61. Layout | Local edits reuse stable layout and transform information | Full scans and reflow remain possible with parent-dependent rules. |
 | 62. Text | [Mixed spans, images, links and grapheme-safe selections](docs/text-motion.md) | Apple and Noto color bitmaps, solid COLR and mixed-direction runs. Complex color paint graphs fall back. |
@@ -89,8 +89,8 @@ These are scoped implementation and validation results on the development branch
 | 65. Animation | Keyframe events, interruption, reduced motion and bounded history | Opt-in GPU endpoint interpolation. More complex animation lists use the UI clock. |
 | 66. Assets | [Native decode worker, animated frames and CPU LRU](docs/rendering.md) | Progressive JPEG previews, opt-in desktop FFmpeg AVIF and GPU LRU. No implicit process launch. |
 | 67. Accessibility | Runtime roles, labels, live regions, keyboard navigation and focus trapping | Native screen reader matrix and coverage for custom widgets remain open. |
-| 68. Application API | [App builder](src/app.rs) accepts files, embedded views and custom painting | One native window per builder. |
-| 69. Profiling | [Typed samples, memory counters and timing percentiles](src/inspector.rs) | CPU timings and instance bytes cover only part of a frame. |
+| 68. Application API | [App builder](crates/ui/canto-ui/src/app.rs) accepts files, embedded views and custom painting | One native window per builder. |
+| 69. Profiling | [Typed samples, memory counters and timing percentiles](crates/ui/canto-ui/src/inspector.rs) | CPU timings and instance bytes cover only part of a frame. |
 | 70. Portability | Fallible adapter and window initialization, surface restoration and CI | Native recovery through repeatable initializers. Physical loss and browser recovery still require testing. |
 | 71. Conformance | [Computed outcomes and incremental versus fresh layout](tests/css_conformance.rs) | A focused regression suite, with no browser-wide conformance claim. |
 | 72. Production checks | [Public API pipeline](tests/runtime_pipeline.rs), GPU readbacks, doctests and package verification | A stable release requires API review, sustained device tests and distribution signing. |
@@ -228,3 +228,67 @@ See the [measurements and reproduction commands](comparisons/lead/README.md). Al
 | 158 | Direct Metal experiment with byte comparisons | Production stays on wgpu |
 | 159 | Explicit Vulkan and DX12 selection and Linux CI probe | Hardware runs pending, direct implementations deferred |
 | 160 | Validated local comparison tables and backend decision | Further devices and mixed application measurements needed |
+
+## Workspace and editing
+
+| Phase | Shipped on main | Verification and limits |
+| --- | --- | --- |
+| 161 | LF inputs for the record fixture and corrected rustdoc range | Verify Windows checkout and rustdoc in [Actions](https://github.com/srktnc/canto-canvas/actions). |
+| 162–163 | Dependency inventory, shared package metadata and version policy | [Migration probes](comparisons/workspace/README.md) use a warm cache. |
+| 164–168 | Foundation, graphics, CSS, layout, animation, image decoding and typography packages | See [package dependencies](docs/workspace.md). |
+| 169–172 | Event routing, state, widgets, window services and standalone UI compiler | The facade owns the UI tree. |
+| 173–175 | Separate Studio, CLI, MCP, editor, terminal, audio and 3D packages, consumer audit | [Release checks](docs/release.md) exclude private packages. |
+| 176 | Isolated build, memory, size and paired render measurements | Results are specific to the workload and adapter. |
+| After 176 | [Static replay and labels](comparisons/replay/README.md), [incremental edits](comparisons/dynamic/README.md), [indexed documents and retained rows](comparisons/dynamic/retained.md) | Offscreen samples exclude presentation. |
+
+Older phase tables describe the revision at each milestone. Later entries supersede earlier limits. Stable qualification remains open.
+
+## Qualification work, phases 177–226
+
+The current decision is **hold stable 1.0**. See [qualification evidence](docs/qualification.md)
+for the remaining platform, API and distribution checks. Development stays on
+the RC version until a release is approved.
+
+| Phase | Implemented or exercised | Limit |
+| --- | --- | --- |
+| 177–179 | Coalesced CI runs, refreshed migration history, [release baselines](comparisons/qualification/README.md) | Check the actual pushed revision in Actions. |
+| 180–181 | [Window input and presentation probe](examples/present_probe.rs) with optional completion fence | Measures queue return. Screen scanout and physical input latency need separate instrumentation. |
+| 182–186 | Mixed fills and fixed-face labels, aligned row scrolling, local selector rematching, resource cycling and paired rechecks | General mixed lists, variable custom faces, partial scroll and complex selector chains can use fallback paths. Some control p95 times increased. |
+| 187–191 | [Chromium cases](tests/chromium_geometry.json), edge inheritance, nested scroll, subgrid sizing, table captions and spans | Single-track subgrid contributions. Collapsed spacing has no border conflict resolution. |
+| 192–196 | [345 CSS names](CSS_SUPPORT.md), sideways writing, RTL alignment, masks, filter references, focus transitions, scroll axes, GPU easing and [projective mapping](crates/ui/canto-ui/src/ui/projection.rs) | Sideways glyphs, a single shadow, uniform border and paint-space sizing. Nested projective rendering requires an explicit host texture. |
+| 197–200 | Widget targets, frozen grid pages, grouped tree changes and [native dock transfer](examples/dock_windows.rs) | Host provides accessibility roles. Cross-window drag exercised with simulated events. |
+| 201–206 | Multi-object inspection, indexed graphs, curve tracks, terminal screen/search, revision-aware edits and [rich text](examples/rich_text.rs) | [Control timings](comparisons/controls/README.md) cover specific workloads. The host owns LSP transport. Rich editing targets a single styled paragraph. |
+| 207–209 | [Layout, frame, resource and dependency inspection](docs/inspection.md) | GPU pass times require valid host timestamps. |
+| 210–212 | Live CLI preview, cross-buffer IDs, stylesheet diagnostics and [extension host checks](editors/vscode/README.md) | VS Code tested. Cursor remains unverified. |
+| 213–216 | Explicit MCP file sets, visual comparisons, Studio patch validation and [independent local model trials](comparisons/authoring/README.md) | Nine independent responses, static review only. Fixture reliability and model-generated interaction success are separate questions. |
+| 217–222 | MSVC and Linux cross-checks, Mac Metal, WebKit and Chrome WebGPU, mobile builds and [screen reader fixture](examples/reader_probe.rs) | Native device, compositor, mixed display and spoken feedback runs remain open. |
+| 223–226 | Differential mutations, RC2 import checks, C session parity, package inspection and release review | Hold publication until [release criteria](docs/qualification.md) are met. |
+
+## Modular workspace, phases 227–246
+
+The [workspace map](docs/workspace.md) lists import choices and package edges. Each phase includes an [offscreen release sweep](comparisons/modular/README.md).
+
+| Phase | Delivered |
+| --- | --- |
+| 227 | Foundation and facade dependency guards and a 30-package baseline |
+| 228 | Window-independent wgpu device and target requirements in canto-rhi |
+| 229 | Atlas packing, placement and pixel gutters |
+| 230 | Shared SVG rasterization and glyph outlines |
+| 231 | Command matching and undo history |
+| 232 | Dock layouts and transfers |
+| 233 | Virtual grids and tree selection |
+| 234 | Node graphs and spatial indexing |
+| 235 | Shared panel interface for curve and color editors |
+| 236 | Independent template parser and Rust code generator |
+| 237 | Language server protocol helpers and syntax analysis |
+| 238 | [RJX single-component preview](crates/language/canto-rjx/README.md) |
+| 239 | IME composition and clipboard adapters |
+| 240 | Native editor view and reusable mixed text painting |
+| 241 | Control panels, navigation behavior and form validation |
+| 242 | Tokens, icons and optional shadcn/ui stylesheet pack |
+| 243 | Spatial picking, CSS resolution helpers and accessibility role mapping |
+| 244 | Native engine in canto-ui with existing public paths via canto-canvas |
+| 245 | Selectable core, render, docking, UI, widgets and editor builds |
+| 246 | Isolated build matrix, integration lockfiles, compatibility and package checks |
+
+These boundaries preserve the native wgpu path. The UI tree still owns cascade application, layout orchestration and host adapters. The preview grammar and platform qualification limits above still apply.

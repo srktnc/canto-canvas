@@ -1,5 +1,7 @@
 //! Local MCP over stdio. A view lives only in this process. No command,
 //! compiler include, filesystem path or URL is accepted from the client.
+mod project;
+mod report;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use canto_canvas::{
     compiler::{Program, schema},
@@ -13,29 +15,59 @@ use std::io::{self, BufRead, Read, Write};
 const MAX_LINE: u64 = 256 * 1024;
 #[derive(Default)]
 struct Session {
+    project: Option<Program>,
+    reference: Option<(u64, image::RgbaImage)>,
     view: Option<Ui>,
     revision: u64,
     size: Option<(u32, u32)>,
     component: Option<(Program, Value)>,
 }
-fn tools() -> Value {
+fn tools(project: bool) -> Value {
     let sizes = json!({"width":{"type":"integer","minimum":1,"maximum":8192},"height":{"type":"integer","minimum":1,"maximum":8192}});
     let mut input = sizes.clone();
     input["ui"] = json!({"type":"string"});
     input["css"] = json!({"type":"string"});
     input["props"] = json!({"type":"object"});
-    json!({"tools":[
+    let mut catalog = json!({"tools":[
         {"name":"canto_recipe","description":"Get a packaged project example with props and replay steps.","inputSchema":{"type":"object","required":["name"],"properties":{"name":{"enum":canto_canvas::compiler::recipes::NAMES}},"additionalProperties":false}},
         {"name":"canto_schema","description":"List Canto elements, control bindings and CSS names.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_validate","description":"Validate inline UI, CSS and optional component props without replacing the current view.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_interact","description":"Drive click, slide, focus, key and expect steps on the current view. Stop at the first failure. Earlier steps persist.","inputSchema":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object","required":["op"],"properties":{"op":{"enum":["click","slide","key","focus","expect"]}}}}},"additionalProperties":false}},
+        {"name":"canto_report","description":"Inspect the active tree and layout hints. Optionally record or compare time-zero pixels against this session's reference.","inputSchema":{"type":"object","properties":{"visual":{"enum":["skip","record","compare","clear"]},"tolerance":{"type":"integer","minimum":0,"maximum":255}},"additionalProperties":false}},
         {"name":"canto_snapshot","description":"Render the current view to a PNG in memory. At most 4 megapixels.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_set_view","description":"Replace this session's in-memory XML and CSS after validation. Returns a layout summary.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_layout","description":"Measure the current view at a logical viewport size.","inputSchema":{"type":"object","properties":sizes,"additionalProperties":false}},
         {"name":"canto_inspect","description":"Get resolved declarations for an element by ID.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}
-    ]})
+    ]});
+    if project {
+        let mut fields = sizes;
+        fields["props"] = json!({"type":"object"});
+        catalog["tools"].as_array_mut().unwrap().push(json!({"name":"canto_validate_project","description":"Validate the project snapshot approved by the launcher. No filesystem access.","inputSchema":{"type":"object","properties":fields,"additionalProperties":false}}));
+    }
+    catalog
 }
 impl Session {
+    fn png(&mut self) -> Result<Vec<u8>, String> {
+        let (width, height) = self.size.ok_or("set a view first")?;
+        if width * height > 4_194_304 {
+            return Err("snapshot exceeds 4 Mi pixels".into());
+        }
+        struct Frame<'a>(Canvas, &'a mut Ui);
+        impl Scene for Frame<'_> {
+            fn render(&mut self, g: &Gpu, t: &wgpu::Texture, scale: f32) {
+                self.0.frame(g, t, scale, |c, _| {
+                    self.1.draw_at(c, std::time::Duration::ZERO, |_, _| {})
+                })
+            }
+        }
+        let mut bytes = vec![];
+        let ui = self.view.as_mut().ok_or("set a view first")?;
+        canto_canvas::snapshot_to(&mut bytes, width, height, 1., |gpu| {
+            Frame(Canvas::new(gpu), ui)
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(bytes)
+    }
     fn call(&mut self, p: &Value) -> Result<Value, String> {
         let args = &p["arguments"];
         let value = |name: &str| {
@@ -58,6 +90,23 @@ impl Session {
         let (width, height) = self.size.unwrap_or((800, 600));
         let (w, h) = (size("width", width as u64)?, size("height", height as u64)?);
         match p["name"].as_str() {
+            Some("canto_validate_project") => {
+                let program = self.project.as_ref().ok_or("no project approved")?;
+                if let Some(fields) = args.as_object()
+                    && fields
+                        .keys()
+                        .any(|key| !matches!(key.as_str(), "width" | "height" | "props"))
+                {
+                    return Err("unexpected project argument".into());
+                }
+                let props = args.get("props").cloned().unwrap_or_else(|| json!({}));
+                program.check_preview_budget(&props, 1024)?;
+                let mut preview = program.render(&props, None)?;
+                preview.try_layout(w, h)?;
+                return Ok(
+                    json!({"valid":true,"nodes":preview.elements().len(),"schema":program.props_schema(),"width":w,"height":h,"revision":self.revision}),
+                );
+            }
             Some("canto_interact") => {
                 let ui = self.view.as_mut().ok_or("set a view first")?;
                 let model = self
@@ -71,25 +120,9 @@ impl Session {
                     .ok_or_else(|| "unknown recipe".into());
             }
             Some("canto_schema") => return Ok(schema::catalog()),
+            Some("canto_report") => return self.report(args),
             Some("canto_snapshot") => {
-                let (width, height) = self.size.ok_or("set a view first")?;
-                if width * height > 4_194_304 {
-                    return Err("snapshot exceeds 4 Mi pixels".into());
-                }
-                struct Frame<'a>(Canvas, &'a mut Ui);
-                impl Scene for Frame<'_> {
-                    fn render(&mut self, g: &Gpu, t: &wgpu::Texture, scale: f32) {
-                        self.0.frame(g, t, scale, |c, _| {
-                            self.1.draw_at(c, std::time::Duration::ZERO, |_, _| {})
-                        })
-                    }
-                }
-                let mut bytes = vec![];
-                let ui = self.view.as_mut().ok_or("set a view first")?;
-                canto_canvas::snapshot_to(&mut bytes, width, height, 1., |gpu| {
-                    Frame(Canvas::new(gpu), ui)
-                })
-                .map_err(|e| e.to_string())?;
+                let bytes = self.png()?;
                 return Ok(
                     json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(bytes)}),
                 );
@@ -106,33 +139,15 @@ impl Session {
                 if doc.descendants().any(|n| n.has_tag_name("Include")) {
                     return Err("only inline templates are supported".into());
                 }
-                let component = if doc.root_element().has_tag_name("Component")
-                    || !args["props"].is_null()
-                {
-                    let data = args.get("props").cloned().unwrap_or_else(|| json!({}));
-                    let program = Program::parse(xml, css)?;
-                    program.validate(&data)?;
-                    // Bound repetition before allocating the expanded tree.
-                    let mut total = 0usize;
-                    for n in doc.descendants().filter(|n| n.is_element()) {
-                        let mut count = 1usize;
-                        for expr in n.ancestors().filter_map(|a| a.attribute("each")) {
-                            let (_, list) = expr.split_once(" in ").ok_or("invalid loop")?;
-                            count = count
-                                .saturating_mul(data[list].as_array().ok_or("invalid list")?.len());
-                            if count > 1024 {
-                                return Err("expanded list exceeds session limits".into());
-                            }
-                        }
-                        total = total.saturating_add(count);
-                    }
-                    if total > 1024 {
-                        return Err("expanded view exceeds session limits".into());
-                    }
-                    Some((program, data))
-                } else {
-                    None
-                };
+                let component =
+                    if doc.root_element().has_tag_name("Component") || !args["props"].is_null() {
+                        let data = args.get("props").cloned().unwrap_or_else(|| json!({}));
+                        let program = Program::parse(xml, css)?;
+                        program.check_preview_budget(&data, 1024)?;
+                        Some((program, data))
+                    } else {
+                        None
+                    };
                 let mut candidate = match &component {
                     Some((program, data)) => program.render(data, None)?,
                     None => Ui::parse(xml, css)?,
@@ -183,7 +198,7 @@ impl Session {
                 json!({"protocolVersion":"2025-06-18","serverInfo":{"name":"canto-mcp","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}})
             }
             Some("ping") => json!({}),
-            Some("tools/list") => tools(),
+            Some("tools/list") => tools(self.project.is_some()),
             Some("tools/call") => match self.call(&v["params"]) {
                 Ok(image) if v["params"]["name"] == "canto_snapshot" => {
                     json!({"content":[image],"isError":false})
@@ -205,7 +220,16 @@ impl Session {
 fn main() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
-    let mut session = Session::default();
+    let mut session = Session {
+        project: project::load(
+            &std::env::args_os()
+                .skip(1)
+                .map(std::path::PathBuf::from)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(io::Error::other)?,
+        ..Default::default()
+    };
     loop {
         let mut line = Vec::new();
         let n = input

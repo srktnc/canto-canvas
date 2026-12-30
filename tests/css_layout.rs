@@ -204,3 +204,37 @@ fn text_edits_follow_live_column_changes() {
         assert_eq!(bounds(&ui, 2).0, x);
     }
 }
+
+#[test]
+fn nested_positioning_follows_scrollport_and_preserves_paint_order() {
+    let mut ui=Ui::parse("<Root><Section><Header/><Body/><Pin/></Section><Rest/></Root>","Root{overflow:auto} Section{height:120px} Header{position:sticky;top:0;height:20px;z-index:2} Body{height:100px} Pin{position:fixed;top:0;left:0;width:10px;height:10px;z-index:3} Rest{height:200px}").unwrap();
+    ui.try_layout(240., 100.).unwrap();
+    assert!(ui.scroll(40., 40., 0., 60.));
+    assert_eq!(ui.inspect_at(30., 5.), Some(2));
+    assert_eq!(ui.inspect_at(5., 5.), Some(4));
+    assert!(ui.scroll(40., 40., 0., 50.));
+    assert_eq!(ui.inspect_at(30., 5.), Some(2));
+    assert_eq!(ui.inspect_at(30., 15.), Some(5));
+}
+
+#[test]
+fn explicit_subgrid_items_enlarge_parent_intrinsic_tracks() {
+    let mut ui=Ui::parse("<Root><Row><A id='a'/><B/></Row><Marker/></Root>","Root{display:grid;grid-template-columns:auto 1fr}Row{display:grid;grid-template-columns:subgrid;grid-column:1/-1}A{grid-column:1;width:84px}B{grid-column:2}Marker{grid-column:2}").unwrap();
+    for width in [84, 32, 110] {
+        ui.set_property("a", "width", &format!("{width}px"))
+            .unwrap();
+        ui.try_layout(240., 100.).unwrap();
+        assert_eq!(bounds(&ui, 4).0, width as f32);
+        assert_eq!(bounds(&ui, 3).0, width as f32);
+    }
+}
+
+#[test]
+fn table_caption_spans_and_collapsed_spacing() {
+    let mut ui=Ui::parse("<Root><Table><Caption/><Row><Cell rowspan='2'/><Cell colspan='2'/></Row><Row><Cell/><Cell/></Row></Table></Root>","Table{display:table;border-spacing:8px;border-collapse:collapse}Caption{display:table-caption;height:14px}Row{display:table-row}Cell{display:table-cell;height:20px}").unwrap();
+    ui.try_layout(240., 100.).unwrap();
+    assert_eq!(bounds(&ui, 2), (0., 0., 240., 14.));
+    assert_eq!(bounds(&ui, 4), (0., 14., 80., 40.));
+    assert_eq!(bounds(&ui, 5), (80., 14., 160., 20.));
+    assert_eq!(bounds(&ui, 7), (80., 34., 80., 20.));
+}

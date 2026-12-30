@@ -12,7 +12,7 @@ code --extensionDevelopmentPath="$PWD/editors/vscode" /path/to/counter
 
 A trusted VS Code workspace is required. If VS Code cannot find the CLI on PATH, set the user setting `canto.executable` to the absolute executable path. To keep using another editor for Qt Designer files, associate those paths with XML or Qt in VS Code's file associations.
 
-The server validates XML and bindings in standalone buffers. It does not read files referenced by Includes. Run `canto check` in the project directory to follow imports and validate selectors against the actual tree. Property completion is a curated list, while CSS parsing follows the linked engine. Local prop bindings support hover and go-to-definition in complete XML. Completion includes inline Style properties. Cross-file navigation, semantic rename and code formatting are not implemented.
+The server validates XML and bindings in standalone buffers. It does not read files referenced by Includes. Run `canto check` in the project directory to follow imports and validate selectors against the actual tree. Property completion is a curated list, while CSS parsing follows the linked engine. Local prop bindings support hover and go-to-definition in complete XML. Completion includes inline Style properties. See the ID navigation scope below. Formatting is not implemented.
 
 ## Build a local VSIX
 
@@ -27,3 +27,20 @@ Open a `.ui` file containing `<Text>{gain}</Text>` and a `<Style>` block to chec
 ## Preview and inspect in VS Code or Cursor
 
 Install the local VSIX in a compatible extension host, put the matching Canto CLI on PATH and open a trusted workspace. With a saved local `.ui` active, run **Canto: Preview Current Component** or **Canto: Inspect Layout JSON** from the command palette. For `panel.ui`, the extension uses `panel.css` if present, otherwise `style.css`, and passes `panel.props.json` if present. Save all inputs before invoking the command. The preview uses an image-only webview without scripts. It requires GPU access for the CLI. No application binary is built.
+
+ID navigation and rename are scoped to **open** sibling templates and stylesheets
+in the same directory. Use Go to Definition on a CSS `#id` or Find All References
+on the matching XML `id`. Rename skips ambiguous IDs, color literals, comments and
+strings. Only simple static IDs in standalone stylesheets are edited. Inspect the
+edits before accepting them, especially for runtime ID strings in Rust. CSS spelling
+suggestions use UTF-16 positions and require no filesystem reads.
+
+## Native extension tests
+
+Build with `cargo build --locked -p canto-cli` and run
+`python3 editors/test-host.py '/Applications/Visual Studio Code.app/Contents/MacOS/Code' target/debug/canto`.
+The first argument may also point to the Cursor desktop executable. Each run uses
+temporary profile, extension and project directories. It starts the actual LSP
+server and verifies CSS definitions, inspected bounds and the GPU preview tab.
+The test profile trusts only its generated fixture and is removed on exit. The
+local Code 1.151.1 check passed on macOS. Cursor still needs a native run.

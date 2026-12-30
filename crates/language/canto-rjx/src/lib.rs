@@ -1,0 +1,157 @@
+//! Lower a single RJX markup component to ordinary Canto XML and scoped CSS.
+//! Embedded Rust code is deliberately outside this preview's grammar.
+use canto_compiler::{Backend, Generated, vocabulary::TAGS};
+use std::fmt::Write;
+
+fn block(value: &str) -> Result<&str, String> {
+    value
+        .trim()
+        .strip_prefix('{')
+        .and_then(|v| v.strip_suffix('}'))
+        .map(str::trim)
+        .ok_or_else(|| "expected an RJX block enclosed by braces".into())
+}
+fn escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+fn render(node: roxmltree::Node<'_, '_>, out: &mut String) -> Result<(), String> {
+    if node.is_text() {
+        let value = node.text().unwrap_or("");
+        if !value.trim().is_empty()
+            && node
+                .parent_element()
+                .is_some_and(|p| p.children().any(|n| n.is_element()))
+        {
+            return Err("wrap text in a span and use Canto attributes for conditions".into());
+        }
+        out.push_str(&escape(value));
+        return Ok(());
+    }
+    if !node.is_element() {
+        return Ok(());
+    }
+    let tag = match node.tag_name().name() {
+        "div" | "section" | "main" => "Box",
+        "span" | "h1" => "Text",
+        "button" => "Button",
+        "Component" | "Include" | "Style" | "Prop" | "Slot" | "Fill" => {
+            return Err("RJX expects a native view element".into());
+        }
+        tag if TAGS.contains(&tag) => tag,
+        unknown => return Err(format!("unsupported RJX element {unknown:?}")),
+    };
+    write!(out, "<{tag}").unwrap();
+    for attr in node.attributes() {
+        if attr.namespace().is_some() {
+            return Err("namespaced attributes are unsupported".into());
+        }
+        write!(out, " {}=\"{}\"", attr.name(), escape(attr.value())).unwrap();
+    }
+    out.push('>');
+    for child in node.children() {
+        render(child, out)?;
+    }
+    write!(out, "</{tag}>").unwrap();
+    Ok(())
+}
+/// Lower required scalar props, a view and an optional scoped style.
+pub fn lower(source: &str) -> Result<String, String> {
+    let header = source
+        .trim()
+        .strip_prefix("component")
+        .filter(|v| v.starts_with(char::is_whitespace))
+        .ok_or("expected component Name")?;
+    let (name, _) = header.split_once('{').ok_or("missing component block")?;
+    let body = block(&header[name.len()..])?;
+    let name = name.trim();
+    if !name.starts_with(|c: char| c.is_ascii_uppercase())
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err("expected an uppercase component name".into());
+    }
+    let mut out = String::from("<Component>");
+    let mut rest = body;
+    while let Some(next) = rest
+        .strip_prefix("prop")
+        .filter(|v| v.starts_with(char::is_whitespace))
+    {
+        let (field, remaining) = next.split_once(';').ok_or("expected prop name: type;")?;
+        let (key, kind) = field.split_once(':').ok_or("expected prop name: type;")?;
+        let key = key.trim();
+        canto_parser::identifier(key)?;
+        let kind = kind.trim();
+        if !matches!(kind, "String" | "i32" | "f32" | "u32" | "usize" | "bool") {
+            return Err(format!("unsupported RJX prop type {kind:?}"));
+        }
+        write!(out, "<Prop name=\"{key}\" type=\"{kind}\"/>").unwrap();
+        rest = remaining.trim_start();
+    }
+    let content = block(
+        rest.strip_prefix("view")
+            .ok_or("expected view block after props")?,
+    )?;
+    // Closing braces in bindings and quoted strings are part of the XML.
+    // Only split directly after a complete root, before a style declaration.
+    let mut view = content;
+    for (at, _) in content.match_indices('}') {
+        if !content[..at].ends_with('>') && !content[..at].trim_end().ends_with('>') {
+            continue;
+        }
+        if let Some(css) = content[at + 1..].trim_start().strip_prefix("style") {
+            let styles = css.trim().strip_prefix('{').ok_or("expected style block")?;
+            write!(out, "<Style>{}</Style>", escape(styles)).unwrap();
+            view = &content[..at];
+            break;
+        }
+    }
+    let xml = roxmltree::Document::parse_with_options(
+        view,
+        roxmltree::ParsingOptions {
+            nodes_limit: 100_000,
+            ..Default::default()
+        },
+    )
+    .map_err(|e| format!("RJX view: {e}"))?;
+    if xml
+        .descendants()
+        .any(|n| n.ancestors().take(129).count() > 128)
+    {
+        return Err("RJX view exceeds 128 levels".into());
+    }
+    render(xml.root_element(), &mut out)?;
+    out.push_str("</Component>");
+    Ok(out)
+}
+/// Use the host's existing CSS and binding validation before emitting Rust.
+pub fn compile<B: Backend>(source: &str) -> Result<Generated, String> {
+    canto_compiler::compile::<B>(&lower(source)?, "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn maps_aliases_and_preserves_escaped_values() {
+        let markup = lower(include_str!("../Welcome.rjx")).unwrap();
+        assert!(markup.contains("<Box class=\"card\">"));
+        assert!(markup.contains("<Text>{title}</Text>"));
+        assert!(markup.contains("<Style>"));
+        let escaped = lower("component A { view { <span>A &amp; B</span> }}").unwrap();
+        assert!(escaped.contains("A &amp; B"));
+    }
+    #[test]
+    fn rejects_unimplemented_syntax_and_extra_roots() {
+        for bad in [
+            "component A {state a:i32=0;view{<span/>}}",
+            "component A{view{<Foo/>}}",
+            "component A{view{<div/><span/>}}",
+            "component A{view{<button @click={save}/>}}",
+        ] {
+            assert!(lower(bad).is_err());
+        }
+    }
+}

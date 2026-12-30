@@ -158,3 +158,11 @@ For an existing scene add `--open scene.canto`. Use the IDs from that revision. 
 | add | A new ID, rect and color. Optional text creates a text layer. |
 
 Existing live stacks still reflow. Linked layers share appearance edits. Inputs must survive Studio source validation. This interface does not run scripts, issue shell commands, or load new assets from patch fields.
+
+To inspect a proposal without opening a window, run
+`target/debug/canto-studio --describe --patch apps/canto-studio/scenes/Evening.patch.json`.
+The JSON includes per-layer changes, old and new field values, additions and
+validated board sizes. Linked appearance updates and stack reflow appear in
+the resulting changes. A patch that produces no changes is rejected. Dragging
+a patch into Design selects the first affected layer for review. Editing the
+draft clears the original summary. Apply creates one undo checkpoint.

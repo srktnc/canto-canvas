@@ -7,6 +7,7 @@ repository.workspace = true
 description = "Bounded raster, SVG and animated image decoding for Canto"
 
 [dependencies]
+canto-vector.workspace = true
 image.workspace = true
 resvg.workspace = true
 zune-jpeg.workspace = true

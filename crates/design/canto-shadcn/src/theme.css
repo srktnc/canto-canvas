@@ -1,0 +1,47 @@
+/* Adapted from shadcn/ui. Copyright (c) 2023 shadcn. MIT, see licenses/shadcn-MIT.txt */
+:root {
+    color-scheme: light;
+    --background: #fafafa;
+    --foreground: #0a0a0a;
+    --card: #ffffff;
+    --primary: #171717;
+    --primary-foreground: #fafafa;
+    --secondary: #f1f1f1;
+    --accent: #ebebeb;
+    --muted-foreground: #636363;
+    --border: #e2e2e2;
+    --input: #949494;
+    --ring: #575757;
+    --destructive: #c91e2e;
+    --error: #be123c;
+    --success: #137343;
+    --shadow: 0 2px 3px #00000008;
+    --space: 4px;
+    --radius: 12px;
+    --control-radius: 7px;
+    --body: 14px;
+    --caption: 13px;
+    --pad: 24px;
+    font-family: Inter, sans-serif;
+    font-size: var(--body);
+    background: var(--background);
+    color: var(--foreground);
+}
+:root.dark {
+    color-scheme: dark;
+    --background: #0a0a0a;
+    --foreground: #fafafa;
+    --card: #161616;
+    --primary: #f5f5f5;
+    --primary-foreground: #171717;
+    --secondary: #2b2b2b;
+    --accent: #353535;
+    --muted-foreground: #ababab;
+    --border: #323232;
+    --input: #777777;
+    --ring: #c4c4c4;
+    --destructive: #b91c2d;
+    --error: #fda4af;
+    --success: #76d7a2;
+    --shadow: none;
+}

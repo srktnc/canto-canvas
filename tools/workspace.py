@@ -19,6 +19,10 @@ for name, package in members.items():
             raise SystemExit(f"{name} depends on a non-member path {target}")
         if package["publish"] != [] and members[target]["publish"] == []:
             raise SystemExit(f"public package {name} requires private {target}")
+        if name != "canto-canvas" and package["publish"] != [] and target == "canto-canvas":
+            raise SystemExit(f"{name} depends on the application facade")
+        if "/foundation/" in Path(package["manifest_path"]).as_posix() and "/foundation/" not in Path(members[target]["manifest_path"]).as_posix():
+            raise SystemExit(f"foundation package {name} depends on {target}")
         direct.add(target)
     graph[name] = sorted(direct)
 

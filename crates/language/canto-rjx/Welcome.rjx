@@ -1,0 +1,14 @@
+component Welcome {
+    prop title: String;
+    view {
+        <Window>
+            <div class="card">
+                <span>{title}</span>
+                <button id="save" on-click="Save">Save</button>
+            </div>
+        </Window>
+    }
+    style {
+        .card { padding: 16px; gap: 8px; }
+    }
+}

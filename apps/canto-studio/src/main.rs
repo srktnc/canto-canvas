@@ -899,9 +899,12 @@ impl Scene for App {
                 },
             );
         });
-        if self.overlay.profiling() && gpu.device.poll(wgpu::PollType::wait_indefinitely()).is_ok()
-        {
-            self.overlay.finish_frame(start.elapsed());
+        if self.overlay.profiling() {
+            let wait = Instant::now();
+            if gpu.device.poll(wgpu::PollType::wait_indefinitely()).is_ok() {
+                let now = Instant::now();
+                self.overlay.finish_wait(now - start, now - wait);
+            }
         }
     }
     fn animating(&self) -> bool {
@@ -1254,8 +1257,7 @@ fn main() {
                 || Ok(Project::default()),
                 |file| Project::read(Path::new(file)),
             )
-            .and_then(apply)
-            .and_then(|project| project.describe());
+            .and_then(|project| project.describe(patch.as_deref().map(Path::new)));
         match result {
             Ok(text) => println!("{text}"),
             Err(e) => {

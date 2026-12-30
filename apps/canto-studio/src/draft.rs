@@ -9,6 +9,7 @@ pub struct Draft {
     selected_id: Option<String>,
     pub preview: Ui,
     pub error: Option<String>,
+    pub review: Option<String>,
     candidate: Option<Project>,
     pub boards: Vec<[u16; 2]>,
 }
@@ -65,10 +66,11 @@ impl Draft {
             candidate: Some(project.clone()),
             boards: project.boards.clone(),
             error: None,
+            review: None,
         })
     }
 
-    fn reveal(&mut self, id: &str) {
+    pub(super) fn reveal(&mut self, id: &str) {
         if id.is_empty() {
             return;
         }
@@ -96,6 +98,7 @@ impl Draft {
         }
     }
     fn refresh(&mut self, available_assets: usize) {
+        self.review = None;
         let result = Project::from_sources(
             self.editors[0].document.text(),
             self.editors[1].document.text(),
