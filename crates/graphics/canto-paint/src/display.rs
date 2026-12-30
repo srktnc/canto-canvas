@@ -1,5 +1,9 @@
 //! Replayable, device-independent drawing commands for static portions of a view.
 use super::{Align, Canvas, Color, Paint, Rect};
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicU64, Ordering},
+};
 
 #[derive(Clone)]
 enum Op {
@@ -13,12 +17,16 @@ enum Op {
 #[derive(Clone, Default)]
 pub struct DisplayList {
     items: Vec<Op>,
+    // Clones can share a key until one of the lists changes.
+    fill_key: OnceLock<Option<u64>>,
 }
 impl DisplayList {
     pub fn clear(&mut self) {
+        self.fill_key.take();
         self.items.clear();
     }
     pub fn fill(&mut self, r: Rect, radius: f32, color: Color) {
+        self.fill_key.take();
         self.items.push(Op::Fill(r, radius, color))
     }
     pub fn label(
@@ -29,13 +37,16 @@ impl DisplayList {
         color: Color,
         align: Align,
     ) {
+        self.fill_key.take();
         self.items
             .push(Op::Label(r, value.into(), size, color, align))
     }
     pub fn image(&mut self, r: Rect, name: impl Into<String>, opacity: f32) {
+        self.fill_key.take();
         self.items.push(Op::Image(r, name.into(), opacity))
     }
     pub fn clip(&mut self, r: Rect, children: DisplayList) {
+        self.fill_key.take();
         self.items.push(Op::Clip(r, children))
     }
     /// Remove fully covered fills behind a later opaque, square-cornered
@@ -43,6 +54,7 @@ impl DisplayList {
     /// larger. A two-pixel inset protects antialiased edges. Text can overhang
     /// its layout box, so it is never removed. Call once after recording.
     pub fn prune_occluded(&mut self) -> usize {
+        self.fill_key.take();
         let mut removed = 0;
         // Bound work even when every item is opaque. Covers are local to
         // this clip and never merged across potentially unpainted gaps.
@@ -79,6 +91,28 @@ impl DisplayList {
     }
     /// Return an error before drawing if any referenced image is missing.
     pub fn replay(&self, c: &mut Canvas) -> Result<(), String> {
+        if self.items.len() >= 16 && c.can_batch() {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            let key = self.fill_key.get_or_init(|| {
+                self.items
+                    .iter()
+                    .all(|op| {
+                        matches!(op, Op::Fill(r, radius, _)
+                    if r.w > 0. && r.h > 0. && *radius >= 0. && *radius <= r.w.min(r.h)*0.5)
+                    })
+                    .then(|| NEXT.fetch_add(1, Ordering::Relaxed))
+            });
+            // Reserve the non-index slot so UI tree revisions cannot alias a list.
+            if let Some(id) = *key
+                && c.retained_group((id, usize::MAX), self.items.len(), [0., 0.], |c, hit| {
+                    hit || self.items.iter().all(|op| push_fill(c, op))
+                })
+            {
+                // The caller may issue vector commands immediately after replay.
+                c.finish_replays();
+                return Ok(());
+            }
+        }
         self.validate(c)?;
         self.paint(c);
         Ok(())
@@ -104,26 +138,7 @@ impl DisplayList {
         let mut items = self.items.as_slice();
         while let Some((item, tail)) = items.split_first() {
             if batch && items.len() >= 16 && matches!(item, Op::Fill(..)) {
-                let count = items
-                    .iter()
-                    .take_while(|op| {
-                        let Op::Fill(rect, radius, fill) = **op else {
-                            return false;
-                        };
-                        radius >= 0.
-                            && radius <= rect.w.min(rect.h) * 0.5
-                            && c.push_box(
-                                super::SolidBox {
-                                    rect,
-                                    radius,
-                                    fill,
-                                    stroke: Color::rgba(0, 0, 0, 0),
-                                    width: 0.,
-                                },
-                                femtovg::Transform2D::identity(),
-                            )
-                    })
-                    .count();
+                let count = items.iter().take_while(|op| push_fill(c, op)).count();
                 if count > 0 {
                     if !c.submit_boxes() {
                         for op in &items[..count] {
@@ -153,6 +168,24 @@ impl DisplayList {
         }
     }
 }
+fn push_fill(c: &mut Canvas, op: &Op) -> bool {
+    let Op::Fill(rect, radius, fill) = *op else {
+        return false;
+    };
+    radius >= 0.
+        && radius <= rect.w.min(rect.h) * 0.5
+        && c.push_box(
+            super::SolidBox {
+                rect,
+                radius,
+                fill,
+                stroke: Color::rgba(0, 0, 0, 0),
+                width: 0.,
+            },
+            femtovg::Transform2D::identity(),
+        )
+}
+
 #[doc(hidden)]
 pub fn blit(c: &mut Canvas, image: femtovg::ImageId, r: Rect, opacity: f32) {
     if opacity > 0. && r.w > 0. && r.h > 0. {
@@ -238,4 +271,32 @@ fn disjoint_occluders_do_not_cover_the_gap() {
     }
     assert_eq!(list.prune_occluded(), 2);
     assert!(matches!(list.items[0],Op::Fill(r,..) if r.x==24.));
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn static_fills_reuse_only_matching_content_and_scale() {
+    use canto_gpu::{Gpu, read_rgba};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = crate::viewport(&gpu, &mut c, "reuse", 64, 32).unwrap();
+    let mut list = DisplayList::default();
+    for i in 0..16 {
+        list.fill(Rect::new(i as f32 * 4., 0., 4., 16.), 0., Color::white());
+    }
+    let mut render = |list: &DisplayList, scale| {
+        c.frame(&gpu, &target, scale, |c, _| list.replay(c).unwrap());
+        (c.batch_stats().reused, read_rgba(&gpu, &target).unwrap())
+    };
+    let (first, pixels) = render(&list, 1.);
+    assert_eq!(first, 0);
+    assert_eq!(render(&list, 1.), (16, pixels.clone()));
+    let mut copy = list.clone();
+    copy.fill(Rect::new(0., 0., 64., 32.), 0., Color::rgb(200, 0, 0));
+    assert_ne!(render(&copy, 1.).1, pixels);
+    assert_eq!(render(&list, 1.).1, pixels);
+    assert_eq!(render(&list, 2.).0, 0);
+    copy.clear();
+    copy.image(Rect::new(0., 0., 1., 1.), "missing", 1.);
+    assert!(copy.replay(&mut c).is_err());
 }
