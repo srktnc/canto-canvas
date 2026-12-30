@@ -57,7 +57,11 @@ impl Deck {
         )
         .unwrap();
         let cover = shader.image(gpu, &mut canvas, "cover", 800, 800).unwrap();
-        let ui = Ui::parse(include_str!("player.ui"), include_str!("player.css")).unwrap();
+        let ui = Ui::parse(
+            include_str!("player.ui"),
+            &canto_canvas::shadcn::DARK.application(include_str!("player.css")),
+        )
+        .unwrap();
         Self {
             canvas,
             ui,

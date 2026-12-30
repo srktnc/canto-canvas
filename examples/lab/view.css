@@ -1,12 +1,12 @@
-Window { --accent:#5155cf; --paper:#111636; --tone:#a4e8ff; background:#f3f2ee; color:#202136; padding:0 30px 30px; }
+Window { --accent:#5155cf; --paper:#111636; --tone:#a4e8ff; background:var(--cn-bg); color:var(--cn-fg); padding:0 30px 30px; }
 Row { flex-direction:row; align-items:center; }
 Space { flex-grow:1; }
 .mast {height:82px;gap:10px}
 #logo {width:36px;height:36px}
 .brand {font-family:serif;font-size:31px;width:110px;height:44px}
 .tag,.caption,#edition {font-weight:650;font-size:11px;letter-spacing:1px;height:22px;width:220px;color:#737488}
-Button {border-radius:11px;background:#e7e6e2;font-size:14px;font-weight:600;text-align:center;height:40px;cursor:pointer}
-Button:hover {background:#dad9ec}
+Button {border-radius:11px;background:var(--cn-secondary);font-size:14px;font-weight:600;text-align:center;height:40px;cursor:pointer}
+Button:hover {background:var(--cn-hover)}
 Button:focus-visible {outline:2px solid #6353db;outline-offset:2px}
 #stats{width:126px}
 #reset{width:88px}

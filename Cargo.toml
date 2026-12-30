@@ -190,7 +190,7 @@ categories = ["gui", "graphics"]
 exclude = ["/integrations", "/bindings", "/comparisons", "/.github", "/.vscode", "/editors"]
 
 [features]
-default = ["ui", "widgets", "editor"]
+default = ["ui", "widgets", "editor", "shadcn"]
 ui = ["dep:canto-ui", "dep:serde_json", "dep:wgpu", "dep:winit"]
 render = ["dep:canto-render"]
 docking = ["dep:canto-docking"]
@@ -234,7 +234,7 @@ debug = 0
 [[bin]]
 name = "canto-canvas"
 path = "demo/main.rs"
-required-features = ["ui"]
+required-features = ["ui", "shadcn"]
 
 [[example]]
 name = "desktop"

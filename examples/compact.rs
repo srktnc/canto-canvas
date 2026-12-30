@@ -14,8 +14,8 @@ fn output() -> Result<App, String> {
             <Text if="muted">Output muted</Text>
           </Window>
         </Component>"#,
-        "Window{padding:32px;gap:16px} Text{height:32px} Slider,Button{height:40px}
-         Button{background:var(--cc-panel);border-radius:8px} Button:checked{background:#99404a}",
+        &canto_canvas::shadcn::DARK.application("Window{padding:32px;gap:16px} Text{height:32px} Slider,Button{height:40px}
+         Button{background:var(--cc-panel);border-radius:8px} Button:checked{background:var(--cn-danger);color:var(--cn-bg)}"),
     )?;
     Ok(program.app(model).size(440, 320).title("Canto · Output"))
 }

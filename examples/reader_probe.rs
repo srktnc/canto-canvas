@@ -4,7 +4,7 @@ use canto_canvas::prelude::*;
 fn probe() -> Result<App, String> {
     let ui = Ui::parse(
         "<Window><Text role='heading'>Playback</Text><Button id='mute' role='switch' aria-label='Mute audio'>Mute audio</Button><Slider id='volume' aria-label='Volume'/><Text role='status' id='status'>Sound on</Text><Button id='disabled' disabled='true'>Unavailable</Button></Window>",
-        "Window{background:#151421;padding:24px;gap:14px}Text,Button,Slider{height:42px;font-size:18px;color:white}Button,Slider{background:#454264;border-radius:8px;text-align:center}Button:checked{background:#623790}Button:focus-visible,Slider:focus-visible{border:2px solid #ffdb88}Button:disabled{color:#bab9c8}",
+        &canto_canvas::shadcn::DARK.application("Window{background:var(--cn-bg);padding:24px;gap:14px}Text,Button,Slider{height:42px;font-size:18px;color:white}Button,Slider{background:var(--cn-secondary);border-radius:8px;text-align:center}Button:checked{background:#623790}Button:focus-visible,Slider:focus-visible{border:2px solid #ffdb88}Button:disabled{color:var(--cn-muted)}"),
     )?;
     Ok(App::from_ui(ui)
         .title("Canto · Screen reader")

@@ -49,7 +49,7 @@ impl<'w> Host<'w> {
         let canvas = Canvas::from_wgpu(&device, &queue);
         let hud = Ui::parse(
             include_str!("../../../examples/host/hud.ui"),
-            include_str!("../../../examples/host/hud.css"),
+            &canto_canvas::shadcn::DARK.application(include_str!("../../../examples/host/hud.css")),
         )?;
         Ok(Self {
             surface,

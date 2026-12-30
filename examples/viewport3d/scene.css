@@ -1,6 +1,6 @@
-Window { background:#111719; color:#e4ece7; padding:0 24px; }
+Window { background:var(--cn-bg); color:var(--cn-fg); padding:0 24px; }
 Header, Footer {flex-direction:row; justify-content:space-between; align-items:center; height:60px}
-Footer {height:48px; color:#a2b4b5}
+Footer {height:48px; color:var(--cn-muted)}
 Text {font-size:13px; height:24px; width:260px}
 #index, #stats {text-align:right}
 #index {color:#f1ba75}

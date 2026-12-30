@@ -13,6 +13,7 @@ pub struct LiveView {
     next: Instant,
     last: Option<(String, String, Option<bool>)>,
     component: bool,
+    base_css: String,
 }
 impl LiveView {
     pub fn new(view: impl AsRef<Path>, style: impl AsRef<Path>) -> Self {
@@ -22,7 +23,14 @@ impl LiveView {
             next: Instant::now(),
             last: None,
             component: false,
+            base_css: String::new(),
         }
+    }
+    /// Prepend a stable foundation stylesheet to every hot-reloaded source.
+    pub fn with_base_css(mut self, css: impl Into<String>) -> Self {
+        self.base_css = css.into();
+        self.last = None;
+        self
     }
     /// Follow nested includes, named slots and scoped styles. The host
     /// supplies application data and routes actions by ID during live edits.
@@ -55,7 +63,11 @@ impl LiveView {
             return Ok(false);
         }
         let (view, style, dark) = &src;
-        let mut replacement = Ui::parse(view, style)?;
+        let mut replacement = if self.base_css.is_empty() {
+            Ui::parse(view, style)?
+        } else {
+            Ui::parse(view, &[self.base_css.as_str(), style.as_str()].concat())?
+        };
         replacement.inherit_state(ui);
         if let Some(dark) = dark {
             replacement.set_dark(*dark)

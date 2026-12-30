@@ -227,7 +227,7 @@ impl Desk {
         .into();
     }
     fn sidebar(&mut self, p: &mut Panel<'_>, r: Rect) {
-        p.fill(r, 0., Color::hex("171922"));
+        p.fill(r, 0., Color::hex(canto_canvas::shadcn::DARK.background));
         let x = r.x + 16.;
         let w = r.w - 32.;
         let header = Rect::new(x, r.y + 12., w, 32.);
@@ -530,7 +530,7 @@ impl Code {
         Self {
             desk: Desk::new(workspace),
             canvas: Canvas::new(gpu),
-            widgets: Widgets::default(),
+            widgets: canto_canvas::design::themed_widgets(canto_canvas::shadcn::DARK),
             mods: ModifiersState::empty(),
             follow: false,
         }
@@ -541,7 +541,11 @@ impl Scene for Code {
         let input = self.widgets.has_pending_input();
         self.desk.changed = false;
         self.canvas.frame(gpu, target, scale, |c, r| {
-            c.rect(r, 0., &Paint::color(Color::hex("101118")));
+            c.rect(
+                r,
+                0.,
+                &Paint::color(Color::hex(canto_canvas::shadcn::DARK.background)),
+            );
             self.widgets.draw(c, r, |p| self.desk.draw(p));
         });
         self.follow = self.desk.changed || input;

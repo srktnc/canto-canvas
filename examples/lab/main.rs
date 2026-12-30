@@ -28,7 +28,11 @@ struct Model {
 }
 impl Model {
     fn new() -> Self {
-        let ui = Ui::parse(include_str!("view.ui"), include_str!("view.css")).unwrap();
+        let ui = Ui::parse(
+            include_str!("view.ui"),
+            &canto_canvas::shadcn::LIGHT.application(include_str!("view.css")),
+        )
+        .unwrap();
         let mut m = Self {
             ui,
             events: Events::default(),

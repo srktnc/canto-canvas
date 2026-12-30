@@ -38,7 +38,7 @@ impl Study {
         .unwrap();
         Self {
             canvas: Canvas::new(g),
-            widgets: Widgets::default(),
+            widgets: canto_canvas::design::themed_widgets(canto_canvas::shadcn::DARK),
             curve,
             ramp,
             dirty: false,
@@ -52,7 +52,7 @@ impl Scene for Study {
             self.widgets.draw(c, r, |p| {
                 let ink = p.theme.ink;
                 let muted = p.theme.muted;
-                p.fill(r, 0., Color::hex("11121b"));
+                p.fill(r, 0., Color::hex(canto_canvas::shadcn::DARK.background));
                 let w = (r.w - 84.) / 2.;
                 let right = r.w / 2. + 10.;
                 let area = Rect::new(32., 80., r.w - 64., r.h - 440.);

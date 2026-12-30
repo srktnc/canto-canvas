@@ -27,7 +27,11 @@ struct Float {
 }
 impl Float {
     fn new(gpu: &Gpu) -> Self {
-        let mut ui = Ui::parse(include_str!("panel.ui"), include_str!("panel.css")).unwrap();
+        let mut ui = Ui::parse(
+            include_str!("panel.ui"),
+            &canto_canvas::shadcn::DARK.application(include_str!("panel.css")),
+        )
+        .unwrap();
         ui.layout(W as f32, H as f32);
         Self {
             canvas: Canvas::new(gpu),

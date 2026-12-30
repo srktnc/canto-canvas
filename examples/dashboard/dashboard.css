@@ -3,9 +3,9 @@ Row { flex-direction: row; }
 .top { align-items: center; height: 42px; gap: 10px; }
 #logo { width: 32px; height: 32px; }
 .brand { width: 84px; height: 40px; font-size: 28px; font-weight: 740; }
-.line { width: 1px; height: 22px; background: var(--cc-edge); }
+.line { width: 1px; height: 22px; background: var(--cn-border); }
 .section { color: var(--cc-muted); width: 110px; text-align: center; height: 28px; font-weight: 550; }
-#goal, #theme { width: 122px; height: 38px; padding: 0; border: 1px solid var(--cc-edge); }
+#goal, #theme { width: 122px; height: 38px; padding: 0; border: 1px solid var(--cn-border); }
 .heading { height: 64px; align-items: center; gap: 16px; }
 .headline { width: 337px; height: 56px; font-size: clamp(32px, 3.7vw, 42px); font-weight: 660; }
 #date { width: 180px; height: 28px; }

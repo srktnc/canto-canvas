@@ -34,7 +34,11 @@ impl Materials {
         let colors = mesh.image(gpu, &mut canvas, "colors", 1440, 900).unwrap();
         let liquid = Shader::sampled(gpu, LIQUID, format, &colors).unwrap();
         let output = liquid.image(gpu, &mut canvas, "liquid", 1440, 900).unwrap();
-        let ui = Ui::parse(include_str!("scene.ui"), include_str!("scene.css")).unwrap();
+        let ui = Ui::parse(
+            include_str!("scene.ui"),
+            &canto_canvas::shadcn::DARK.application(include_str!("scene.css")),
+        )
+        .unwrap();
         let start = Instant::now();
         Self {
             ui,

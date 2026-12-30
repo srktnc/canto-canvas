@@ -612,13 +612,14 @@ impl Gallery {
     fn new(gpu: &Gpu, page: usize) -> Self {
         let ui = Ui::parse(
             "<Window><Canvas/></Window>",
-            "Window{background:#101118; padding:0 14px} Canvas{flex-grow:1}",
+            &canto_canvas::shadcn::DARK
+                .application("Window{background:var(--cn-bg); padding:0 14px} Canvas{flex-grow:1}"),
         )
         .unwrap();
         Self {
             canvas: Canvas::new(gpu),
             ui,
-            widgets: Widgets::default(),
+            widgets: canto_canvas::design::themed_widgets(canto_canvas::shadcn::DARK),
             model: Model {
                 page,
                 ..Default::default()

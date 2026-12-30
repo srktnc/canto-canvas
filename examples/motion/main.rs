@@ -65,7 +65,13 @@ fn scene() -> Ui {
             Some("../../fonts/dmserifdisplay.ttf") => canto_paint::SERIF_FONT,
             _ => return Err(format!("unknown motion asset {}", path.display())),
         };
-        Ok(data.to_vec())
+        if path.to_str() == Some("base.css") {
+            Ok(canto_canvas::shadcn::DARK
+                .application(std::str::from_utf8(data).unwrap())
+                .into_bytes())
+        } else {
+            Ok(data.to_vec())
+        }
     })
     .unwrap()
     .parse(include_str!("scene.ui"))

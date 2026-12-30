@@ -162,7 +162,11 @@ impl Atlas {
     fn new(gpu: &Gpu) -> Self {
         Self {
             canvas: Canvas::new(gpu),
-            ui: Ui::parse(include_str!("view.ui"), include_str!("style.css")).unwrap(),
+            ui: Ui::parse(
+                include_str!("view.ui"),
+                &canto_canvas::shadcn::DARK.application(include_str!("style.css")),
+            )
+            .unwrap(),
             rows: VirtualList::new(ROWS, ROW),
             last: Instant::now(),
             view: Rect::default(),

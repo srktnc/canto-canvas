@@ -72,7 +72,8 @@ impl Journal {
             None => false,
         };
         let dir = Path::new(DIR);
-        let mut live = LiveView::component(dir.join("main.ui"), dir.join("main.css"));
+        let mut live = LiveView::component(dir.join("main.ui"), dir.join("main.css"))
+            .with_base_css(canto_canvas::shadcn::LIGHT.application(""));
         let mut ui = Ui::parse("<Window/>", "")?;
         live.poll(live.deadline(), &mut ui, Self::validate)?;
         let mut journal = Self {

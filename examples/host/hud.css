@@ -1,4 +1,4 @@
 Hud { padding: 16px; }
-Button { width: 100px; height: 36px; background: #26344a; color: white; border-radius: 8px; text-align: center; }
-Button:active { background: #665ba4; }
-Button:focus-visible { background: #644798; }
+Button { width: 100px; height: 36px; background: var(--cn-secondary); color: white; border-radius: 8px; text-align: center; }
+Button:active { background: var(--cn-hover); }
+Button:focus-visible { background: var(--cn-ring); }

@@ -252,7 +252,7 @@ fn main() {
     window::run_windows(attrs.to_vec(), move |gpu, slot| Host {
         slot,
         shared: shared.clone(),
-        widgets: Widgets::default(),
+        widgets: canto_canvas::design::themed_widgets(canto_canvas::shadcn::DARK),
         canvas: Canvas::new(gpu),
     })
     .unwrap()
@@ -279,7 +279,7 @@ fn output_panel_moves_with_its_model() {
     let mut hosts = [0, 1].map(|slot| Host {
         shared: shared.clone(),
         slot,
-        widgets: Widgets::default(),
+        widgets: canto_canvas::design::themed_widgets(canto_canvas::shadcn::DARK),
         canvas: Canvas::new(&g),
     });
     for slot in [0, 1] {

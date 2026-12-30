@@ -28,7 +28,7 @@ impl Study {
     fn new(g: &Gpu) -> Self {
         let mut ui=Ui::parse(
             "<Window><Text id='tag'>CANTO    /    FIELD NOTES</Text><Text id='page'/><Text id='help'>Drag to select   ·   Ctrl or ⌘ + B, I, U to format   ·   C, V in-app copy and paste   ·   Z undo</Text></Window>",
-            "Window{background:#171922;padding:56px;gap:22px}Text{user-select:none;color:#bbbed0;font-size:15px;height:30px}#tag{color:#80d9c3;letter-spacing:2px;font-weight:700}#page{user-select:text;flex-grow:1;min-height:240px;padding:40px;background:#f8f6ef;border-radius:14px;color:#30343d;font-size:24px;line-height:1.5;overflow:hidden}").unwrap();
+            &canto_canvas::shadcn::DARK.application("Window{background:var(--cn-bg);padding:56px;gap:22px}Text{user-select:none;color:#bbbed0;font-size:15px;height:30px}#tag{color:#80d9c3;letter-spacing:2px;font-weight:700}#page{user-select:text;flex-grow:1;min-height:240px;padding:40px;background:#f8f6ef;border-radius:14px;color:#30343d;font-size:24px;line-height:1.5;overflow:hidden}")).unwrap();
         let mut p = Paragraph::new();
         p.push_text(
             "A walk by the water\n",

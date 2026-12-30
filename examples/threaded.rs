@@ -24,7 +24,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let worker = RenderWorker::spawn(move || {
         let mut canvas = Canvas::new(&gpu);
-        let mut ui = Ui::parse(include_str!("host/hud.ui"), include_str!("host/hud.css")).unwrap();
+        let mut ui = Ui::parse(
+            include_str!("host/hud.ui"),
+            &canto_canvas::shadcn::DARK.application(include_str!("host/hud.css")),
+        )
+        .unwrap();
         move |(texture, time): (wgpu::Texture, Duration)| {
             canvas.frame(&gpu, &texture, 1., |c, r| {
                 ui.layout(r.w, r.h);

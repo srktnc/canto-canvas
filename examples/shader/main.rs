@@ -40,7 +40,11 @@ impl Aurora {
         } else {
             include_str!("scene.css")
         };
-        Ui::parse(include_str!("scene.ui"), css).unwrap()
+        Ui::parse(
+            include_str!("scene.ui"),
+            &canto_canvas::shadcn::DARK.application(css),
+        )
+        .unwrap()
     }
     fn new(gpu: &Gpu, project: bool) -> Self {
         let mut canvas = Canvas::new(gpu);

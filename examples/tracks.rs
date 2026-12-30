@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 from: Rect::new(x, y, 7., 4.),
                 to: Rect::new(x, y + 4., 7., 4.),
                 radius: 2.,
-                fill: Color::hex("bb92ff"),
+                fill: Color::hex(canto_canvas::shadcn::DARK.success),
                 delay: -(n % 31) as f32 * 0.08,
                 duration: 0.8 + (n % 13) as f32 * 0.05,
             }

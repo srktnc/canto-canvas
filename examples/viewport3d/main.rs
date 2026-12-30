@@ -26,7 +26,11 @@ impl Study {
     fn new(g: &Gpu) -> Self {
         let mut canvas = Canvas::new(g);
         let stage = Viewport3D::new(g, &mut canvas, "basalt", [1, 1]).unwrap();
-        let ui = Ui::parse(include_str!("scene.ui"), include_str!("scene.css")).unwrap();
+        let ui = Ui::parse(
+            include_str!("scene.ui"),
+            &canto_canvas::shadcn::DARK.application(include_str!("scene.css")),
+        )
+        .unwrap();
         let d = &g.device;
         let module = d.create_shader_module(include_wgsl!("basalt.wgsl"));
         let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {

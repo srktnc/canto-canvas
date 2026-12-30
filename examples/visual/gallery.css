@@ -1,13 +1,13 @@
-Window { padding: 0 4vw 46px; background: #121217; color: #f8f6ff; }
+Window { padding: 0 4vw 46px; background: var(--cn-bg); color: var(--cn-fg); }
 Row { flex-direction: row; }
 .grow { flex-grow: 1; }
 .brand { height: 76px; gap: 12px; align-items: center; }
 Image { width: 36px; height: 34px; object-fit: contain; }
 .name { width: 170px; height: 40px; font-family: serif; font-size: 25px; }
-.edition { color: #a09eae; font-size: 11px; font-weight: 630; width: 210px; height: 34px; text-align: right; }
+.edition { color: var(--cn-muted); font-size: 11px; font-weight: 630; width: 210px; height: 34px; text-align: right; }
 .divider { background: #ffffff21; height: 1px; }
 .title { font-family: serif; font-size: 54px; height: 68px; margin-top: 28px; }
-.subtitle { color: #b2afc2; font-size: 16px; height: 24px; }
+.subtitle { color: var(--cn-muted); font-size: 16px; height: 24px; }
 .gallery { gap: 24px; flex-grow: 1; margin-top: 34px; }
 .panel { flex: 1; }
 .poster {
@@ -17,7 +17,7 @@ Image { width: 36px; height: 34px; object-fit: contain; }
     clip-path: inset(0 round 18px);
 }
 .caption { margin-top: 14px; font-size: 26px; height: 38px; font-family: serif; }
-.tools { height: 22px; font-size: 14px; color: #b2afc2; }
+.tools { height: 22px; font-size: 14px; color: var(--cn-muted); }
 .counter {
     position: absolute;
     left: 22px;

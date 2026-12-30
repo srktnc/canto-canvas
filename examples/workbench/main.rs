@@ -352,7 +352,7 @@ impl Model {
     }
     fn draw(&mut self, p: &mut Panel<'_>, layout: &mut DockLayout) {
         let r = p.area;
-        p.fill(r, 0., Color::hex("101118"));
+        p.fill(r, 0., Color::hex(canto_canvas::shadcn::DARK.background));
         let bar = Rect::new(20., 12., r.w - 40., 36.);
         heading(p, bar, "Canto Forge");
         let action = |i: f32| Rect::new(174. + i * 90., 12., 84., 36.);
@@ -503,7 +503,7 @@ impl Workbench {
     fn new(gpu: &Gpu) -> Self {
         Self {
             canvas: Canvas::new(gpu),
-            widgets: Widgets::default(),
+            widgets: canto_canvas::design::themed_widgets(canto_canvas::shadcn::DARK),
             app: Model::default(),
             layout: initial_layout(),
             last: Instant::now(),

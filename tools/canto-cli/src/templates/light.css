@@ -1,10 +1,2 @@
-
-:root { --surface: #fffaf5; --accent: #944626; }
-Window { background: radial-gradient(circle at 50% 44%, #f8e1cf, #e2e2f3); color: #242131; }
-.card { border-color: #d5bfb0; box-shadow: 0 18px 38px #6b5b7c24; }
-Button { background: #efe3dc; }
-Button:hover { background: #e4cfc3; }
-#add { color: #fffaf5; }
-#add:hover { background: #73381c; }
-.hint { color: #685f78; }
-#mute:checked { background: #f3ad8c; }
+.card { box-shadow: 0 10px 36px #1717170c; }
+#mute:checked { background: var(--cn-danger); color: white; }

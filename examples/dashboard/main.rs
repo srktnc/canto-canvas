@@ -135,7 +135,14 @@ fn layout(theme: Theme) -> Ui {
     if theme == Theme::Glass {
         css.push_str("Window {background-image:url('mesh');background-size:cover}")
     }
-    theme.parse(include_str!("dashboard.ui"), &css).unwrap()
+    let tokens = if theme.is_dark() {
+        canto_canvas::shadcn::DARK
+    } else {
+        canto_canvas::shadcn::LIGHT
+    };
+    theme
+        .parse(include_str!("dashboard.ui"), &tokens.application(&css))
+        .unwrap()
 }
 struct Dashboard {
     canvas: Canvas,

@@ -25,7 +25,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         texture_binding_view_dimension: None,
     });
     let mut canvas = Canvas::from_wgpu(&device, &queue);
-    let mut hud = Ui::parse(include_str!("hud.ui"), include_str!("hud.css"))?;
+    let mut hud = Ui::parse(
+        include_str!("hud.ui"),
+        &canto_canvas::shadcn::DARK.application(include_str!("hud.css")),
+    )?;
     let scale = 2.;
     let mut playing = false;
     for (frame, input) in [Some(Pointer::Down), Some(Pointer::Up), None]

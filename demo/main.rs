@@ -107,7 +107,11 @@ struct Studio {
     cursor: (f32, f32),
 }
 fn layout() -> Ui {
-    Ui::parse(include_str!("studio.ui"), include_str!("studio.css")).unwrap()
+    Ui::parse(
+        include_str!("studio.ui"),
+        &canto_canvas::shadcn::DARK.application(include_str!("studio.css")),
+    )
+    .unwrap()
 }
 impl Studio {
     fn new(gpu: &Gpu) -> Self {
@@ -327,10 +331,13 @@ fn main() {
             let mut studio = Studio::new(gpu);
             if mode.as_deref() == Some(std::ffi::OsStr::new("--live")) {
                 let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("demo");
-                studio.live = Some(canto_canvas::live::LiveView::new(
-                    root.join("studio.ui"),
-                    root.join("studio.css"),
-                ));
+                studio.live = Some(
+                    canto_canvas::live::LiveView::new(
+                        root.join("studio.ui"),
+                        root.join("studio.css"),
+                    )
+                    .with_base_css(canto_canvas::shadcn::DARK.application("")),
+                );
             }
             studio
         })

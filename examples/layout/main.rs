@@ -16,7 +16,11 @@ fn main() {
     window::run("Canto Canvas · Layout", |gpu| {
         Layout(
             Canvas::new(gpu),
-            Ui::parse(include_str!("view.ui"), include_str!("style.css")).unwrap(),
+            Ui::parse(
+                include_str!("view.ui"),
+                &canto_canvas::shadcn::DARK.application(include_str!("style.css")),
+            )
+            .unwrap(),
         )
     })
     .unwrap();

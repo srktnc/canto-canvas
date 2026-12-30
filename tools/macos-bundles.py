@@ -29,6 +29,8 @@ APPS = {
     "examples/viewport3d": "Canto Basalt",
     "examples/curve_studio": "Canto Curve Studio",
     "examples/compact": "Canto Output",
+    "examples/rich_text": "Canto Notes",
+    "examples/shadcn": "Canto Planner",
     "examples/reader_probe": "Canto Screen Reader",
     "examples/dock_windows": "Canto Dock",
 }
@@ -82,7 +84,8 @@ def main():
             for scene in ("tetrahedron.gltf", "assembly.gltf", "swatches.gltf", "filtering.gltf", "transparency.gltf", "finishes.glb", "reed.glb", "bloom.glb", "bud.glb"):
                 shutil.copy2(ROOT / "integrations/glfw" / scene, resources)
         for license_path in ["LICENSE-MIT", "LICENSE-APACHE", "crates/graphics/canto-paint/fonts/inter.txt",
-                             "crates/graphics/canto-paint/fonts/dmserifdisplay.txt"]:
+                             "crates/graphics/canto-paint/fonts/dmserifdisplay.txt",
+                             "crates/design/canto-shadcn/src/licenses/shadcn-MIT.txt"]:
             shutil.copy2(ROOT / license_path, resources)
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
         subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)

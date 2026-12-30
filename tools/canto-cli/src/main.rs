@@ -92,6 +92,12 @@ fn starter(options: &[&str]) -> Result<Starter> {
         "dark" => (),
         other => return Err(format!("unknown theme {other}").into()),
     }
+    let tokens = if theme == Some("light") {
+        canto_canvas::shadcn::LIGHT
+    } else {
+        canto_canvas::shadcn::DARK
+    };
+    let css = tokens.application(&css);
     Ok(Starter { model, view, css })
 }
 fn component(path: &Path) -> Result<()> {

@@ -111,7 +111,12 @@ impl Scene for Pane {
             c.text(
                 Rect::new(0., 36., r.w, r.h - 20.),
                 hint,
-                c.font(Color::hex("c1b1eb"), 14., 500., false),
+                c.font(
+                    Color::hex(canto_canvas::shadcn::DARK.muted),
+                    14.,
+                    500.,
+                    false,
+                ),
                 Align::Center,
             );
         });

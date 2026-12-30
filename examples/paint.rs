@@ -15,7 +15,7 @@ impl Scene for Title {
                     r.w,
                     r.h,
                     Color::hex("282047"),
-                    Color::hex("0a111c"),
+                    Color::hex(canto_canvas::shadcn::DARK.background),
                 ),
             );
             c.text(

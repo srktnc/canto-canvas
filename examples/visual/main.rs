@@ -17,7 +17,11 @@ impl Gallery {
         canvas
             .load_image("aperture", include_bytes!("aperture.svg"))
             .unwrap();
-        let ui = Ui::parse(include_str!("gallery.ui"), include_str!("gallery.css")).unwrap();
+        let ui = Ui::parse(
+            include_str!("gallery.ui"),
+            &canto_canvas::shadcn::DARK.application(include_str!("gallery.css")),
+        )
+        .unwrap();
         Self(canvas, ui)
     }
 }
@@ -44,7 +48,11 @@ fn main() {
 
 #[test]
 fn poster_frames_stay_inside_the_gallery() {
-    let mut ui = Ui::parse(include_str!("gallery.ui"), include_str!("gallery.css")).unwrap();
+    let mut ui = Ui::parse(
+        include_str!("gallery.ui"),
+        &canto_canvas::shadcn::DARK.application(include_str!("gallery.css")),
+    )
+    .unwrap();
     for (w, h) in [(880., 660.), (1160., 740.)] {
         ui.layout(w, h);
         for (poster, subject) in [("solar", "sun"), ("iris", "disc"), ("halo", "ring")] {

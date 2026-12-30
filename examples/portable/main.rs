@@ -32,7 +32,11 @@ impl Portable {
         Self {
             #[cfg(any(target_os = "android", test))]
             saved: None,
-            view: Ui::parse(include_str!("view.ui"), include_str!("view.css")).unwrap(),
+            view: Ui::parse(
+                include_str!("view.ui"),
+                &canto_canvas::shadcn::DARK.application(include_str!("view.css")),
+            )
+            .unwrap(),
             canvas: Canvas::new(gpu),
             contacts: Default::default(),
             cursor: (0., 0.),

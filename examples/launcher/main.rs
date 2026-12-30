@@ -195,7 +195,11 @@ impl Launcher {
         let mut editor = Editor::new("", false);
         editor.placeholder = "Search apps and Canto demos".into();
         let apps = entries(still);
-        let mut ui = Ui::parse(XML, include_str!("launcher.css")).unwrap();
+        let mut ui = Ui::parse(
+            XML,
+            &canto_canvas::shadcn::DARK.application(include_str!("launcher.css")),
+        )
+        .unwrap();
         ui.layout(620., 428.);
         Self {
             canvas: Canvas::new(gpu),
