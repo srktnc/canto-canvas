@@ -94,6 +94,30 @@ impl Default for Transform {
         }
     }
 }
+// Decompose Rodrigues' rotation into Ry * Rx * Rz. Existing nested planes
+// and projected GPU roots both apply a 2D roll before the two camera axes.
+fn oblique_rotation(axis: [f32; 3], angle: f32) -> Result<[f32; 3], String> {
+    let [x, y, z] = axis.map(f64::from);
+    let length = x.hypot(y).hypot(z);
+    if !length.is_finite() || length == 0. || !angle.is_finite() {
+        return Err("invalid rotation".into());
+    }
+    let (x, y, z) = (x / length, y / length, z / length);
+    let (s, c) = f64::from(angle).sin_cos();
+    let d = 1. - c;
+    let m10 = x * y * d + z * s;
+    let m11 = c + y * y * d;
+    let m12 = y * z * d - x * s;
+    let rx = (-m12).atan2(m10.hypot(m11));
+    let (ry, rz) = if m10.hypot(m11) < 1e-8 {
+        // At gimbal lock roll and yaw are dependent. Preserve their combined yaw.
+        ((y * s - z * x * d).atan2(c + x * x * d), 0.)
+    } else {
+        ((x * z * d + y * s).atan2(c + z * z * d), m10.atan2(m11))
+    };
+    Ok([rx as f32, ry as f32, rz as f32])
+}
+
 impl Transform {
     pub(super) fn offset_anchor(&mut self, anchor: Origin) {
         match anchor.0 {
@@ -144,7 +168,21 @@ impl Transform {
                     (x, 0., 0.) => ("rotateX", x),
                     (0., y, 0.) => ("rotateY", y),
                     (0., 0., z) => ("rotateZ", z),
-                    _ => return Err("rotate3d requires an axis-aligned vector".into()),
+                    _ => {
+                        if plane_order >= 3 {
+                            return Err(
+                                "oblique rotate3d must precede other rotations and scaling".into(),
+                            );
+                        }
+                        let [rx, ry, rz] = oblique_rotation([x, y, z], self::angle(angle)?)?;
+                        let plane = out.projection.get_or_insert([0.; 4]);
+                        plane[0] = rx;
+                        plane[1] = ry;
+                        out.angle += rz;
+                        m.premultiply(&Transform2D::rotation(rz));
+                        plane_order = 5;
+                        continue;
+                    }
                 };
                 sign = direction.signum();
                 (axis, angle)

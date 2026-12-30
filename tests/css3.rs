@@ -94,3 +94,17 @@ fn linear_component_transfer_can_start_at_source_alpha() {
     assert!(parse("<feFuncB type='gamma'/>").is_err());
     assert!(parse("<feFuncA type='identity'/>").is_err());
 }
+
+#[test]
+fn oblique_child_rotation_matches_projected_corners_and_backface() {
+    let ui = sample(
+        "Root{transform-style:preserve-3d}B{width:60px;height:20px;transform:rotate3d(1,1,0,180deg)}",
+    );
+    // A half-turn around x=y exchanges the local X and Y axes.
+    assert_eq!(ui.inspect_at(30., 30.), Some(2));
+    assert_ne!(ui.inspect_at(5., 10.), Some(2));
+    let hidden = sample(
+        "Root{transform-style:preserve-3d}B{width:60px;height:20px;transform:rotate3d(1,1,0,180deg);backface-visibility:hidden}",
+    );
+    assert_ne!(hidden.inspect_at(30., 10.), Some(2));
+}
