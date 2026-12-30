@@ -110,7 +110,7 @@ Custom decorations support color, style, thickness, underline offset and positio
 
 ## 6. Motion
 
-[Timing](src/motion/timing.rs) · [Transforms](src/motion/transform.rs) · [Keyframes](src/keyframes.rs)
+[Timing](crates/ui/canto-animation/src/timing.rs) · [Transforms](src/motion/transform.rs) · [Keyframes](src/keyframes.rs)
 
 - Animate `opacity`, solid `background` or `background-color`, `transform` and `offset-distance`. `transition` takes comma-separated property, duration, easing and optional delay entries. `all` targets these properties. Times use ms or s. Longhands include transition-property, duration, delay and timing-function.
 - `@keyframes` accepts from, to and percentage stops. A stop can set animation-timing-function for its outgoing property segments. Equal offsets merge in source order. Local easing uses UI sampling. `animation` starts one or more named tracks with positive durations. Alternatively set `animation-name` with `animation-duration`. Set duration, delay, timing-function, direction, fill-mode, iteration-count and play-state longhands after the shorthand. Iteration counts accept positive numbers, including fractions, or infinite.

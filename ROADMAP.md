@@ -228,3 +228,17 @@ See the [measurements and reproduction commands](comparisons/lead/README.md). Al
 | 158 | Direct Metal experiment with byte comparisons | Production stays on wgpu |
 | 159 | Explicit Vulkan and DX12 selection and Linux CI probe | Hardware runs pending, direct implementations deferred |
 | 160 | Validated local comparison tables and backend decision | Further devices and mixed application measurements needed |
+
+## Workspace and editing
+
+| Phase | Shipped on main | Verification and limits |
+| --- | --- | --- |
+| 161 | LF inputs for the record fixture and corrected rustdoc range | Verify Windows checkout and rustdoc in [Actions](https://github.com/srktnc/canto-canvas/actions). |
+| 162–163 | Dependency inventory, shared package metadata and version policy | [Migration probes](comparisons/workspace/README.md) use a warm cache. |
+| 164–168 | Foundation, graphics, CSS, layout, animation, image decoding and typography packages | See [package dependencies](docs/workspace.md). |
+| 169–172 | Event routing, state, widgets, window services and standalone UI compiler | The facade owns the UI tree. |
+| 173–175 | Separate Studio, CLI, MCP, editor, terminal, audio and 3D packages, consumer audit | [Release checks](docs/release.md) exclude private packages. |
+| 176 | Isolated build, memory, size and paired render measurements | Results are specific to the workload and adapter. |
+| After 176 | [Static replay and labels](comparisons/replay/README.md), [incremental edits](comparisons/dynamic/README.md), [indexed documents and retained rows](comparisons/dynamic/retained.md) | Offscreen samples exclude presentation. |
+
+Older phase tables describe the revision at each milestone. Later entries supersede earlier limits. Stable qualification remains open.

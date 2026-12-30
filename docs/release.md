@@ -13,7 +13,7 @@ cargo test --workspace --locked --all-features --all-targets -- --include-ignore
 cargo doc --locked --all-features --no-deps
 cargo build --release --locked --all-features --bins --examples
 cargo run --locked --release --example tracks
-cargo package --workspace --locked --all-features
+cargo package --workspace --exclude canto-cli --exclude canto-studio --exclude canto-mcp --exclude canto-3d --all-features --locked
 ```
 
 The two screenshot tests use the checked-in Motion Studio and Canto Studio references. They fail if over 0.1% of pixels differ by more than 12 in any channel. Review differences before accepting new baselines. The ignored GPU unit tests also verify layer ordering, dirty rectangles, shader validation, and the absence of child uploads when a retained group moves.
