@@ -65,3 +65,23 @@ feature combinations, target-specific exports and behavior. The import
 fixture cannot detect changes inside those items. In particular, development
 consumers constructing FrameSample exhaustively must account for the new
 fields, for example with struct update syntax and Default::default().
+
+## Distribution and decision (225–226)
+
+**Hold stable 1.0.** Keep the current preview version. Do not infer release
+approval from a green local build. The release owner should verify the
+following against the same candidate revision.
+
+- All five GitHub jobs complete successfully, including the package and
+  [offline consumer audit](release.md#package-audit).
+- Native Windows and Linux, mixed display scaling, the supported mobile
+  devices and the screen reader matrix above have recorded outcomes.
+- Public API changes and feature support are reviewed, remaining performance
+  outliers have an agreed budget, and longer endurance runs are approved.
+- Distribution artifacts use the intended signing identity. The local
+  reader probe and iOS previews have ad-hoc signatures only. Developer ID,
+  notarization, store signing and registry publication remain separate.
+
+For the local reader bundle run
+`python3 tools/macos-bundles.py --only examples/reader_probe`. The script
+checks the signature and includes source and font licenses.

@@ -242,3 +242,24 @@ See the [measurements and reproduction commands](comparisons/lead/README.md). Al
 | After 176 | [Static replay and labels](comparisons/replay/README.md), [incremental edits](comparisons/dynamic/README.md), [indexed documents and retained rows](comparisons/dynamic/retained.md) | Offscreen samples exclude presentation. |
 
 Older phase tables describe the revision at each milestone. Later entries supersede earlier limits. Stable qualification remains open.
+
+## Qualification work, phases 177–226
+
+The current decision is **hold stable 1.0**. See [qualification evidence](docs/qualification.md)
+for the remaining platform, API and distribution checks. Development stays on
+the RC version until a release is approved.
+
+| Phase | Implemented or exercised | Limit |
+| --- | --- | --- |
+| 177–179 | Coalesced CI runs, refreshed migration history, [release baselines](comparisons/qualification/README.md) | Check the actual pushed revision in Actions. |
+| 180–181 | [Window input and presentation probe](examples/present_probe.rs) with optional completion fence | Measures queue return. Screen scanout and physical input latency need separate instrumentation. |
+| 182–186 | Mixed fills and fixed-face labels, aligned row scrolling, local selector rematching, resource cycling and paired rechecks | General mixed lists, variable custom faces, partial scroll and complex selector chains can use fallback paths. Some control p95 times increased. |
+| 187–191 | [Chromium cases](tests/chromium_geometry.json), edge inheritance, nested scroll, subgrid sizing, table captions and spans | Single-track subgrid contributions. Collapsed spacing has no border conflict resolution. |
+| 192–196 | [345 CSS names](CSS_SUPPORT.md), sideways writing, RTL alignment, masks, filter references, focus transitions, scroll axes, GPU easing and [projective mapping](src/ui/projection.rs) | Sideways glyphs, a single shadow, uniform border and paint-space sizing. Nested projective rendering requires an explicit host texture. |
+| 197–200 | Widget targets, frozen grid pages, grouped tree changes and [native dock transfer](examples/dock_windows.rs) | Host provides accessibility roles. Cross-window drag exercised with simulated events. |
+| 201–206 | Multi-object inspection, indexed graphs, curve tracks, terminal screen/search, revision-aware edits and [rich text](examples/rich_text.rs) | [Control timings](comparisons/controls/README.md) cover specific workloads. The host owns LSP transport. Rich editing targets a single styled paragraph. |
+| 207–209 | [Layout, frame, resource and dependency inspection](docs/inspection.md) | GPU pass times require valid host timestamps. |
+| 210–212 | Live CLI preview, cross-buffer IDs, stylesheet diagnostics and [extension host checks](editors/vscode/README.md) | VS Code tested. Cursor remains unverified. |
+| 213–216 | Explicit MCP file sets, visual comparisons, Studio patch validation and [independent local model trials](comparisons/authoring/README.md) | Nine independent responses, static review only. Fixture reliability and model-generated interaction success are separate questions. |
+| 217–222 | MSVC and Linux cross-checks, Mac Metal, WebKit and Chrome WebGPU, mobile builds and [screen reader fixture](examples/reader_probe.rs) | Native device, compositor, mixed display and spoken feedback runs remain open. |
+| 223–226 | Differential mutations, RC2 import checks, C session parity, package inspection and release review | Hold publication until [release criteria](docs/qualification.md) are met. |
