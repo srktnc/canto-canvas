@@ -68,4 +68,15 @@ fn main() {
         id = (id + 137) % 10000;
         assert!(tree.reveal_path(id));
     });
+    use canto_canvas::ui::text::{Paragraph, RichEditor, SpanStyle};
+    let mut p = Paragraph::new();
+    p.push_text("Hello World", SpanStyle::default());
+    let mut rich = RichEditor::new(p, 10).unwrap();
+    sample("rich_batch", || {
+        assert!(
+            rich.replace_many(&[(0..1, Paragraph::new()), (6..7, Paragraph::new())])
+                .unwrap()
+        );
+        assert!(rich.undo());
+    });
 }
