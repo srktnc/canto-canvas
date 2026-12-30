@@ -1462,6 +1462,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-shadcn"
+version = "1.0.0-rc.2"
+
+[[package]]
 name = "canto-shader"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -1546,6 +1550,7 @@ dependencies = [
  "canto-render",
  "canto-rjx",
  "canto-runtime",
+ "canto-shadcn",
  "canto-shader",
  "canto-style",
  "canto-text",
