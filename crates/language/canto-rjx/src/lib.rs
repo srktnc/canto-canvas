@@ -4,6 +4,7 @@ use canto_compiler::Bindings;
 use canto_compiler::{Backend, Generated, vocabulary::TAGS};
 use std::{collections::BTreeMap, fmt::Write};
 mod expr;
+mod view;
 
 #[derive(Default)]
 struct Model {
@@ -49,7 +50,7 @@ fn render(
         return Ok(());
     }
     let tag = match node.tag_name().name() {
-        "div" | "section" | "main" => "Box",
+        "div" | "section" | "main" | "ul" | "li" => "Box",
         "span" | "h1" => "Text",
         "button" => "Button",
         "Component" | "Include" | "Style" | "Prop" | "Slot" | "Fill" => {
@@ -114,10 +115,13 @@ fn parse(source: &str) -> Result<(String, Model), String> {
                 .defaults
                 .insert(key.into(), expr::literal(kind, value)?);
         }
-        if !matches!(kind, "String" | "i32" | "f32" | "u32" | "usize" | "bool") {
+        if !matches!(
+            kind,
+            "String" | "i32" | "f32" | "u32" | "usize" | "bool" | "Vec<String>"
+        ) {
             return Err(format!("unsupported RJX prop type {kind:?}"));
         }
-        write!(out, "<Prop name=\"{key}\" type=\"{kind}\"/>").unwrap();
+        write!(out, "<Prop name=\"{key}\" type=\"{}\"/>", escape(kind)).unwrap();
         if model.types.insert(key.into(), kind.into()).is_some() {
             return Err(format!("duplicate field {key}"));
         }
@@ -141,8 +145,9 @@ fn parse(source: &str) -> Result<(String, Model), String> {
             break;
         }
     }
+    let normalized = view::attributes(view)?;
     let xml = roxmltree::Document::parse_with_options(
-        view,
+        &normalized,
         roxmltree::ParsingOptions {
             nodes_limit: 100_000,
             ..Default::default()
@@ -209,6 +214,9 @@ fn children(
     let mut seen = false;
     for child in parent.children() {
         if child.is_element() {
+            if directive.starts_with(" each=") && !child.has_attribute("key") {
+                return Err("RJX for requires a key on each repeated child".into());
+            }
             render(model, child, out, &directive)?;
             seen = true;
             continue;
@@ -242,7 +250,19 @@ fn children(
                 continue;
             }
         }
-        if let Some(condition) = text.strip_prefix("if ").and_then(|s| s.strip_suffix('{')) {
+        if let Some(loop_header) = text.strip_prefix("for ").and_then(|s| s.strip_suffix('{')) {
+            let (item, list) = loop_header
+                .trim()
+                .split_once(" in ")
+                .ok_or("expected for item in &items")?;
+            let list = list.trim_start_matches('&');
+            canto_parser::identifier(item)?;
+            if model.types.get(list).map(String::as_str) != Some("Vec<String>") {
+                return Err(format!("expected Vec<String> prop {list}"));
+            }
+            directive = format!(" each=\"{item} in {list}\"");
+            seen = false;
+        } else if let Some(condition) = text.strip_prefix("if ").and_then(|s| s.strip_suffix('{')) {
             let condition = condition.trim();
             let name = condition.strip_prefix('!').unwrap_or(condition);
             if model.types.get(name).map(String::as_str) != Some("bool") {
@@ -278,4 +298,12 @@ fn branches_validate_booleans_and_resolve_else() {
     assert!(xml.contains("if=\"ok\""));
     assert!(xml.contains("if=\"!ok\""));
     assert!(lower("component A {view {<div>if bad { <span/> }</div>}}").is_err());
+}
+
+#[test]
+fn keyed_loops_use_native_identity() {
+    let src = r#"component A {prop items: Vec<String>; view {<ul>for item in &items {<li key={item}><span>{item}</span></li>}</ul>}}"#;
+    let xml = lower(src).unwrap();
+    assert!(xml.contains("each=\"item in items\" key=\"item\""));
+    assert!(lower(&src.replace("key={item}", "")).is_err());
 }
