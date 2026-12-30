@@ -1,7 +1,7 @@
 //! Native panel adapters for virtual grids and trees.
 use super::{DataGrid, Panel, Rect, contains};
-use crate::editor::Editor;
 pub use canto_data_grid::Cell;
+use canto_editor_view::Editor;
 pub use canto_tree_view::Item;
 
 pub struct Table(canto_data_grid::Table);
@@ -112,7 +112,10 @@ impl canto_tree_view::TreeView for Panel<'_> {
 #[test]
 #[ignore = "requires a GPU"]
 fn pinned_columns_preserve_original_sort_and_selection() {
-    use crate::{paint::Canvas, shader::viewport, ui::Pointer, widgets::Widgets, window::Gpu};
+    use crate::Widgets;
+    use canto_events::Pointer;
+    use canto_gpu::Gpu;
+    use canto_paint::{Canvas, viewport};
     let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&g);
     let target = viewport(&g, &mut c, "grid", 300, 160).unwrap();

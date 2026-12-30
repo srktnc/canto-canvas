@@ -39,7 +39,7 @@ mod typography;
 pub mod ui;
 mod values;
 mod visual;
-pub mod widgets;
+pub use canto_controls as widgets;
 
 pub mod app;
 pub mod application;

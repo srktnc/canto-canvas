@@ -1,0 +1,10 @@
+[package]
+name = "canto-behavior"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Keyboard focus navigation and hit testing for native controls"
+
+[dependencies]
+canto-math.workspace = true

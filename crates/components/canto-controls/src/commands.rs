@@ -1,6 +1,6 @@
 //! Search, keyboard selection and bounded popup drawing for a stable command list.
 use super::*;
-use crate::editor::Editor;
+use canto_editor_view::Editor;
 pub struct Commands(canto_commands::Commands);
 impl Commands {
     pub fn new(names: &[&str]) -> Self {

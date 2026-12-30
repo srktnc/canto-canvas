@@ -1,5 +1,8 @@
 [workspace]
 members = [
+    "crates/components/canto-controls",
+    "crates/ui/canto-behavior",
+    "crates/components/canto-forms",
     "crates/extensions/canto-editor-view",
     "crates/platform/canto-clipboard",
     "crates/platform/canto-ime",
@@ -61,6 +64,9 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-controls = { path = "crates/components/canto-controls", version = "=1.0.0-rc.2" }
+canto-behavior = { path = "crates/ui/canto-behavior", version = "=1.0.0-rc.2" }
+canto-forms = { path = "crates/components/canto-forms", version = "=1.0.0-rc.2" }
 canto-editor-view = { path = "crates/extensions/canto-editor-view", version = "=1.0.0-rc.2" }
 canto-clipboard = { path = "crates/platform/canto-clipboard", version = "=1.0.0-rc.2" }
 canto-ime = { path = "crates/platform/canto-ime", version = "=1.0.0-rc.2" }
@@ -171,7 +177,7 @@ exclude = ["/integrations", "/bindings", "/comparisons", "/.github", "/.vscode",
 
 [features]
 gamepad = ["canto-input/gamepad"]
-terminal = ["dep:canto-terminal"]
+terminal = ["dep:canto-terminal","canto-controls/terminal"]
 audio = ["dep:canto-audio","dep:rfd"]
 code = ["canto-syntax/code"]
 profiling = ["wgpu/counters","canto-paint/profiling"]
@@ -191,23 +197,16 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-controls.workspace = true
 canto-editor-view.workspace = true
 canto-rjx.workspace = true
 canto-syntax.workspace = true
-canto-curve-editor.workspace = true
-canto-color-picker.workspace = true
-canto-primitives.workspace = true
-canto-node-graph.workspace = true
-canto-tree-view.workspace = true
-canto-data-grid.workspace = true
-canto-commands.workspace = true
 canto-editor.workspace = true
 canto-compiler.workspace = true
 canto-window.workspace = true
 canto-desktop = { workspace = true, optional = true }
 canto-input.workspace = true
 canto-theme.workspace = true
-canto-widgets.workspace = true
 canto-events.workspace = true
 canto-runtime.workspace = true
 canto-text.workspace = true

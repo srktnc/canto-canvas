@@ -1,0 +1,33 @@
+[package]
+name = "canto-controls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native panels, control painting and input dispatch"
+
+[dependencies]
+canto-widgets.workspace = true
+canto-commands.workspace = true
+canto-primitives.workspace = true
+canto-data-grid.workspace = true
+canto-tree-view.workspace = true
+canto-node-graph.workspace = true
+canto-color-picker.workspace = true
+canto-curve-editor.workspace = true
+canto-paint.workspace = true
+canto-events.workspace = true
+canto-history.workspace = true
+canto-editor-view.workspace = true
+canto-behavior.workspace = true
+winit.workspace = true
+
+[features]
+terminal=["dep:canto-terminal"]
+
+[target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
+canto-terminal={workspace=true,optional=true}
+
+[dev-dependencies]
+canto-gpu.workspace = true
+wgpu.workspace = true

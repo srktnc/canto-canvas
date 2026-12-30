@@ -659,6 +659,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-behavior"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-math",
+]
+
+[[package]]
 name = "canto-canvas"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -666,14 +673,11 @@ dependencies = [
  "arboard",
  "canto-animation",
  "canto-audio",
- "canto-color-picker",
- "canto-commands",
  "canto-compiler",
  "canto-compositor",
+ "canto-controls",
  "canto-core",
  "canto-css",
- "canto-curve-editor",
- "canto-data-grid",
  "canto-desktop",
  "canto-editor",
  "canto-editor-view",
@@ -681,9 +685,7 @@ dependencies = [
  "canto-gpu",
  "canto-input",
  "canto-layout",
- "canto-node-graph",
  "canto-paint",
- "canto-primitives",
  "canto-render",
  "canto-rjx",
  "canto-runtime",
@@ -692,8 +694,6 @@ dependencies = [
  "canto-terminal",
  "canto-text",
  "canto-theme",
- "canto-tree-view",
- "canto-widgets",
  "canto-window",
  "color",
  "cssparser",
@@ -785,6 +785,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-controls"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-behavior",
+ "canto-color-picker",
+ "canto-commands",
+ "canto-curve-editor",
+ "canto-data-grid",
+ "canto-editor-view",
+ "canto-events",
+ "canto-gpu",
+ "canto-history",
+ "canto-node-graph",
+ "canto-paint",
+ "canto-primitives",
+ "canto-terminal",
+ "canto-tree-view",
+ "canto-widgets",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "canto-core"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -871,6 +894,13 @@ name = "canto-events"
 version = "1.0.0-rc.2"
 dependencies = [
  "winit",
+]
+
+[[package]]
+name = "canto-forms"
+version = "1.0.0-rc.2"
+dependencies = [
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -1025,10 +1055,10 @@ name = "canto-runtime"
 version = "1.0.0-rc.2"
 dependencies = [
  "canto-core",
+ "canto-forms",
  "canto-history",
  "serde",
  "serde_json",
- "unicode-segmentation",
 ]
 
 [[package]]

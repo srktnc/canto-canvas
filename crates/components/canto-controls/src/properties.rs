@@ -113,7 +113,8 @@ impl Panel<'_> {
 #[test]
 #[ignore = "requires a GPU"]
 fn folded_sections_omit_controls_and_report_changes() {
-    use crate::{shader::viewport, window::Gpu};
+    use canto_gpu::Gpu;
+    use canto_paint::viewport;
     let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut canvas = Canvas::new(&g);
     let target = viewport(&g, &mut canvas, "fields", 320, 200).unwrap();
@@ -168,7 +169,7 @@ impl Property<'_> {
     /// A successful group change adds one undo step, regardless of its size.
     pub fn apply_to<T: Clone + PartialEq>(
         &self,
-        history: &mut crate::application::History<Vec<T>>,
+        history: &mut canto_history::History<Vec<T>>,
         selection: &[usize],
         mut update: impl FnMut(&mut T, PropertyValue) -> Result<(), String>,
     ) -> Result<bool, String> {
@@ -199,7 +200,7 @@ impl Property<'_> {
 
 #[test]
 fn grouped_property_validation_and_history() {
-    use crate::application::History;
+    use canto_history::History;
     let mut history = History::new(vec![1, 2, 3], 4);
     let mut value = 6;
     let field = Property {

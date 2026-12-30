@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::Editor;
+use canto_editor_view::Editor;
 pub use canto_widgets::{DataGrid, Date, Dock, Entry, FileExplorer};
 use std::path::PathBuf;
 impl Panel<'_> {

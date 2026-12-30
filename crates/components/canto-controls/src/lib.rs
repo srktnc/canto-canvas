@@ -3,7 +3,8 @@
 //! Supply a stable, distinct numeric ID per control and keep the values in
 //! your model. Feed events to [Widgets::event], then rebuild controls in
 //! [Widgets::draw]. The previous frame's hit map is used to route input.
-use crate::{paint::*, ui::Pointer};
+use canto_events::Pointer;
+use canto_paint::*;
 use winit::{
     event::{MouseButton, WindowEvent},
     keyboard::{Key, NamedKey},
@@ -53,9 +54,7 @@ struct Hit {
     bounds: Rect,
 }
 
-fn contains(r: Rect, (x, y): (f32, f32)) -> bool {
-    x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
-}
+use canto_behavior::contains;
 
 /// Holds input state only. Mutations happen on activation or an active drag.
 #[derive(Default)]
@@ -183,10 +182,8 @@ impl Widgets {
             return;
         }
         let index = self.hits.iter().position(|h| Some(h.key) == self.focus);
-        let next = if self.shift {
-            index.map_or(n - 1, |i| (i + n - 1) % n)
-        } else {
-            index.map_or(0, |i| (i + 1) % n)
+        let Some(next) = canto_behavior::next_focus(n, index, self.shift) else {
+            return;
         };
         self.focus = Some(self.hits[next].key);
     }
@@ -862,7 +859,8 @@ pub use docking::{DockDrag, DockLayout, DockWindows, Placement};
 #[test]
 #[ignore = "requires a GPU"]
 fn large_menu_navigation_is_bounded_and_cancelable() {
-    use crate::{shader::viewport, window::Gpu};
+    use canto_gpu::Gpu;
+    use canto_paint::viewport;
     let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&g);
     let target = viewport(&g, &mut c, "menu", 240, 240).unwrap();
@@ -905,3 +903,9 @@ mod gradient;
 pub use gradient::GradientEditor;
 mod commands;
 pub use commands::Commands;
+
+#[cfg(all(
+    feature = "terminal",
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+mod terminal;
