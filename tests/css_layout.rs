@@ -204,3 +204,15 @@ fn text_edits_follow_live_column_changes() {
         assert_eq!(bounds(&ui, 2).0, x);
     }
 }
+
+#[test]
+fn nested_positioning_follows_scrollport_and_preserves_paint_order() {
+    let mut ui=Ui::parse("<Root><Section><Header/><Body/><Pin/></Section><Rest/></Root>","Root{overflow:auto} Section{height:120px} Header{position:sticky;top:0;height:20px;z-index:2} Body{height:100px} Pin{position:fixed;top:0;left:0;width:10px;height:10px;z-index:3} Rest{height:200px}").unwrap();
+    ui.try_layout(240., 100.).unwrap();
+    assert!(ui.scroll(40., 40., 0., 60.));
+    assert_eq!(ui.inspect_at(30., 5.), Some(2));
+    assert_eq!(ui.inspect_at(5., 5.), Some(4));
+    assert!(ui.scroll(40., 40., 0., 50.));
+    assert_eq!(ui.inspect_at(30., 5.), Some(2));
+    assert_eq!(ui.inspect_at(30., 15.), Some(5));
+}

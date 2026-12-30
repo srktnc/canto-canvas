@@ -674,11 +674,38 @@ impl Ui {
                 let (mut dx, mut dy) = (-p.scroll.0, -p.scroll.1);
                 let style = &el.style.layout;
                 if style.position == taffy::Position::Fixed {
+                    // The immediate scroll is not yet in world. Cancel earlier
+                    // offsets until another fixed or transformed container.
                     dx = 0.;
                     dy = 0.;
+                    let mut cursor = p;
+                    while cursor.style.layout.position != taffy::Position::Fixed
+                        && cursor.visual.same_geometry(&Visual::default())
+                        && let Some(next) = cursor.parent
+                    {
+                        cursor = &before[next];
+                        dx += cursor.scroll.0;
+                        dy += cursor.scroll.1;
+                    }
                 }
                 if style.position == taffy::Position::Sticky {
-                    let b = p.bounds;
+                    // Follow layout wrappers to the scrollport. Express its
+                    // edges in the same unscrolled coordinates as the child.
+                    let mut port = p;
+                    while port.style.layout.overflow.x == taffy::Overflow::Visible
+                        && port.style.layout.overflow.y == taffy::Overflow::Visible
+                        && port.style.layout.position != taffy::Position::Fixed
+                        && port.visual.same_geometry(&Visual::default())
+                        && let Some(next) = port.parent
+                    {
+                        port = &before[next];
+                    }
+                    let mut b = port.bounds;
+                    let nested = !std::ptr::eq(p, port);
+                    if nested {
+                        b.x += port.scroll.0;
+                        b.y += port.scroll.1;
+                    }
                     let r = el.bounds;
                     let off = style.inset;
                     if let Some(top) = off.top.resolve_to_option(b.h, |_, _| 0.) {
@@ -692,6 +719,15 @@ impl Ui {
                     }
                     if let Some(right) = off.right.resolve_to_option(b.w, |_, _| 0.) {
                         dx = dx.min(b.x + b.w - right - r.x - r.w)
+                    }
+                    if nested {
+                        let parent = p.bounds;
+                        if dx != 0. {
+                            dx = dx.min(parent.x + parent.w - r.x - r.w).max(parent.x - r.x);
+                        }
+                        if dy != 0. {
+                            dy = dy.min(parent.y + parent.h - r.y - r.h).max(parent.y - r.y);
+                        }
                     }
                 }
                 m.translate(dx, dy);
