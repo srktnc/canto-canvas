@@ -58,9 +58,7 @@ jobs:
           cargo test --locked --manifest-path integrations/glfw/Cargo.toml --target-dir target
       - name: Verify the source package locally
         if: runner.os == 'macOS'
-        run: |
-          cargo package --workspace --exclude canto-cli --exclude canto-studio --exclude canto-mcp --exclude canto-3d --all-features --locked
-          python3 tools/audit-release.py
+        run: sh tools/verify-packages.sh
   portable:
     runs-on: macos-latest
     timeout-minutes: 35
