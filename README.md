@@ -19,6 +19,8 @@ The development workspace includes shadcn styles by default. The [design package
 | [![Release planner](docs/planner.png)](examples/shadcn.rs) | [![Dockable scene panels](docs/workbench.png)](examples/workbench/main.rs) |
 | `cargo run --example shadcn` | `cargo run --example workbench` |
 
+Try [Marea](examples/marea/README.md) with `cargo run --release --example marea` to edit an animated GPU print using RJX controls.
+
 For typed state, computed values and two-way input, start with [Inbox.rjx](crates/language/canto-rjx/Inbox.rjx). The [RJX language guide](crates/language/canto-rjx/README.md) lists the supported Rust expression subset. Run the following from the development checkout.
 
 ```sh

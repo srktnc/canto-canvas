@@ -7,3 +7,5 @@
 /recipes/**/view.ui text eol=lf
 /tools/canto-cli/tests/fixtures/*.rs.in text eol=lf
 /crates/language/canto-rjx/*.rjx text eol=lf
+/examples/marea/Marea.rjx text eol=lf
+/examples/marea/view.rs.in text eol=lf

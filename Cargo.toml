@@ -274,3 +274,7 @@ required-features = ["widgets", "shadcn", "editor"]
 [[example]]
 name = "shadcn"
 required-features = ["shadcn"]
+
+[[example]]
+name = "marea"
+required-features = ["shadcn"]

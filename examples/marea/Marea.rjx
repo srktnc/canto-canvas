@@ -1,0 +1,113 @@
+component Marea {
+    state palette: i32 = 0;
+    state edition: i32 = 1;
+    state swell: f32 = 0.56;
+    state detail: f32 = 0.65;
+    state grain: f32 = 0.42;
+    state playing: bool = false;
+    computed sea = palette == 0;
+    computed ember = palette == 1;
+    computed forest = palette == 2;
+
+    fn reset(&mut self) {
+        palette = 0;
+        edition = 1;
+        swell = 0.56;
+        detail = 0.65;
+        grain = 0.42;
+        playing = false;
+    }
+
+    view {
+        <Window>
+            <Row class="header">
+                <Canvas id="logo"/>
+                <span class="brand">Marea</span>
+                <span class="slash">/</span>
+                <span class="muted grow">Afiş atölyesi</span>
+                <span id="status"></span>
+                <button id="save" class="primary" @click={Export}>PNG kaydet  ↗</button>
+            </Row>
+            <Row class="body">
+                <Box class="workspace">
+                    <Canvas id="poster"/>
+                    <Row class="foot">
+                        <span class="muted">1200 × 1500 px</span>
+                        <span class="muted">·</span>
+                        <span class="muted">4 : 5</span>
+                    </Row>
+                </Box>
+                <Box class="panel">
+                    <Row class="heading">
+                        <span class="title grow">Görünüm</span>
+                        <button id="reset" @click={reset}>Sıfırla</button>
+                    </Row>
+                    <Row class="line">
+                        <span class="grow">Renk paleti</span>
+                        if sea { <span class="muted">Ege</span> }
+                        if ember { <span class="muted">Kanyon</span> }
+                        if forest { <span class="muted">Orman</span> }
+                    </Row>
+                    <Row class="choices">
+                        <button id="blue" aria-label="Ege" class="swatch" @click={palette = 0}><Canvas id="p0"/></button>
+                        <button id="red" aria-label="Kanyon" class="swatch" @click={palette = 1}><Canvas id="p1"/></button>
+                        <button id="green" aria-label="Orman" class="swatch" @click={palette = 2}><Canvas id="p2"/></button>
+                    </Row>
+                    <Box class="rule"/>
+                    <Row class="line"><span class="grow">Dalga yüksekliği</span><span class="number" id="v1"/></Row>
+                    <Slider id="swell" aria-label="Dalga yüksekliği" bind:value={swell}/>
+                    <Row class="line"><span class="grow">Çizgi sıklığı</span><span class="number" id="v2"/></Row>
+                    <Slider id="detail" aria-label="Çizgi sıklığı" bind:value={detail}/>
+                    <Row class="line"><span class="grow">Kâğıt dokusu</span><span class="number" id="v3"/></Row>
+                    <Slider id="grain" aria-label="Kâğıt dokusu" bind:value={grain}/>
+                    <Box class="rule"/>
+                    <Row class="line">
+                        <span class="grow">Hareket</span>
+                        <button id="play" role="switch" aria-label="Hareket" bind:checked={playing}><Canvas id="switch"/></button>
+                    </Row>
+                    <Box class="grow"/>
+                    <button id="next" class="primary" @click={edition += 1}>Yeni varyasyon</button>
+                    <span class="index">Varyasyon  /  {edition}</span>
+                </Box>
+            </Row>
+        </Window>
+    }
+    style {
+        Window { background:#f1f1ef; color:#191919; font-size:14px; }
+        Row { flex-direction:row; align-items:center; }
+        .grow { flex-grow:1; }
+        .muted, .index { color:#686867; font-size:13px; }
+        .header { height:74px; background:white; padding:0 28px; border-bottom:1px solid #dededb; gap:12px; }
+        #logo { width:32px; height:32px; }
+        .brand { font-size:25px; font-weight:720; letter-spacing:-1px; }
+        .slash { color:#b2b2ae; font-size:18px; }
+        .body { flex:1; align-items:stretch; }
+        .workspace { flex:1; padding:34px 36px 20px; }
+        #poster { flex:1; }
+        .foot { justify-content:center; gap:12px; height:22px; margin-top:17px; }
+        .panel { width:330px; padding:28px; background:white; border-left:1px solid #dededb; }
+        .heading { margin-bottom:30px; height:32px; }
+        .title { font-size:22px; font-weight:660; letter-spacing:-0.7px; }
+        .line { height:24px; font-weight:540; }
+        .choices { height:56px; gap:10px; margin-top:12px; }
+        Button { height:38px; font-weight:560; text-align:center; border-radius:9px; cursor:pointer; }
+        Button:hover { background:#ebebe9; }
+        Button:focus-visible { outline:2px solid #4273dc; outline-offset:2px; }
+        .primary { background:#181818; color:white; }
+        .primary:hover { background:#343434; }
+        .primary:active { background:#505050; }
+        #save { width:146px; }
+        #status { color:#136853; font-size:13px; }
+        #reset { width:62px; color:#656564; height:30px; font-size:13px; }
+        .swatch { flex:1; height:56px; padding:5px; border:1px solid #dfdfdd; }
+        .swatch:checked { border:2px solid #171717; padding:4px; }
+        Button Canvas { flex:1; pointer-events:none; }
+        .rule { height:1px; margin:24px 0; background:#e5e5e3; }
+        .number { background:#f2f2f1; color:#545451; width:48px; height:24px; border-radius:5px; text-align:center; font-size:12px; }
+        Slider { height:24px; margin:6px 0 14px; accent-color:#151515; cursor:pointer; }
+        #play { width:42px; height:24px; border-radius:12px; background:#d9d9d7; }
+        #play:checked { background:#171717; }
+        #next { height:44px; }
+        .index { margin-top:10px; text-align:center; height:20px; }
+    }
+}

@@ -31,6 +31,7 @@ APPS = {
     "examples/compact": "Canto Output",
     "examples/rich_text": "Canto Notes",
     "examples/shadcn": "Canto Planner",
+    "examples/marea": "Canto Marea",
     "examples/reader_probe": "Canto Screen Reader",
     "examples/dock_windows": "Canto Dock",
 }
