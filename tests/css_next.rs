@@ -51,3 +51,16 @@ fn custom_property_style_query_follows_parent_edits() {
         assert_eq!((b.w, b.h), (width, height));
     }
 }
+
+#[test]
+fn anchors_inside_logical_selectors() {
+    let mut ui = Ui::parse(
+        "<Root><Card class='hot'/><Card/></Root>",
+        "Card { width:10px; :is(&.hot) { width:70px } :where(&:not(.hot)) { height:33px } }",
+    )
+    .unwrap();
+    ui.try_layout(300., 200.).unwrap();
+    assert_eq!(ui.elements()[1].bounds.w, 70.);
+    assert_eq!(ui.elements()[2].bounds.h, 33.);
+    assert!(Ui::parse("<Root/>", ":where(&){width:5px}").is_err());
+}
