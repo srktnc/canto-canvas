@@ -52,6 +52,7 @@ enum Kind {
     Effect(RefCell<Box<dyn FnMut()>>),
 }
 struct Observer {
+    runs: Cell<u64>,
     dependencies: RefCell<Vec<Weak<Source>>>,
     dirty: Cell<bool>,
     kind: Kind,
@@ -60,6 +61,7 @@ impl Observer {
     fn new(kind: Kind) -> Rc<Self> {
         Rc::new(Self {
             dependencies: Default::default(),
+            runs: Cell::new(0),
             dirty: Cell::new(true),
             kind,
         })
@@ -80,6 +82,7 @@ impl Observer {
     fn run<T>(self: &Rc<Self>, f: impl FnOnce() -> T) -> T {
         self.detach();
         self.dirty.set(false);
+        self.runs.set(self.runs.get().saturating_add(1));
         let _restore = Restore(CURRENT.replace(Some(self.clone())));
         f()
     }
@@ -154,7 +157,51 @@ pub trait TextTarget {
     fn write_text(&mut self, id: &str, value: &str);
 }
 
+/// Downstream subscription snapshot. Node IDs are indices local to this snapshot.
+/// No signal values, addresses or live subscriptions are retained.
+#[derive(Debug)]
+pub struct DependencyNode {
+    pub kind: &'static str,
+    pub dirty: bool,
+    pub runs: u64,
+    pub readers: Vec<usize>,
+}
 impl<T> Signal<T> {
+    /// Follow active readers, including shared computations, without evaluating them.
+    /// Node zero is this signal. Runs count executions, including initial evaluation.
+    pub fn dependencies(&self) -> Vec<DependencyNode> {
+        let mut nodes = vec![DependencyNode {
+            kind: "signal",
+            dirty: false,
+            runs: 0,
+            readers: vec![],
+        }];
+        let mut queue = VecDeque::from([(0, self.source.clone())]);
+        let mut seen = HashMap::new();
+        while let Some((id, source)) = queue.pop_front() {
+            for reader in source.readers.borrow().values().filter_map(Weak::upgrade) {
+                let next = *seen.entry(Rc::as_ptr(&reader)).or_insert_with(|| {
+                    let index = nodes.len();
+                    let kind = match &reader.kind {
+                        Kind::Memo(output) => {
+                            queue.push_back((index, output.clone()));
+                            "computed"
+                        }
+                        Kind::Effect(_) => "effect",
+                    };
+                    nodes.push(DependencyNode {
+                        kind,
+                        dirty: reader.dirty.get(),
+                        runs: reader.runs.get(),
+                        readers: vec![],
+                    });
+                    index
+                });
+                nodes[id].readers.push(next);
+            }
+        }
+        nodes
+    }
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         self.source.track();
         read(&self.value.borrow())
@@ -337,6 +384,38 @@ mod tests {
         });
         assert_eq!(lengths.get(), vec![2, 9]);
         assert_eq!(rows.with(|r| r.0[8]), 8);
+    }
+    #[test]
+    fn graph_tracks_shared_readers_without_retaining_subscriptions() {
+        let input = signal(1);
+        let memo = computed({
+            let input = input.clone();
+            move || input.get() * 2
+        });
+        let sub = effect({
+            let input = input.clone();
+            let memo = memo.clone();
+            move || {
+                let _ = (memo.get(), input.get());
+            }
+        });
+        batch(|| {
+            input.set(2);
+            input.set(3);
+            input.set(3);
+        });
+        let nodes = input.dependencies();
+        assert_eq!(nodes.len(), 3);
+        let effect = nodes.iter().position(|n| n.kind == "effect").unwrap();
+        let computed = nodes.iter().find(|n| n.kind == "computed").unwrap();
+        assert_eq!(computed.readers, vec![effect]);
+        assert_eq!(nodes[effect].runs, 2);
+        assert_eq!(computed.runs, 2);
+        drop(sub);
+        input.set(4);
+        assert!(input.dependencies()[1].dirty);
+        drop(memo);
+        assert_eq!(input.dependencies().len(), 1);
     }
     #[test]
     fn diamond_is_consistent_and_computation_is_lazy() {

@@ -194,6 +194,13 @@ impl Inspector {
             self.events.push_back(kind);
         }
     }
+    /// Export a directed reader graph without logging application values.
+    pub fn dependency_graph<T>(root: &crate::reactive::Signal<T>) -> serde_json::Value {
+        let nodes=root.dependencies().iter().enumerate().map(|(id,node)|{
+            serde_json::json!({"id":id,"kind":node.kind,"dirty":node.dirty,"runs":node.runs,"readers":node.readers})
+        }).collect::<Vec<_>>();
+        serde_json::json!({"root":0,"nodes":nodes})
+    }
     pub fn frames(&self) -> impl ExactSizeIterator<Item = &FrameSample> {
         self.frames.iter()
     }
