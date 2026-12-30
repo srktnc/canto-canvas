@@ -50,6 +50,7 @@ enum Damage {
     Clean,
     Full,
     Area([u32; 4]),
+    Split([u32; 4], [u32; 4]),
 }
 impl Damage {
     fn include(&mut self, r: Rect, scale: f32) {
@@ -59,18 +60,48 @@ impl Damage {
             ((r.x + r.w) * scale + 2.).ceil() as u32,
             ((r.y + r.h) * scale + 2.).ceil() as u32,
         ];
+        fn union(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        }
+        fn distant(a: [u32; 4], b: [u32; 4]) -> bool {
+            (0..2).any(|i| a[i + 2].saturating_add(32) < b[i] || b[i + 2].saturating_add(32) < a[i])
+        }
         *self = match *self {
             Self::Clean => Self::Area(edges),
             Self::Full => Self::Full,
-            Self::Area([x, y, right, bottom]) => Self::Area([
-                x.min(edges[0]),
-                y.min(edges[1]),
-                right.max(edges[2]),
-                bottom.max(edges[3]),
-            ]),
-        }
+            Self::Area(a) if distant(a, edges) => Self::Split(a, edges),
+            Self::Area(a) => Self::Area(union(a, edges)),
+            Self::Split(a, b) if !distant(a, edges) && distant(union(a, edges), b) => {
+                Self::Split(union(a, edges), b)
+            }
+            Self::Split(a, b) if !distant(b, edges) && distant(union(b, edges), a) => {
+                Self::Split(a, union(b, edges))
+            }
+            Self::Split(a, b) => Self::Area(union(union(a, b), edges)),
+        };
+    }
+    fn regions(self) -> impl Iterator<Item = Self> {
+        let (first, second) = match self {
+            Self::Split(a, b) => (Self::Area(a), Some(Self::Area(b))),
+            _ => (self, None),
+        };
+        std::iter::once(first).chain(second)
     }
     fn scissor(self, target: &wgpu::Texture) -> [u32; 4] {
+        if let Self::Split(a, b) = self {
+            return Self::Area([
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ])
+            .scissor(target);
+        }
         let (w, h) = (target.width(), target.height());
         if let Self::Area([x, y, right, bottom]) = self
             && x < right.min(w)
@@ -122,6 +153,17 @@ impl<V: GraphView> RenderGraph<V> {
         self.nodes
             .get(id)
             .map(|node| node.damage.scissor(&node.target))
+    }
+    /// Physical rectangles for the pending update, before dependency propagation.
+    pub fn pending_regions(&self, id: usize) -> Option<Vec<[u32; 4]>> {
+        let node = self.nodes.get(id)?;
+        Some(
+            node.damage
+                .regions()
+                .filter(|d| *d != Damage::Clean)
+                .map(|d| d.scissor(&node.target))
+                .collect(),
+        )
     }
     pub fn new(gpu: &Gpu, budget: u64) -> Self {
         Self {
@@ -394,25 +436,32 @@ impl<V: GraphView> RenderGraph<V> {
                 track.render(&self.gpu, &n.target, time.as_secs_f32(), scale)?;
                 track.animating(time.as_secs_f32())
             } else {
-                self.canvas.render_region(
-                    &n.target,
-                    scale,
-                    n.damage.scissor(&n.target),
-                    Some(canto_paint::Color::rgba(0, 0, 0, 0)),
-                    |c, _| match &mut n.pass {
-                        Pass::Keyframes(_) => unreachable!(),
-                        Pass::List(list) => list.paint(c),
-                        Pass::View(ui) => ui.draw_view(c, time),
-                        Pass::Composite(layers) => {
-                            for &slot in &n.visible_slots {
-                                let layer = layers[slot];
-                                if n.damage.intersects(layer.bounds, scale) {
-                                    blit(c, inputs[layer.source].image, layer.bounds, layer.opacity)
+                for region in n.damage.regions() {
+                    self.canvas.render_region(
+                        &n.target,
+                        scale,
+                        region.scissor(&n.target),
+                        Some(canto_paint::Color::rgba(0, 0, 0, 0)),
+                        |c, _| match &mut n.pass {
+                            Pass::Keyframes(_) => unreachable!(),
+                            Pass::List(list) => list.paint(c),
+                            Pass::View(ui) => ui.draw_view(c, time),
+                            Pass::Composite(layers) => {
+                                for &slot in &n.visible_slots {
+                                    let layer = layers[slot];
+                                    if region.intersects(layer.bounds, scale) {
+                                        blit(
+                                            c,
+                                            inputs[layer.source].image,
+                                            layer.bounds,
+                                            layer.opacity,
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    },
-                );
+                        },
+                    );
+                }
                 matches!(&n.pass,Pass::View(view) if view.animating())
             };
             n.damage = if animating {
