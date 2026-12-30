@@ -1,6 +1,6 @@
 # Editable grids and lazy trees
 
-Use the [data models](../src/widgets/data.rs) inside [Widgets::draw](widgets.md). Both controls draw visible rows through the existing panel controls. Pass wheel deltas to `scroll` when the pointer is over the corresponding panel. Reserve distinct widget IDs for every tree item and table.
+Use the [data models](../crates/components/canto-controls/src/data.rs) inside [Widgets::draw](widgets.md). Both controls draw visible rows through the existing panel controls. Pass wheel deltas to `scroll` when the pointer is over the corresponding panel. Reserve distinct widget IDs for every tree item and table.
 
 ## Table
 
@@ -36,13 +36,13 @@ Drag a row onto another row to insert the dragged subtree before the target, inc
 
 ## Graphs and charts
 
-Insert stable IDs and `Node { title, at }` values into [Graph](../src/widgets/graph.rs). Pass pointer positions relative to the drawing rectangle to `pointer` and `zoom_at`. Drag a node to move it or drag empty space to pan. Drag from a right port to a left port to connect nodes. Clicking a left port disconnects it. Each input accepts one source. The graph rejects cycles.
+Insert stable IDs and `Node { title, at }` values into [Graph](../crates/components/canto-controls/src/graph.rs). Pass pointer positions relative to the drawing rectangle to `pointer` and `zoom_at`. Drag a node to move it or drag empty space to pan. Drag from a right port to a left port to connect nodes. Clicking a left port disconnects it. Each input accepts one source. The graph rejects cycles.
 
 `Plot::Line`, `Bars`, `Pie` and `Radar` take slices of numbers. `Candles` takes a slice of four-value arrays in open, high, low, close order. Supply the drawing rectangle and color to `draw`.
 
 ## Terminal sessions
 
-The desktop `terminal` feature provides [Terminal](../src/terminal.rs). Start a trusted local program explicitly, forward input with `write`, call `poll` to process output and draw the cells from `screen`. The host owns input bindings and painting. Running a terminal gives its child process the permissions of the host application.
+The desktop `terminal` feature provides [Terminal](../crates/ui/canto-ui/src/terminal.rs). Start a trusted local program explicitly, forward input with `write`, call `poll` to process output and draw the cells from `screen`. The host owns input bindings and painting. Running a terminal gives its child process the permissions of the host application.
 
 ## Navigating and exchanging cells
 

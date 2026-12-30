@@ -14,7 +14,7 @@ The development branch targets interactive editors and host-owned render loops. 
 
 ## Frame ownership
 
-[RenderWorker](../src/window/worker.rs) creates the scene on a native thread, so non-Send UI state can stay there. Only the requests and replies cross threads. One waiting frame is allowed behind a running frame. On a full queue the host receives its unsent frame back. Keep pointer press and release events in order when coalescing movement. A reply indicates CPU completion. Use the host queue's synchronization when GPU completion matters. Dropping the worker waits for accepted jobs, so avoid a render callback that waits for the dropping thread. The built-in window loop still uses direct rendering by default.
+[RenderWorker](../crates/platform/canto-window/src/worker.rs) creates the scene on a native thread, so non-Send UI state can stay there. Only the requests and replies cross threads. One waiting frame is allowed behind a running frame. On a full queue the host receives its unsent frame back. Keep pointer press and release events in order when coalescing movement. A reply indicates CPU completion. Use the host queue's synchronization when GPU completion matters. Dropping the worker waits for accepted jobs, so avoid a render callback that waits for the dropping thread. The built-in window loop still uses direct rendering by default.
 
 When a text update keeps the viewport and container styles stable, layout reuses the tree and refreshes changed transform subtrees. Container-dependent styles still use the full resolve path. Geometry changes can propagate to siblings.
 

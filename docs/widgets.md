@@ -37,9 +37,9 @@ Use `Widgets::has_pending_input()` before drawing if an interaction updates cont
 
 | API | Controls |
 | --- | --- |
-| [Panel](../src/widgets.rs) | Buttons, icon buttons, badges, labels, cards, dividers, tooltips, spinner, progress, checkboxes, radio groups, switches, sliders, number steppers, dropdowns, tabs, accordions, modal surfaces and toasts |
-| [Composite controls](../src/widgets/composite.rs) | HSL picker, swatches, year/month/day steppers, dock split, tree rows, data grid, file explorer, editor fields, command palette and context menu |
-| [Editor](../src/editor/view.rs) | Single-line or multiline editing, styling callbacks, IME, selection and scroll |
+| [Panel](../crates/components/canto-controls/src/lib.rs) | Buttons, icon buttons, badges, labels, cards, dividers, tooltips, spinner, progress, checkboxes, radio groups, switches, sliders, number steppers, dropdowns, tabs, accordions, modal surfaces and toasts |
+| [Composite controls](../crates/components/canto-controls/src/composite.rs) | HSL picker, swatches, year/month/day steppers, dock split, tree rows, data grid, file explorer, editor fields, command palette and context menu |
+| [Editor](../crates/extensions/canto-editor-view/src/lib.rs) | Single-line or multiline editing, styling callbacks, IME, selection and scroll |
 | [VirtualList](../crates/foundation/canto-virtual-list/src/lib.rs) | Fixed and variable extents, viewport ranges, offset lookup, anchoring, thumb dragging, smooth scrolling and inertial motion |
 
 The controls are composable drawing and input functions. The host decides which model to bind, when to dismiss a modal, how to sort a grid and when to advance animations. Icons use supplied glyphs. Fonts and images can also be drawn through the canvas. Composite widgets do not automatically generate platform accessibility nodes.
@@ -106,9 +106,9 @@ The [native editor](../examples/code/main.rs) opens three in-memory examples by 
 - Hold **Alt** and click to place another caret. **Command+D** or **Ctrl+D** adds the next occurrence of selected text. Type, paste or delete at all carets. Copy joins selected fragments in document order with newlines. Ordinary movement or Escape clears secondary carets.
 - **Complete** and **Ctrl+Space** offer words from the document and Rust keywords. Click a suggestion to insert the suffix. This is lexical completion, without type checking or a language server.
 - Click an outline entry to jump to its source. The adjacent minus or plus collapses or restores the section. Editing reopens folded ranges. Edits operate on the underlying text, including hidden rows within a selection.
-- **Save** or **Command/Ctrl+S** writes an open workspace document. [Workspace](../src/editor/workspace.rs) skips hidden entries and symlinks, restricts paths to relative components, reads ordinary UTF-8 files up to 8 MiB and preserves uniform LF or CRLF endings. It checks for external content changes and read-only permissions before replacing a file with a temporary sibling. This is for a trusted local folder without hostile concurrent changes. File replacement may affect filesystem-specific metadata and hard links. The in-memory sample instead offers **Copy**.
+- **Save** or **Command/Ctrl+S** writes an open workspace document. [Workspace](../crates/ui/canto-ui/src/editor/workspace.rs) skips hidden entries and symlinks, restricts paths to relative components, reads ordinary UTF-8 files up to 8 MiB and preserves uniform LF or CRLF endings. It checks for external content changes and read-only permissions before replacing a file with a temporary sibling. This is for a trusted local folder without hostile concurrent changes. File replacement may affect filesystem-specific metadata and hard links. The in-memory sample instead offers **Copy**.
 
-The optional [analysis module](../src/editor/analysis.rs) uses the Rust grammar's tree-sitter highlighting query and a symbol query. A changed byte window updates the syntax tree before captures are refreshed. Markdown headings, emphasis, inline and fenced code, and links use pulldown-cmark source offsets. Large inputs over 1 MiB or 20,000 lines skip full-file indexing and completion. Rust falls back to visible-line colors. The benchmark runs 20 warmups and 120 UTF-8 insertion/undo pairs on varying rows of the 100,000-line sample. Results measure document operations in microseconds and exclude rendering, parsing, file I/O and IME.
+The optional [analysis module](../crates/extensions/canto-syntax/src/analysis.rs) uses the Rust grammar's tree-sitter highlighting query and a symbol query. A changed byte window updates the syntax tree before captures are refreshed. Markdown headings, emphasis, inline and fenced code, and links use pulldown-cmark source offsets. Large inputs over 1 MiB or 20,000 lines skip full-file indexing and completion. Rust falls back to visible-line colors. The benchmark runs 20 warmups and 120 UTF-8 insertion/undo pairs on varying rows of the 100,000-line sample. Results measure document operations in microseconds and exclude rendering, parsing, file I/O and IME.
 
 ## Canto Forge
 
@@ -134,7 +134,7 @@ The [workbench](../examples/workbench/main.rs) draws [procedural world geometry]
 | Asset shelf | Add a tower, tree, crystal or cargo crate on an unused tile when available. |
 | Play and Pause | Animate the radio signal, orbit, floating crystals and water. This is a visual preview, without physics or script simulation. |
 
-Use [DockLayout](../src/widgets/docking.rs) with `Panel::dock_area` and a fixed list of titles. Keep the title order stable across sessions. The callback receives each visible tab index and its content rectangle. Use `Widgets::over_dock` for custom pointer routing when windows overlap. Restore with `DockLayout::from_json` to check the tab inventory, active selections, ratios and floating bounds before replacing the live workspace.
+Use [DockLayout](../crates/components/canto-controls/src/docking.rs) with `Panel::dock_area` and a fixed list of titles. Keep the title order stable across sessions. The callback receives each visible tab index and its content rectangle. Use `Widgets::over_dock` for custom pointer routing when windows overlap. Restore with `DockLayout::from_json` to check the tab inventory, active selections, ratios and floating bounds before replacing the live workspace.
 
 The benchmark forces 120 rendered frames after 20 warmups, with a deterministic time parameter and explicit GPU completion waits on an offscreen RGBA8 1280 × 800 target. Window presentation and readback are excluded.
 

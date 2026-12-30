@@ -14,6 +14,9 @@ target = Path(meta["target_directory"])
 packages = target / "package"
 assets = {
     "canto-canvas": ["llms.txt", "docs/ui-language.md", "recipes/mixer/view.ui", "tests/chromium_geometry.json"],
+    "canto-shadcn": ["src/components.css", "src/theme.css", "src/licenses/shadcn-MIT.txt"],
+    "canto-ui": ["src/design/mesh.wgsl", "src/ui.rs"],
+    "canto-rjx": ["Welcome.rjx"],
     "canto-compiler": ["src/properties.txt"],
     "canto-paint": ["fonts/inter.txt", "fonts/inter.ttf", "fonts/dmserifdisplay.txt",
                     "fonts/dmserifdisplay.ttf"],

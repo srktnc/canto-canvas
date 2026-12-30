@@ -26,6 +26,11 @@ jobs:
       - run: rustup default stable
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all --check
+      - name: Validate workspace boundaries and optional imports
+        if: runner.os == 'Linux'
+        run: |
+          python3 tools/workspace.py
+          python3 tools/check-modules.py
       - run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
       - run: cargo test --workspace --all-features --all-targets --locked
       - run: cargo test --doc --workspace --all-features --locked

@@ -6,14 +6,14 @@ This reference covers styles applied to XML elements in a Canto `.ui` document. 
 
 ## 1. Rules and values
 
-[Tokenizer and selectors](src/css.rs) · [Cascade](src/style.rs) · [Values](src/values.rs)
+[Tokenizer and selectors](crates/ui/canto-ui/src/css.rs) · [Cascade](crates/ui/canto-ui/src/style.rs) · [Values](crates/ui/canto-ui/src/values.rs)
 
 | Feature | Supported syntax and limits |
 | --- | --- |
 | Selectors | Tag, `*`, `.class`, `#id`, compound selectors, comma lists, descendants, `>`, `+`, `~`. Attribute presence and `=`, `~=`, `^=`, `$=`, `*=`. Tag names match the XML spelling. Nested selectors support implicit descendants, leading combinators and top-level `&`. Logical selectors include `:has()`, `:not()`, `:is()`, and `:where()` including runtime state tests. Attribute comparisons also accept `|=` and the ASCII `i` and `s` flags. |
 | Structural states | `:root`, `:empty`, `:first-child`, `:last-child`, `:only-child`, `:nth-child(An+B)`, `:disabled`, `:enabled`. Filtered `:nth-child(An+B of S)` and `:nth-last-child(An+B of S)` accept selector lists and re-evaluate sibling membership in runtime XML. Also supports `:nth-last-child`, `:nth-of-type`, `:nth-last-of-type`, first/last/only-of-type. Matching uses parsed XML, excluding generated children. |
 | Interactive states | Runtime XML matches `:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:checked` and `:active`, including ancestors, siblings and logical selectors. A single target state for transform, background color, opacity or offset distance uses the existing motion sampler on interactive controls. Keyboard focus is visible. Pointer focus is not. |
-| Cascade | Specificity, source order and `!important` within the supported rules. Inherited text styles and custom properties. Nested and anonymous `@layer` blocks, dotted names and order lists (up to 64 levels), reversed importance order, and `revert-layer` by exact property, including reset of physical longhands by margin, padding, inset and all. `inherit`, `initial`, `unset` and `revert` use the [listed defaults](src/style/wide.rs). The base-rule reset `all` accepts initial, unset and revert. It keeps custom properties and writing direction. Margin, padding and inset inherit their four physical sides, including longhand overrides. Logical shorthand inheritance remains limited. |
+| Cascade | Specificity, source order and `!important` within the supported rules. Inherited text styles and custom properties. Nested and anonymous `@layer` blocks, dotted names and order lists (up to 64 levels), reversed importance order, and `revert-layer` by exact property, including reset of physical longhands by margin, padding, inset and all. `inherit`, `initial`, `unset` and `revert` use the [listed defaults](crates/ui/canto-ui/src/style/wide.rs). The base-rule reset `all` accepts initial, unset and revert. It keeps custom properties and writing direction. Margin, padding and inset inherit their four physical sides, including longhand overrides. Logical shorthand inheritance remains limited. |
 | Generated content | Runtime XML accepts unconditional `::before` and `::after` text boxes with `content` strings and `attr(name)`. Generated text is evaluated at mount, separately tested outside the declaration catalog. A host’s own nonempty text becomes a synthetic child. |
 | Variables and math | `--name`, `var(--name, fallback)`, `calc()`, `min()`, `max()`, `clamp()`, `abs()`, `sign()`, `hypot()`, `mod()` and `rem()`. Unitless inputs also support `sqrt()`, `pow()`, `exp()` and `log()`. Length math resolves percentages against a property-dependent reference. Top-level untyped `@function` definitions accept custom-property arguments and a single `result:` expression. Keep whitespace around binary `+` and `-`. |
 | Lengths and colors | `px`, `%`, `em`, `rem`, `vw`, `vh`, `vmin`, `vmax` where the property accepts the resolved unit. Layout also accepts unitless pixel lengths. Colors use the Rust `color` parser including hex, named, RGB, HSL and OKLCH, converted to 8-bit sRGB for painting. Two-stop `color-mix` supports sRGB, linear sRGB, Lab, Lch, Oklab, Oklch, HSL, HWB and Display P3, including percentages and polar hue routes. |
@@ -36,7 +36,7 @@ Generated content is fixed at mount. Compiled views retain precomputed rule indi
 
 At a fixed viewport, local class and inline changes resolve the span containing affected subtrees. Simple sibling rules rescan the affected suffix of the parent. A single compound with a simple descendant or child `:has()` also rematches ancestors. Simple state changes recheck the previous and next target paths. Complex relationships can still trigger a full selector scan. Layout reuses the existing Taffy tree and skips measurement for paint-only changes on empty boxes. Text-bearing nodes use conservative remeasurement. Order changes, parent-dependent expressions and container queries can require broader work. `Ui::layout_stats()` reports style resolutions, layout passes and leaf callbacks from the last uncached layout.
 
-[Layout values](src/layout.rs) · [Measurement and hit testing](src/ui.rs)
+[Layout values](crates/ui/canto-ui/src/layout.rs) · [Measurement and hit testing](crates/ui/canto-ui/src/ui.rs)
 
 - Containers default to flex columns with `flex-shrink: 0`. Supported `display` modes include flex, grid, block, table, table-row, table-cell and none. `box-sizing` and `direction` pass through to Taffy.
 - Use `width`, `height`, their min/max forms and `aspect-ratio`. Logical inline and block sizes have min/max forms for horizontal writing. Dimensions accept lengths, percentages and selected intrinsic sizes such as `min-content` and `max-content`. The root fills the viewport.
@@ -53,7 +53,7 @@ At a fixed viewport, local class and inline changes resolve the span containing 
 
 ## 3. Paint and assets
 
-[Color studies](examples/visual/gallery.css) uses [the visual renderer](src/visual.rs) to draw all three posters.
+[Color studies](examples/visual/gallery.css) uses [the visual renderer](crates/ui/canto-ui/src/visual.rs) to draw all three posters.
 
 ![Three CSS compositions showing glass, masked gradients and blended layers](docs/color-studies.png)
 
@@ -66,7 +66,7 @@ At a fixed viewport, local class and inline changes resolve the span containing 
 | Image borders | `border-image` supports a registered URL, slice values, optional fill, slash-separated widths and outsets, then repeat modes. The corresponding source, slice, width, outset and repeat longhands work independently. Use stretch, repeat, round or space per axis. Missing assets fall back to the ordinary border. |
 | Shadows | Multiple `box-shadow` layers with optional spread and inset. Their softness is approximated with box gradients. `text-shadow` accepts offsets, blur and color. |
 
-The [nine-slice renderer](src/visual/slice.rs) maps source pixels or percentages to destination widths in CSS pixels, percentages, border-width multiples or auto. Outsets accept pixels and border-width multiples. A filled center stretches. Edge repetition starts at the first edge, with a 4,096-copy budget per strip. This subset uses rectangular corners and no implicit network or disk loads.
+The [nine-slice renderer](crates/ui/canto-ui/src/visual/slice.rs) maps source pixels or percentages to destination widths in CSS pixels, percentages, border-width multiples or auto. Outsets accept pixels and border-width multiples. A filled center stretches. Edge repetition starts at the first edge, with a 4,096-copy budget per strip. This subset uses rectangular corners and no implicit network or disk loads.
 
 ### Vector primitives and corner shapes
 
@@ -74,7 +74,7 @@ A retained `<Path/>`, `<Circle/>`, `<Ellipse/>` or `<Rect/>` can draw local geom
 
 For a Path, `marker`, `marker-start`, `marker-mid` and `marker-end` accept none or a registered image URL. The renderer centers an unrotated icon at each applicable path endpoint in source-image units. These are local assets rather than external SVG marker definitions.
 
-The [CSS Borders Level 4 draft](https://drafts.csswg.org/css-borders-4/#corner-shaping) defines additional physical and logical corner properties. Our [corner renderer](src/visual/corners.rs) supports 17 shape declarations, 17 combined size and shape declarations and eight side radius shorthands. Use round, square, scoop, squircle, bevel, notch or `superellipse(k)`. The latter clamps numeric k to ±10. Radius pairs are circular and the non-round curves use a bounded set of segments. Outlines and shadow softness remain approximations. These draft names are tracked separately because the specification can change.
+The [CSS Borders Level 4 draft](https://drafts.csswg.org/css-borders-4/#corner-shaping) defines additional physical and logical corner properties. Our [corner renderer](crates/ui/canto-ui/src/visual/corners.rs) supports 17 shape declarations, 17 combined size and shape declarations and eight side radius shorthands. Use round, square, scoop, squircle, bevel, notch or `superellipse(k)`. The latter clamps numeric k to ±10. Radius pairs are circular and the non-round curves use a bounded set of segments. Outlines and shadow softness remain approximations. These draft names are tracked separately because the specification can change.
 
 ```css
 .ticket {
@@ -85,7 +85,7 @@ The [CSS Borders Level 4 draft](https://drafts.csswg.org/css-borders-4/#corner-s
 
 ## 4. Text
 
-[Typography](src/typography.rs) shares font measurement and drawing. Use `Ui::set_text` when changed text should trigger layout.
+[Typography](crates/ui/canto-ui/src/typography.rs) shares font measurement and drawing. Use `Ui::set_text` when changed text should trigger layout.
 
 - `font-family` accepts fallback lists. Inter and DM Serif Display are bundled. Register additional faces with `Ui::register_font`. Glyph coverage, including emoji, depends on the loaded fonts.
 - `font-size`, `font` shorthand with optional italic and weight then a px size, optional /line-height and a family list, numeric or normal/bold `font-weight`, normal/italic `font-style`, `font-variation-settings`, `color`, `letter-spacing`, `line-height` and left/center/right or direction-aware start/end `text-align`. Plain text supports horizontal-tb, sideways-rl and sideways-lr `writing-mode` with rotated line layout and selection. This does not change container flow or implement upright vertical glyph shaping.
@@ -96,7 +96,7 @@ Custom decorations support color, style, thickness, underline offset and positio
 
 ## 5. GPU effects
 
-[Compositing](src/visual/effects.rs) uses FemtoVG layers on wgpu.
+[Compositing](crates/ui/canto-ui/src/visual/effects.rs) uses FemtoVG layers on wgpu.
 
 | Feature | Supported syntax and limits |
 | --- | --- |
@@ -104,13 +104,13 @@ Custom decorations support color, style, thickness, underline offset and positio
 | Glass | Adjacent CSS blur functions combine by adding their variances in filter and backdrop-filter. `backdrop-filter: blur(12px)` requires readable output and no ancestor layer capture. Without a readable backdrop, the foreground still paints. |
 | Clipping and masks | `clip-path` accepts inset with optional round, circle, ellipse, polygon, rect, xywh with optional round and quoted SVG path data. Clip-rule chooses winding. Polygon also accepts an explicit evenodd or nonzero prefix. The legacy clip property supports rect() or auto. `mask-image` or `mask` accepts a registered image URL. Up to eight URLs can be combined with `mask-composite: intersect`. Two layers can use `mask-composite: subtract` when the lower mask is alpha. Comma-separated mask-size, mask-position and mask-mode values cycle across layers. `mask-mode` selects alpha, match-source (alpha for images) or luminance. Mask placement assumes axis-aligned geometry. Mask size accepts contain, cover, auto, or one or two axis lengths, percentages or auto. Omitting mask-size preserves the full-box default. Mask position, mask-origin and mask-clip place the images within a padding-box or border-box. Clip shapes and masks are visual effects, not custom hit regions. |
 | Blending | Use `background-blend-mode` with a list of blend modes for isolated background layers. Use `isolation: isolate` on the parent to give `mix-blend-mode` a readable backdrop. Modes include multiply, screen, overlay, darken, lighten, color-dodge, color-burn, hard-light, soft-light, difference, exclusion, hue, saturation, color, luminosity and plus-lighter. |
-| WGSL | Rust can bind a [shader output](src/shader.rs) as a named image for CSS. For custom paint, use `background-image: paint(name)` after registering an image or shader viewport. The [material gallery](docs/graphics.md) demonstrates sampled passes and shader reloading. CSS does not execute shader source directly. |
+| WGSL | Rust can bind a [shader output](crates/ui/canto-ui/src/shader.rs) as a named image for CSS. For custom paint, use `background-image: paint(name)` after registering an image or shader viewport. The [material gallery](docs/graphics.md) demonstrates sampled passes and shader reloading. CSS does not execute shader source directly. |
 
-`Ui::parse_with_filters(xml, css, svg)` accepts an in-memory SVG document containing named filter definitions. Reference them with `filter: url(#mist)` or combine with CSS filter functions. The [parser](src/visual/filters.rs) supports linear chains of up to 32 Gaussian blur, morphology, offset, color matrix and turbulence primitives. Set `color-interpolation-filters: sRGB` on the target for sRGB processing. The default is linear RGB. A primitive can reference an earlier result by name or restart from SourceGraphic. Two-input operations, external references and SVG filter regions are outside this subset.
+`Ui::parse_with_filters(xml, css, svg)` accepts an in-memory SVG document containing named filter definitions. Reference them with `filter: url(#mist)` or combine with CSS filter functions. The [parser](crates/ui/canto-ui/src/visual/filters.rs) supports linear chains of up to 32 Gaussian blur, morphology, offset, color matrix and turbulence primitives. Set `color-interpolation-filters: sRGB` on the target for sRGB processing. The default is linear RGB. A primitive can reference an earlier result by name or restart from SourceGraphic. Two-input operations, external references and SVG filter regions are outside this subset.
 
 ## 6. Motion
 
-[Timing](crates/ui/canto-animation/src/timing.rs) · [Transforms](src/motion/transform.rs) · [Keyframes](src/keyframes.rs)
+[Timing](crates/ui/canto-animation/src/timing.rs) · [Transforms](crates/ui/canto-ui/src/motion/transform.rs) · [Keyframes](crates/ui/canto-ui/src/keyframes.rs)
 
 - Animate `opacity`, solid `background` or `background-color`, `transform` and `offset-distance`. `transition` takes comma-separated property, duration, easing and optional delay entries. `all` targets these properties. Times use ms or s. Longhands include transition-property, duration, delay and timing-function. Transitions also interpolate plain text color, uniform border-color and a single box-shadow, including focus changes, interruptions and fading to or from none. Inset changes are discrete. Width and height transitions (including inline-size and block-size) independently scale the painted box and hit area after layout. Both bounds must be nonzero. Siblings use final geometry immediately. Explicit layout-transition takes precedence. These additional transitions use the UI sampler and do not extend keyframe syntax.
 - `@keyframes` accepts from, to and percentage stops. A stop can set animation-timing-function for its outgoing property segments. Equal offsets merge in source order. Local easing uses UI sampling. `animation` starts one or more named tracks with positive durations. Alternatively set `animation-name` with `animation-duration`. Set duration, delay, timing-function, direction, fill-mode, iteration-count and play-state longhands after the shorthand. Iteration counts accept positive numbers, including fractions, or infinite.
@@ -129,9 +129,9 @@ See [Kinetic Bloom](docs/styles.md) for gesture physics, an editable timeline, S
 - `Ui::set_dark` sets the media preference. The color-scheme property selects a local light-dark() branch. CurrentColor resolves against the element’s text color. `@supports` accepts selector() and concrete declarations that the direct property parser understands. Properties needing external context, such as animation-name, are outside these probes.
 - `Ui::inspect_at` returns the element index at a point. `Ui::computed` exposes resolved declarations, not a full browser CSSOM. `Ui::motion_info` reports opacity and translation. `Ui::draw_at` renders at supplied elapsed times for deterministic checks.
 
-Motion Studio handles wheel events. Press **I** or **F1** for the [inspector](src/inspector.rs), **T** to change color scheme and **R** to replay keyframes. The inspector samples CPU times and does not measure GPU completion.
+Motion Studio handles wheel events. Press **I** or **F1** for the [inspector](crates/ui/canto-ui/src/inspector.rs), **T** to change color scheme and **R** to replay keyframes. The inspector samples CPU times and does not measure GPU completion.
 
-Use `cargo run -- --live` for file reloading. [LiveView](src/live.rs) checks the two files from the window loop, validates a replacement, then swaps trees. Studio retains the Rust model. Focus, selection and animation clocks belong to the replaced tree. An invalid save leaves the existing view on screen.
+Use `cargo run -- --live` for file reloading. [LiveView](crates/ui/canto-ui/src/live.rs) checks the two files from the window loop, validates a replacement, then swaps trees. Studio retains the Rust model. Focus, selection and animation clocks belong to the replaced tree. An invalid save leaves the existing view on screen.
 
 ## Verification
 
