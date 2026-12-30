@@ -7,4 +7,8 @@ repository.workspace = true
 description = "Canto XML expansion, typed binding validation and Rust source generation"
 
 [dependencies]
+canto-codegen.workspace = true
+canto-parser.workspace = true
+
+[dev-dependencies]
 roxmltree.workspace = true

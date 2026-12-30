@@ -1,0 +1,10 @@
+[package]
+name = "canto-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canto UI template parsing, includes, scope expansion and typed binding metadata"
+
+[dependencies]
+roxmltree.workspace = true

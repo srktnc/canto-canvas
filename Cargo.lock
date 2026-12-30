@@ -736,6 +736,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-codegen"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-parser",
+ "roxmltree",
+]
+
+[[package]]
 name = "canto-color-picker"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -751,6 +759,8 @@ version = "1.0.0-rc.2"
 name = "canto-compiler"
 version = "1.0.0-rc.2"
 dependencies = [
+ "canto-codegen",
+ "canto-parser",
  "roxmltree",
 ]
 
@@ -924,6 +934,13 @@ dependencies = [
  "rustybuzz",
  "unicode-properties",
  "wgpu",
+]
+
+[[package]]
+name = "canto-parser"
+version = "1.0.0-rc.2"
+dependencies = [
+ "roxmltree",
 ]
 
 [[package]]

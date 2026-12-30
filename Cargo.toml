@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/language/canto-codegen",
+    "crates/language/canto-parser",
     "crates/components/canto-curve-editor",
     "crates/components/canto-color-picker",
     "crates/components/canto-primitives",
@@ -53,6 +55,8 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-codegen = { path = "crates/language/canto-codegen", version = "=1.0.0-rc.2" }
+canto-parser = { path = "crates/language/canto-parser", version = "=1.0.0-rc.2" }
 canto-curve-editor = { path = "crates/components/canto-curve-editor", version = "=1.0.0-rc.2" }
 canto-color-picker = { path = "crates/components/canto-color-picker", version = "=1.0.0-rc.2" }
 canto-primitives = { path = "crates/components/canto-primitives", version = "=1.0.0-rc.2" }
