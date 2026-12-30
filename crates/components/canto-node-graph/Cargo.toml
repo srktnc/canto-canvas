@@ -1,0 +1,16 @@
+[package]
+name = "canto-node-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canvas node graph, wire index, panning and plotting"
+
+[dependencies]
+canto-events.workspace = true
+canto-paint.workspace = true
+kurbo.workspace = true
+
+[dev-dependencies]
+canto-gpu.workspace = true
+wgpu.workspace = true

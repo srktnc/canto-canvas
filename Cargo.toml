@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/components/canto-node-graph",
     "crates/components/canto-tree-view",
     "crates/components/canto-data-grid",
     "crates/components/canto-docking",
@@ -49,6 +50,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-node-graph = { path = "crates/components/canto-node-graph", version = "=1.0.0-rc.2" }
 canto-tree-view = { path = "crates/components/canto-tree-view", version = "=1.0.0-rc.2" }
 canto-data-grid = { path = "crates/components/canto-data-grid", version = "=1.0.0-rc.2" }
 canto-docking = { path = "crates/components/canto-docking", version = "=1.0.0-rc.2" }
@@ -167,6 +169,7 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-node-graph.workspace = true
 canto-tree-view.workspace = true
 canto-data-grid.workspace = true
 canto-commands.workspace = true

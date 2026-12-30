@@ -678,6 +678,7 @@ dependencies = [
  "canto-gpu",
  "canto-input",
  "canto-layout",
+ "canto-node-graph",
  "canto-paint",
  "canto-render",
  "canto-runtime",
@@ -870,6 +871,17 @@ dependencies = [
  "image",
  "roxmltree",
  "serde_json",
+ "wgpu",
+]
+
+[[package]]
+name = "canto-node-graph"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-events",
+ "canto-gpu",
+ "canto-paint",
+ "kurbo",
  "wgpu",
 ]
 

@@ -154,7 +154,8 @@ fn choose_crossing_curves_at_view_offset() {
 #[test]
 #[ignore = "requires a GPU"]
 fn indexed_pan_matches_full_traversal() {
-    use crate::{shader::viewport, window::Gpu};
+    use canto_gpu::Gpu;
+    use canto_paint::viewport;
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);
     let t = viewport(&gpu, &mut c, "graph", 600, 250).unwrap();
