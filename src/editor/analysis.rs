@@ -296,10 +296,7 @@ impl Analysis {
         if start > end {
             return Err("reversed LSP edit".into());
         }
-        d.move_to(start, false);
-        d.move_to(end, true);
-        d.insert(text);
-        Ok(())
+        d.replace_range(start..end, text)
     }
     /// Source line spans for Editor::draw_styled. Large Rust files use visible-line coloring.
     pub fn spans(&self, row: usize, text: &str) -> Vec<Span> {
@@ -383,6 +380,7 @@ mod tests {
         let revision = d.revision();
         assert!(Analysis::apply_lsp_edit(&mut d, revision, &edit(1)).is_err());
         assert_eq!(d.caret(), 0);
+        assert!(d.add_selection(4..5));
         Analysis::apply_lsp_edit(&mut d, revision, &edit(2)).unwrap();
         assert_eq!(d.text(), "🦀hi!");
         assert_eq!(Analysis::lsp_position(&d), json!({"line":0,"character":4}));
@@ -391,6 +389,7 @@ mod tests {
         assert_eq!(change["range"], edit(2)["range"]);
         assert!(Analysis::apply_lsp_edit(&mut d, revision, &edit(2)).is_err());
         d.undo();
+        assert_eq!(d.selections().collect::<Vec<_>>(), [0..0, 4..5]);
         assert!(a.lsp_change(&d).is_none());
         assert_eq!(d.text(), "🦀a\ne\u{301}!");
     }

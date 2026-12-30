@@ -260,6 +260,22 @@ impl Document {
         }
         self.replace(range, "");
     }
+    /// Apply an external edit at exact UTF-8 grapheme boundaries. Undo restores
+    /// the previous primary and secondary selections, even outside this range.
+    pub fn replace_range(&mut self, range: Range<usize>, input: &str) -> Result<(), String> {
+        if range.start > range.end
+            || range.end > self.len_bytes()
+            || self.snap(range.start) != range.start
+            || self.snap(range.end) != range.end
+        {
+            return Err("invalid document edit range".into());
+        }
+        let value = normalize(input, self.multiline);
+        if self.slice(range.clone()) != value {
+            self.replace(range, &value);
+        }
+        Ok(())
+    }
     pub fn insert(&mut self, input: &str) {
         let input = normalize(input, self.multiline);
         if self.extra.is_empty() {
