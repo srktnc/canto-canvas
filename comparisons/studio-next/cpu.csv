@@ -7,3 +7,4 @@ phase,operation,median_ns,p95_ns
 292,compile_rjx_poster,59677209,63211583
 293,resolve_css_caret,80292,96250
 294,check_two_boards,14625,15625
+295,summarize_60_frames,2417,3833

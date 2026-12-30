@@ -8,6 +8,7 @@ mod draft;
 mod layout;
 mod material;
 mod panels;
+mod profile;
 mod project;
 mod source;
 mod style;
@@ -919,10 +920,13 @@ impl Scene for App {
             && !event.repeat
             && matches!(
                 event.logical_key,
-                Key::Named(NamedKey::F1 | NamedKey::F2 | NamedKey::F3)
+                Key::Named(NamedKey::F1 | NamedKey::F2 | NamedKey::F3 | NamedKey::F9)
             )
         {
             match event.logical_key {
+                Key::Named(NamedKey::F9) => {
+                    self.studio.message = profile::summarize(self.overlay.frames()).status()
+                }
                 Key::Named(NamedKey::F1) => self.overlay.toggle(),
                 Key::Named(NamedKey::F2) => self.overlay.toggle_performance(),
                 _ => {
@@ -1196,7 +1200,9 @@ impl Scene for App {
 }
 fn write_trace(path: &Path, overlay: &canto_canvas::inspector::Inspector) -> Result<(), String> {
     let file = fs::File::create_new(path).map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(file, &overlay.trace()).map_err(|e| e.to_string())
+    let mut trace = overlay.trace();
+    trace["fenced_budget"] = serde_json::json!(profile::summarize(overlay.frames()));
+    serde_json::to_writer_pretty(file, &trace).map_err(|e| e.to_string())
 }
 fn main() {
     let mut args = std::env::args_os().skip(1);

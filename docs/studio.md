@@ -184,3 +184,5 @@ Run `cargo run -p canto-studio --features desktop -- --export-rjx Postcard.rjx` 
 F7 in Design opens Source at the selected layer. In a valid draft place the caret inside an XML layer or a CSS ID rule and press F7 to apply the draft and select that same layer in Design. Invalid drafts remain open.
 
 F8 checks base layout boxes against all artboards and displays the next board with overflow. The status shows the affected count. Hidden layers are ignored. This geometry check excludes animation, shadows and text overhang.
+
+In Design press F2 to sample, then F9 to see completion p95 and missed 60/120 Hz budgets. Exported traces include `fenced_budget` with missing samples and peak upload bytes. The fence includes host scheduling and does not isolate GPU execution.
