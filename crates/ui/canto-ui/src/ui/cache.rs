@@ -273,6 +273,13 @@ impl SurfacePool {
             budget: budget_bytes,
         }
     }
+    /// Apply memory-pressure changes immediately while keeping the newest targets.
+    pub fn set_budget(&mut self, bytes: u64) {
+        self.budget = bytes;
+        while self.bytes > bytes {
+            self.bytes -= self.idle.pop_front().unwrap().bytes();
+        }
+    }
     pub fn resident_bytes(&self) -> u64 {
         self.bytes
     }
@@ -326,6 +333,8 @@ fn recycling_forces_a_fresh_clear_with_bounded_memory() {
         pool.recycle(cache);
         assert!(pool.resident_bytes() <= 64 * 32 * 4);
     }
+    pool.set_budget(32 * 16 * 4);
+    assert_eq!(pool.resident_bytes(), 32 * 16 * 4);
     assert!(pool.take([64, 32]).texture().is_none());
     let mut cache = pool.take([32, 16]);
     assert!(cache.texture().is_some());

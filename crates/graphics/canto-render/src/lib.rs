@@ -237,6 +237,14 @@ impl Boxes {
             self.idle.pop_front();
         }
     }
+    /// Drop inactive GPU buffers and release excess host staging capacity.
+    /// Retain the current run to keep the active cache key valid.
+    pub fn trim_idle(&mut self) {
+        self.idle.clear();
+        self.data.appearance.shrink_to_fit();
+        self.data.centers.shrink_to_fit();
+        self.patches.shrink_to_fit();
+    }
     pub fn abandon(&mut self) {
         self.clear();
         self.active = None;

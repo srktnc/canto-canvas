@@ -376,6 +376,11 @@ impl Canvas {
     pub fn box_submissions(&self) -> usize {
         self.box_submissions
     }
+    /// Release inactive allocations after a viewport shrinks or the OS reports pressure.
+    pub fn trim_idle_buffers(&mut self) {
+        self.boxes.trim_idle();
+        self.replays.shrink_to_fit();
+    }
     pub fn batch_stats(&self) -> BatchStats {
         self.stats
     }
