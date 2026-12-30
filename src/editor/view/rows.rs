@@ -1,0 +1,188 @@
+//! Retain visible rows only. Carets and preedit are composited afterwards.
+use super::*;
+
+#[derive(Default)]
+struct Row {
+    text: String,
+    source: usize,
+    spans: Vec<Span>,
+    folded: bool,
+    active: bool,
+    selections: Vec<Range<usize>>,
+    dirty: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Rows {
+    surface: Option<Surface>,
+    rows: Vec<Row>,
+    scroll: (f32, f32),
+    numbered: bool,
+}
+
+impl Rows {
+    pub fn draw(
+        &mut self,
+        editor: &Editor,
+        canvas: &mut Canvas,
+        visible: Range<usize>,
+        mut style: impl FnMut(usize, &str) -> Vec<Span>,
+        mut draw: impl FnMut(&mut Canvas, &mut dyn FnMut(usize) -> Option<Vec<Span>>),
+    ) -> usize {
+        let r = editor.content();
+        let x = editor.bounds.x + PADDING;
+        let area = Rect::new(x, r.y, r.x + r.w - x, r.h);
+        let scale = canvas.surface_scale().filter(|&s| {
+            visible.len() >= 4
+                && editor.font.is_none()
+                && editor.font_variations.is_empty()
+                && editor.fallback_fonts.is_empty()
+                && [area.x, area.y, area.w, area.h, LEADING, editor.scroll.1]
+                    .iter()
+                    .all(|v| (v * s).fract() == 0.)
+        });
+        let Some(scale) = scale else {
+            *self = Self::default();
+            draw(canvas, &mut |i| Some(style(i, editor.document.line(i))));
+            return visible.len();
+        };
+        let bounds = editor.bounds;
+        let size = [(bounds.w * scale) as u32, (bounds.h * scale) as u32];
+        let resize = !self
+            .surface
+            .as_ref()
+            .is_some_and(|s| s.matches(canvas, size, scale));
+        if resize {
+            self.surface = Surface::new(canvas, size, scale, self.surface.take());
+        }
+        let Some(surface) = &mut self.surface else {
+            draw(canvas, &mut |i| Some(style(i, editor.document.line(i))));
+            return visible.len();
+        };
+        let all = resize
+            || self.scroll != editor.scroll
+            || self.numbered != editor.line_numbers
+            || self.rows.len() != visible.len();
+        self.scroll = editor.scroll;
+        self.numbered = editor.line_numbers;
+        self.rows.resize_with(visible.len(), Row::default);
+        let mut dirty = 0;
+        let caret = editor.document.row();
+        for (slot, visual) in self.rows.iter_mut().zip(visible.clone()) {
+            let i = editor.source_row(visual);
+            let text = editor.document.line(i);
+            let spans = style(i, text);
+            let range = editor.document.line_range(i);
+            let active = editor.focus && editor.line_numbers && i == caret;
+            let folded = editor.is_folded(i);
+            let selections: Vec<_> = editor
+                .document
+                .selections()
+                .enumerate()
+                .filter_map(|(n, s)| {
+                    if s.is_empty() {
+                        if !editor.focus || n == 0 || s.start < range.start || s.start > range.end {
+                            return None;
+                        }
+                    } else if s.end <= range.start || s.start >= range.end {
+                        return None;
+                    }
+                    Some(s.start.saturating_sub(range.start)..(s.end - range.start).min(text.len()))
+                })
+                .collect();
+            slot.dirty = all
+                || (editor.line_numbers && slot.source != i)
+                || slot.text != text
+                || slot.spans != spans
+                || slot.folded != folded
+                || slot.active != active
+                || slot.selections != selections;
+            if slot.dirty {
+                dirty += 1;
+                text.clone_into(&mut slot.text);
+                slot.spans = spans;
+                slot.folded = folded;
+                slot.active = active;
+                slot.source = i;
+                slot.selections = selections;
+            }
+        }
+        if dirty > 0 {
+            surface.update(|c| {
+                let bg = Color::hex("111119");
+                if all {
+                    c.vg.clear_rect(0, 0, size[0], size[1], bg);
+                } else {
+                    for (slot, visual) in self.rows.iter().zip(visible.clone()) {
+                        if slot.dirty {
+                            let y = PADDING + LEADING * visual as f32 - editor.scroll.1;
+                            let top = (y * scale).max(0.) as u32;
+                            let bottom = (((y + LEADING) * scale) as u32).min(size[1]);
+                            if bottom > top {
+                                c.vg.clear_rect(0, top, size[0], bottom - top, bg);
+                            }
+                        }
+                    }
+                }
+                c.vg.translate(-bounds.x, -bounds.y);
+                let mut rows = self.rows.iter();
+                draw(c, &mut |_| {
+                    let row = rows.next().unwrap();
+                    row.dirty.then(|| row.spans.clone())
+                });
+            });
+        }
+        surface.present(canvas, bounds, area);
+        dirty
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn retained_rows_match_uncached_editing() {
+    use crate::window::Gpu;
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = crate::shader::viewport(&gpu, &mut c, "rows", 720, 480).unwrap();
+    let source = "let title = \"İstanbul\"; // editor\n".repeat(60);
+    let mut cached = Editor::new(&source, true);
+    let mut direct = Editor::new(&source, true);
+    direct.font = Some(c.sans);
+    for frame in 0..11 {
+        let mut capture = |editor: &mut Editor| {
+            editor.highlight = Some(rust_syntax);
+            editor.line_numbers = true;
+            editor.focus = true;
+            match frame {
+                2 => editor.document.insert("ü"),
+                3 => editor.document.delete(false),
+                4 => editor.document.move_to(15, true),
+                5 => editor.document.move_to(21, false),
+                6 => editor.scroll.1 = 36.,
+                7 => {
+                    editor.toggle_fold(2..5);
+                }
+                8 => editor.document.insert("\n"),
+                _ => {}
+            }
+            c.frame(&gpu, &target, if frame >= 9 { 2. } else { 1. }, |c, r| {
+                editor.draw(c, r)
+            });
+            canto_gpu::read_rgba(&gpu, &target).unwrap()
+        };
+        let actual = capture(&mut cached);
+        let expected = capture(&mut direct);
+        if frame == 1 || frame == 10 {
+            assert_eq!(cached.painted_rows(), 0);
+        }
+        if frame == 2 || frame == 3 {
+            assert_eq!(cached.painted_rows(), 1);
+        }
+        let diff = actual
+            .iter()
+            .zip(&expected)
+            .filter(|(a, b)| a.abs_diff(**b) > 1)
+            .count();
+        assert_eq!(diff, 0, "frame {frame}");
+    }
+}

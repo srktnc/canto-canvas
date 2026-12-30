@@ -14,11 +14,12 @@ use winit::{
     window::Window,
 };
 
+mod rows;
 const LEADING: f32 = 24.;
 const PADDING: f32 = 12.;
 
 /// Foreground run in UTF-8 byte offsets relative to one line.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Span {
     pub range: Range<usize>,
     pub ink: Color,
@@ -120,6 +121,8 @@ pub struct Editor {
     caret_rect: Rect,
     folds: Vec<Range<usize>>,
     fold_revision: u64,
+    rows: rows::Rows,
+    painted_rows: usize,
 }
 impl Editor {
     pub fn new(text: &str, multiline: bool) -> Self {
@@ -145,6 +148,8 @@ impl Editor {
             caret_rect: Rect::default(),
             folds: vec![],
             fold_revision: 0,
+            rows: Default::default(),
+            painted_rows: 0,
         }
     }
     /// Keep the first line and collapse the remaining rows. Editing reopens
@@ -522,6 +527,10 @@ impl Editor {
             w.set_ime_cursor_area(LogicalPosition::new(r.x, r.y), LogicalSize::new(r.w, r.h))
         }
     }
+    /// Number of visible source rows rasterized in the last draw.
+    pub fn painted_rows(&self) -> usize {
+        self.painted_rows
+    }
     pub fn draw(&mut self, c: &mut Canvas, bounds: Rect) {
         let highlight = self.highlight;
         self.draw_styled(c, bounds, |row, line| {
@@ -533,7 +542,7 @@ impl Editor {
         &mut self,
         c: &mut Canvas,
         bounds: Rect,
-        mut style: impl FnMut(usize, &str) -> Vec<Span>,
+        style: impl FnMut(usize, &str) -> Vec<Span>,
     ) {
         self.refresh_folds();
         if self.reveal {
@@ -578,132 +587,144 @@ impl Editor {
         c.rect(bounds.inset(1.), 9., &Paint::color(Color::hex("111119")));
         let start = (self.scroll.1 / LEADING).floor() as usize;
         let end = (start + (r.h / LEADING).ceil() as usize + 1).min(display_count);
-        if self.line_numbers {
-            let p = c.font(Color::hex("8787a1"), 12., 440., false);
+        let mut rows = std::mem::take(&mut self.rows);
+        self.painted_rows = rows.draw(self, c, start..end, style, |c, marks| {
+            let paint = self.paint(c);
+
+            if document.len_bytes() == 0
+                && !self.placeholder.is_empty()
+                && self.preedit.text.is_empty()
+            {
+                c.vg.save();
+                c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
+                c.text(
+                    r,
+                    &self.placeholder,
+                    c.font(Color::hex("8d90aa"), 15., 450., false),
+                    Align::Left,
+                );
+                c.vg.restore();
+            }
             for visual in start..end {
                 let i = self.source_row(visual);
+                let Some(mark) = marks(i) else {
+                    continue;
+                };
+                let text = document.line(i);
+                let range = document.line_range(i);
                 let y = r.y + LEADING * visual as f32 - self.scroll.1;
-                if y + LEADING <= r.y + r.h && y >= r.y {
+                if self.line_numbers && y + LEADING <= r.y + r.h && y >= r.y {
                     c.text(
                         Rect::new(self.bounds.x, y, 44., LEADING),
                         &(i + 1).to_string(),
-                        p.clone(),
+                        c.font(Color::hex("8787a1"), 12., 440., false),
                         Align::Right,
                     );
                 }
-            }
-        }
-        c.vg.save();
-        c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
-        if document.len_bytes() == 0 && !self.placeholder.is_empty() && self.preedit.text.is_empty()
-        {
-            c.text(
-                r,
-                &self.placeholder,
-                c.font(Color::hex("8d90aa"), 15., 450., false),
-                Align::Left,
-            );
-        }
-        for visual in start..end {
-            let i = self.source_row(visual);
-            let text = document.line(i);
-            let range = document.line_range(i);
-            let y = r.y + LEADING * visual as f32 - self.scroll.1;
-            let line = Rect::new(r.x - self.scroll.0, y, r.w + self.scroll.0, LEADING);
-            if i == row && self.focus && self.line_numbers {
-                c.rect(line, 0., &Paint::color(Color::hex("ffffff0b")));
-            }
-            let mark = style(i, text);
-            // A source row appears at most once, even when folds are active.
-            // Share its shaped runs across caret placement, selections and paint.
-            let mixed = if i == row {
-                active_mixed.take()
-            } else {
-                Self::mixed(c, text, &paint)
-            };
-            let map = if i == row {
-                std::mem::take(&mut active_map)
-            } else if !mark.is_empty()
-                || document.selections().any(|selection| {
+                c.vg.save();
+                c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
+                let line = Rect::new(r.x - self.scroll.0, y, r.w + self.scroll.0, LEADING);
+                if i == row && self.focus && self.line_numbers {
+                    c.rect(line, 0., &Paint::color(Color::hex("ffffff0b")));
+                }
+
+                // A source row appears at most once, even when folds are active.
+                // Share its shaped runs across caret placement, selections and paint.
+                let mixed = if i == row {
+                    active_mixed.take()
+                } else {
+                    Self::mixed(c, text, &paint)
+                };
+                let map = if i == row {
+                    std::mem::take(&mut active_map)
+                } else if !mark.is_empty()
+                    || document.selections().any(|selection| {
+                        if selection.is_empty() {
+                            self.focus
+                                && range.start <= selection.start
+                                && selection.start <= range.end
+                        } else {
+                            range.end >= selection.start && range.start < selection.end
+                        }
+                    })
+                {
+                    Self::line_map(c, text, &paint, mixed.as_ref())
+                } else {
+                    LineMap::default()
+                };
+                for (index, selection) in document.selections().enumerate() {
                     if selection.is_empty() {
-                        self.focus && range.start <= selection.start && selection.start <= range.end
-                    } else {
-                        range.end >= selection.start && range.start < selection.end
+                        if self.focus
+                            && index != 0
+                            && selection.start >= range.start
+                            && selection.start <= range.end
+                        {
+                            c.rect(
+                                Rect::new(
+                                    line.x + map.caret(selection.start - range.start),
+                                    y + 3.,
+                                    1.5,
+                                    LEADING - 6.,
+                                ),
+                                0.,
+                                &Paint::color(Color::hex("d6caff")),
+                            );
+                        }
+                        continue;
                     }
-                })
-            {
-                Self::line_map(c, text, &paint, mixed.as_ref())
-            } else {
-                LineMap::default()
-            };
-            for (index, selection) in document.selections().enumerate() {
-                if selection.is_empty() {
-                    if self.focus
-                        && index != 0
-                        && selection.start >= range.start
-                        && selection.start <= range.end
-                    {
+                    if range.end < selection.start || range.start >= selection.end {
+                        continue;
+                    }
+                    let start = selection.start.saturating_sub(range.start);
+                    let stop = (selection.end - range.start).min(text.len());
+                    for (x, width) in map.highlight(start..stop) {
                         c.rect(
-                            Rect::new(
-                                line.x + map.caret(selection.start - range.start),
-                                y + 3.,
-                                1.5,
-                                LEADING - 6.,
-                            ),
-                            0.,
-                            &Paint::color(Color::hex("d6caff")),
+                            Rect::new(line.x + x, y, width, LEADING),
+                            2.,
+                            &Paint::color(Color::hex("494578")),
                         );
                     }
-                    continue;
                 }
-                if range.end < selection.start || range.start >= selection.end {
-                    continue;
-                }
-                let start = selection.start.saturating_sub(range.start);
-                let stop = (selection.end - range.start).min(text.len());
-                for (x, width) in map.highlight(start..stop) {
-                    c.rect(
-                        Rect::new(line.x + x, y, width, LEADING),
-                        2.,
-                        &Paint::color(Color::hex("494578")),
+                let draw = |c: &mut Canvas, p: &Paint| {
+                    if let Some(mixed) = &mixed {
+                        mixed.draw(c, line, text, p, None);
+                    } else {
+                        c.text(line, text, p.clone(), Align::Left);
+                    }
+                };
+                draw(c, &paint);
+                if self.is_folded(i) {
+                    c.text(
+                        Rect::new(r.x + r.w - 60., y, 46., LEADING),
+                        "•••",
+                        c.font(Color::hex("baadff"), 12., 500., false),
+                        Align::Right,
                     );
                 }
-            }
-            let draw = |c: &mut Canvas, p: &Paint| {
-                if let Some(mixed) = &mixed {
-                    mixed.draw(c, line, text, p, None);
-                } else {
-                    c.text(line, text, p.clone(), Align::Left);
-                }
-            };
-            draw(c, &paint);
-            if self.is_folded(i) {
-                c.text(
-                    Rect::new(r.x + r.w - 60., y, 46., LEADING),
-                    "•••",
-                    c.font(Color::hex("baadff"), 12., 500., false),
-                    Align::Right,
-                );
-            }
-            for span in mark {
-                let mut p = paint.clone();
-                p.set_color(span.ink);
-                for (offset, width) in map.highlight(span.range) {
-                    let x = line.x + offset;
-                    c.vg.save();
-                    c.vg.intersect_scissor(x, y, width, LEADING);
-                    draw(c, &p);
-                    if span.underline {
-                        c.rect(
-                            Rect::new(x, y + LEADING - 3., width, 1.),
-                            0.,
-                            &Paint::color(span.ink),
-                        );
+                for span in mark {
+                    let mut p = paint.clone();
+                    p.set_color(span.ink);
+                    for (offset, width) in map.highlight(span.range) {
+                        let x = line.x + offset;
+                        c.vg.save();
+                        c.vg.intersect_scissor(x, y, width, LEADING);
+                        draw(c, &p);
+                        if span.underline {
+                            c.rect(
+                                Rect::new(x, y + LEADING - 3., width, 1.),
+                                0.,
+                                &Paint::color(span.ink),
+                            );
+                        }
+                        c.vg.restore();
                     }
-                    c.vg.restore();
                 }
+                c.vg.restore();
             }
-        }
+        });
+        self.rows = rows;
+        c.vg.save();
+        c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
         if self.focus {
             let mut caret = self.caret_rect;
             if !self.preedit.text.is_empty() {

@@ -3,7 +3,10 @@ pub mod assets;
 mod display;
 pub use canto_text::Glyph;
 pub mod emoji;
+mod surface;
 mod viewport;
+#[doc(hidden)]
+pub use surface::Surface;
 pub use viewport::{create_viewport, viewport};
 pub const SANS_FONT: &[u8] = include_bytes!("../fonts/inter.ttf");
 pub const SERIF_FONT: &[u8] = include_bytes!("../fonts/dmserifdisplay.ttf");
@@ -76,6 +79,9 @@ pub struct Canvas {
     batch_enabled: bool,
     pub sans: FontId,
     builtin_sans: FontId,
+    builtin_serif: FontId,
+    identity: std::sync::Arc<()>,
+    surfaces: Vec<(std::sync::Weak<()>, femtovg::ImageId)>,
     pub serif: FontId,
     pub(crate) emoji: emoji::Cache,
     fonts: std::collections::HashMap<u64, FontId>,
@@ -123,12 +129,24 @@ impl Canvas {
             batch_enabled: true,
             sans,
             builtin_sans: sans,
+            builtin_serif: serif,
+            identity: Default::default(),
+            surfaces: Vec::new(),
             serif,
             residency: Default::default(),
             images: Default::default(),
             emoji: Default::default(),
             fonts: Default::default(),
         }
+    }
+    #[doc(hidden)]
+    pub fn surface_scale(&self) -> Option<f32> {
+        let scale = self.frame.as_ref()?.scale;
+        (self.sans == self.builtin_sans
+            && self.serif == self.builtin_serif
+            && self.fonts.is_empty()
+            && self.vg.transform().0 == [scale, 0., 0., scale, 0., 0.])
+        .then_some(scale)
     }
     pub fn image(&self, name: &str) -> Option<femtovg::ImageId> {
         self.residency.touch(name);
@@ -287,6 +305,14 @@ impl Canvas {
     ) {
         let (w, h) = (target.width(), target.height());
         let [x, y, width, height] = scissor;
+        self.surfaces.retain(|(owner, image)| {
+            if owner.strong_count() == 0 {
+                self.vg.delete_image(*image);
+                false
+            } else {
+                true
+            }
+        });
         self.emoji.trim(&mut self.vg);
         let size = (w, h, scale.to_bits());
         if self.size != Some(size) {
