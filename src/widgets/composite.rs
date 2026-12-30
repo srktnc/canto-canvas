@@ -183,16 +183,29 @@ impl Panel<'_> {
         r: Rect,
         headers: &[&str],
         model: &mut DataGrid,
+        cell: impl FnMut(usize, usize) -> String,
+    ) {
+        self.grid_columns(id, r, headers, model, (0, 0, headers.len()), cell)
+    }
+    pub(super) fn grid_columns(
+        &mut self,
+        id: u64,
+        r: Rect,
+        headers: &[impl AsRef<str>],
+        model: &mut DataGrid,
+        (pinned, first, end): (usize, usize, usize),
         mut cell: impl FnMut(usize, usize) -> String,
     ) {
         if headers.is_empty() || r.h <= 38. {
             return;
         }
-        let w = r.w / headers.len() as f32;
-        for (i, label) in headers.iter().enumerate() {
+        let cols = (0..pinned).chain(first..end);
+        let w = r.w / (pinned + end - first) as f32;
+        for (slot, i) in cols.clone().enumerate() {
+            let label = headers[i].as_ref();
             let key = (id, i + 1);
             let b = Rect {
-                x: r.x + w * i as f32,
+                x: r.x + w * slot as f32,
                 w: w - 2.,
                 h: 34.,
                 ..r
@@ -236,10 +249,10 @@ impl Panel<'_> {
             if model.selected == Some(row) || self.hot(key, hit) {
                 self.fill(line, 6., self.theme.hover)
             }
-            for col in 0..headers.len() {
+            for (slot, col) in cols.clone().enumerate() {
                 self.text(
                     Rect {
-                        x: r.x + w * col as f32 + 9.,
+                        x: r.x + w * slot as f32 + 9.,
                         w: (w - 16.).max(0.),
                         ..line
                     },

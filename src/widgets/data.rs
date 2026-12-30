@@ -28,6 +28,7 @@ pub struct Table {
     selected: Option<Cell>,
     anchor: Option<Cell>,
     anchor_line: Option<usize>,
+    columns: (usize, usize, usize),
 }
 impl Table {
     pub fn new(
@@ -60,6 +61,7 @@ impl Table {
             selected: None,
             anchor: None,
             anchor_line: None,
+            columns: (0, 0, headers.len()),
         };
         table.rebuild();
         Ok(table)
@@ -159,20 +161,37 @@ impl Table {
         }
         true
     }
+    /// Keep the first `pinned` columns visible and page the rest horizontally.
+    /// The moving range uses original column numbers, as do sort and selection.
+    pub fn set_columns(&mut self, pinned: usize, moving: std::ops::Range<usize>) -> bool {
+        if pinned > moving.start
+            || moving.start > moving.end
+            || moving.end > self.headers.len()
+            || (pinned == 0 && moving.is_empty())
+        {
+            return false;
+        }
+        self.columns = (pinned, moving.start, moving.end);
+        true
+    }
     /// Draw virtualized rows and return the activated cell, if any.
     pub fn draw(&mut self, panel: &mut Panel<'_>, id: u64, area: Rect) -> Option<Cell> {
         if area.w <= 0. || area.h <= 38. {
             return None;
         }
-        let headers: Vec<_> = self.headers.iter().map(String::as_str).collect();
+        let headers = &self.headers;
         let old = self.grid.sort;
-        panel.grid(
+        let (pinned, first, end) = self.columns;
+        let width = area.w / (pinned + end - first) as f32;
+        let mut columns = (0..pinned).chain(first..end);
+        panel.grid_columns(
             id,
             area,
-            &headers,
+            headers,
             &mut self.grid,
+            self.columns,
             |line, col| match &self.lines[line] {
-                Line::Group(label) if col == 0 => label.clone(),
+                Line::Group(label) if col == (if pinned == 0 { first } else { 0 }) => label.clone(),
                 Line::Group(_) => String::new(),
                 Line::Item(index) => self.rows[*index].1[col].clone(),
             },
@@ -188,27 +207,34 @@ impl Table {
                 .filter(|_| self.anchor_line.is_some())
                 .unwrap_or(focus)
                 .column;
-            let w = area.w / headers.len() as f32;
-            let rows = &self.grid.rows;
-            for i in rows.visible(0) {
-                if (row.min(anchor_row)..=row.max(anchor_row)).contains(&i)
-                    && matches!(self.lines[i], Line::Item(_))
-                {
-                    let top = area.y + 38. + rows.position(i).max(0.);
-                    let bottom = (area.y + 38. + rows.position(i + 1)).min(area.y + area.h);
-                    panel.fill(
-                        Rect::new(
-                            area.x + col.min(focus.column) as f32 * w,
-                            top,
-                            (1 + col.abs_diff(focus.column)) as f32 * w,
-                            bottom - top,
-                        ),
-                        0.,
-                        super::Color {
-                            a: 0.24,
-                            ..panel.theme.accent
-                        },
-                    );
+            let selected = col.min(focus.column)..=col.max(focus.column);
+            let mut slots = columns
+                .clone()
+                .enumerate()
+                .filter_map(|(n, c)| selected.contains(&c).then_some(n));
+            if let Some(left) = slots.next() {
+                let right = slots.last().unwrap_or(left);
+                let rows = &self.grid.rows;
+                for i in rows.visible(0) {
+                    if (row.min(anchor_row)..=row.max(anchor_row)).contains(&i)
+                        && matches!(self.lines[i], Line::Item(_))
+                    {
+                        let top = area.y + 38. + rows.position(i).max(0.);
+                        let bottom = (area.y + 38. + rows.position(i + 1)).min(area.y + area.h);
+                        panel.fill(
+                            Rect::new(
+                                area.x + left as f32 * width,
+                                top,
+                                (1 + right - left) as f32 * width,
+                                bottom - top,
+                            ),
+                            0.,
+                            super::Color {
+                                a: 0.24,
+                                ..panel.theme.accent
+                            },
+                        );
+                    }
                 }
             }
         }
@@ -224,10 +250,11 @@ impl Table {
             self.anchor_line = None;
             return None;
         };
-        let column = ((panel.state.pointer.0 - area.x) / area.w * headers.len() as f32) as usize;
+        let slot = ((panel.state.pointer.0 - area.x) / width) as usize;
+        let column = columns.nth(slot)?;
         let cell = Cell {
             row: self.rows[*index].0,
-            column: column.min(headers.len() - 1),
+            column,
         };
         self.select(cell, panel.state.shift);
         Some(cell)
@@ -606,4 +633,38 @@ mod tests {
         assert!(tree.move_before(20, 10));
         assert_eq!(tree.visible()[0], (20, 0));
     }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn pinned_columns_preserve_original_sort_and_selection() {
+    use crate::{paint::Canvas, shader::viewport, ui::Pointer, widgets::Widgets, window::Gpu};
+    let (g, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&g);
+    let target = viewport(&g, &mut c, "grid", 300, 160).unwrap();
+    let mut table = Table::new(
+        &["ID", "hidden", "C", "D"],
+        vec![
+            (0, ["a", "x", "b", "z"].map(String::from).into()),
+            (1, ["b", "y", "c", "a"].map(String::from).into()),
+        ],
+        25.,
+    )
+    .unwrap();
+    assert!(table.set_columns(1, 2..4));
+    assert!(!table.set_columns(0, 2..2));
+    let mut w = Widgets::default();
+    let mut draw = |x, y| {
+        w.pointer(x, y, Pointer::Down);
+        w.pointer(x, y, Pointer::Up);
+        let mut activated = None;
+        c.frame(&g, &target, 1., |c, r| {
+            activated = w.draw(c, r, |p| table.draw(p, 1, r));
+        });
+        activated
+    };
+    draw(0., 0.);
+    assert_eq!(draw(150., 46.), Some(Cell { row: 0, column: 2 }));
+    draw(250., 20.);
+    assert_eq!(draw(10., 46.), Some(Cell { row: 1, column: 0 }));
 }
