@@ -81,6 +81,7 @@ impl Patch {
 pub(crate) use canto_animation::{Curve, Timing, list, time};
 #[derive(Default)]
 pub(crate) struct Transitions {
+    dimensions: [Timing; 2],
     ink: Timing,
     border: Timing,
     shadow: Timing,
@@ -91,7 +92,12 @@ pub(crate) struct Transitions {
 }
 impl Transitions {
     pub fn changes_transform(&self) -> bool {
-        self.transform.seconds != 0. || self.transform.delay != 0.
+        self.transform.seconds != 0. || self.transform.delay != 0. || self.sizes()
+    }
+    fn sizes(&self) -> bool {
+        self.dimensions
+            .iter()
+            .any(|t| t.seconds != 0. || t.delay != 0.)
     }
     pub fn immediate(&self) -> bool {
         [
@@ -102,6 +108,8 @@ impl Transitions {
             self.ink,
             self.border,
             self.shadow,
+            self.dimensions[0],
+            self.dimensions[1],
         ]
         .iter()
         .all(|t| t.seconds == 0. && t.delay == 0.)
@@ -127,12 +135,15 @@ impl Transitions {
                     ink: timing,
                     border: timing,
                     shadow: timing,
+                    dimensions: [timing; 2],
                     opacity: timing,
                     transform: timing,
                     distance: timing,
                 }
             }
             "background" | "background-color" => self.bg = timing,
+            "width" | "inline-size" => self.dimensions[0] = timing,
+            "height" | "block-size" => self.dimensions[1] = timing,
             "color" => self.ink = timing,
             "border-color" => self.border = timing,
             "box-shadow" => self.shadow = timing,
@@ -271,6 +282,7 @@ struct PaintTracks {
 }
 pub(crate) struct Motion {
     paint: Option<Box<PaintTracks>>,
+    sizes: Option<Box<[Tween<f32>; 2]>>,
     bg: Tween<Color>,
     opacity: Tween<f32>,
     transform: Tween<Transform>,
@@ -282,6 +294,32 @@ impl Motion {
     }
     pub fn changed_paint(&self) -> bool {
         self.paint.as_ref().is_some_and(|p| p.changed)
+    }
+    // Follow layout-transition's paint-space model. The final layout is
+    // stable while visual and input coordinates follow the two easing curves.
+    pub fn size_at(
+        &mut self,
+        r: Rect,
+        style: &crate::style::Style,
+        now: f64,
+        v: &mut Visual,
+        running: &mut bool,
+    ) {
+        if style.layout_transition.seconds != 0.
+            || !style.transitions.sizes()
+            || r.w <= 0.
+            || r.h <= 0.
+        {
+            self.sizes = None;
+            return;
+        }
+        let tracks = self
+            .sizes
+            .get_or_insert_with(|| Box::new([Tween::new(r.w), Tween::new(r.h)]));
+        let [width, height] = style.transitions.dimensions;
+        let w = tracks[0].update(r.w, now, width, running).max(0.);
+        let h = tracks[1].update(r.h, now, height, running).max(0.);
+        v.layout = layout_matrix(r, [r.x, r.y, w, h]);
     }
     pub fn paint_at(&mut self, s: &crate::style::Style, now: f64, running: &mut bool) {
         let t = &s.transitions;
@@ -313,6 +351,7 @@ impl Motion {
     pub fn new(v: Visual) -> Self {
         Self {
             paint: None,
+            sizes: None,
             bg: Tween::new(v.bg),
             opacity: Tween::new(v.opacity),
             transform: Tween::new(v.transform),
@@ -358,12 +397,14 @@ impl LayoutMotion {
         }
         let target = [r.x, r.y, r.w, r.h];
         let tween = self.0.get_or_insert_with(|| Tween::new(target));
-        let [x, y, w, h] = tween.update(target, now, timing, running);
-        let mut m = Transform2D::translation(-r.x, -r.y);
-        m.scale(w / r.w, h / r.h);
-        m.translate(x, y);
-        v.layout = m;
+        v.layout = layout_matrix(r, tween.update(target, now, timing, running));
     }
+}
+fn layout_matrix(r: Rect, [x, y, w, h]: [f32; 4]) -> Transform2D {
+    let mut m = Transform2D::translation(-r.x, -r.y);
+    m.scale(w / r.w, h / r.h);
+    m.translate(x, y);
+    m
 }
 
 #[cfg(test)]

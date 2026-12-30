@@ -565,3 +565,20 @@ fn independent_scroll_axes_on_the_same_element() {
     assert_eq!(ui.elements[1].visual.opacity, 0.25);
     assert_eq!(ui.elements[1].visual.transform.x, 75.);
 }
+
+#[test]
+fn width_and_height_interpolate_independently_in_hit_space() {
+    let mut ui=Ui::parse("<Root><A id='box'/></Root>",
+        "A{width:40px;height:20px;transition:width 1s linear,height 2s linear}.large{width:120px;height:100px}").unwrap();
+    ui.try_layout(200., 160.).unwrap();
+    ui.update(0.);
+    assert!(ui.set_class("box", "large"));
+    ui.update(1.);
+    assert_eq!(ui.inspect_at(49., 15.), Some(0));
+    ui.update(1.5);
+    assert_eq!(ui.inspect_at(79., 39.), Some(1));
+    assert_eq!(ui.inspect_at(81., 39.), Some(0));
+    assert_eq!(ui.inspect_at(79., 41.), Some(0));
+    ui.update(3.);
+    assert_eq!(ui.inspect_at(119., 99.), Some(1));
+}

@@ -1069,6 +1069,7 @@ impl Ui {
                 let motion = el.motion.get_or_insert_with(|| Motion::new(target));
                 el.visual = motion.update(target, &s.transitions, now, &mut self.running);
                 motion.paint_at(s, now, &mut self.running);
+                motion.size_at(el.bounds, s, now, &mut el.visual, &mut self.running);
             }
             self.playback.sample(i, el, elapsed, &mut self.running);
             el.style.path.apply(&mut el.visual);
