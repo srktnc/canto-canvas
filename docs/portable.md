@@ -19,7 +19,11 @@ cp examples/portable/index.html target/orbit-web/
 python3 -m http.server 8000 --bind 127.0.0.1 --directory target/orbit-web
 ```
 
-Open [Orbit](http://127.0.0.1:8000/) and press **+**. The counter should change from 0 to 1. Stop the server with Ctrl+C. The browser host attaches winit to the existing canvas and acquires the GPU asynchronously. The local smoke test used Chromium with software WebGPU.
+Open [Orbit](http://127.0.0.1:8000/) and press **+**. The counter should change from 0 to 1. Stop the server with Ctrl+C. The browser host attaches winit to the existing canvas and acquires the GPU asynchronously. With Playwright installed run `node tools/orbit-web.cjs target/orbit-web MODE`.
+The development build passed keyboard, pointer, readback and resize checks in
+`software` (Chromium SwiftShader), `chrome` (Apple Metal 3) and `webkit`
+(Apple GPU). Chrome mode rejects software fallback. The WebKit test uses
+Playwright's engine build. For another installed engine try `firefox`.
 
 ## Mobile build checks
 

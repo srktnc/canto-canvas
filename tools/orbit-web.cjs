@@ -1,6 +1,8 @@
 // Run with a local Playwright installation and a Chromium headless shell.
 const assert = require('node:assert/strict');
-const {chromium} = require('playwright');
+const {chromium, webkit, firefox} = require('playwright');
+const mode = process.argv[3] || 'software';
+assert(['software','chrome','webkit','firefox'].includes(mode));
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -14,7 +16,8 @@ const server = http.createServer((req,res)=>{
 server.listen(0,'127.0.0.1',async()=>{
   let browser;
   try {
-    browser=await chromium.launch({headless:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--use-webgpu-adapter=swiftshader','--enable-unsafe-swiftshader']});
+    const engine = ({webkit,firefox})[mode] || chromium;
+    browser=await engine.launch({headless:true, ...(mode==='chrome'?{channel:'chrome'}:{}),args:mode==='software'?['--enable-unsafe-webgpu','--use-angle=swiftshader','--use-webgpu-adapter=swiftshader','--enable-unsafe-swiftshader']:[]});
     const page=await browser.newPage({viewport:{width:900,height:620}});
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
@@ -23,6 +26,15 @@ server.listen(0,'127.0.0.1',async()=>{
     await canvas.focus();
     const expectCount=async n=>page.waitForFunction(value=>document.querySelector('output')?.textContent===String(value), n,{timeout:6000});
     await page.waitForFunction(()=>document.querySelector('canvas')?.getContext('webgpu')?.getConfiguration()?.device, null,{timeout:15000});
+    const info=await page.evaluate(()=>{
+      const device=document.querySelector("canvas").getContext("webgpu").getConfiguration().device;
+      const a=device.adapterInfo;
+      return a && {vendor:a.vendor,architecture:a.architecture,description:a.description,fallback:a.isFallbackAdapter};
+    });
+    console.log(mode,info);
+    if(mode==='chrome') {
+      assert(info && info.fallback===false && !/swiftshader|llvmpipe/i.test(JSON.stringify(info)), 'hardware adapter unconfirmed');
+    }
     const before=await canvas.screenshot();
     await page.keyboard.press('ArrowRight');
     await expectCount(1);
