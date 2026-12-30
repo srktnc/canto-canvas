@@ -25,6 +25,8 @@ pub trait Accessible {
 }
 
 pub trait Scene {
+    /// Called when queue presentation returns. This does not signal scanout.
+    fn presented(&mut self) {}
     fn mounted(&mut self, _window: &Window) {}
     /// Called before Android drops native window and device resources.
     /// Store logical state in data shared with the initializer.
@@ -164,6 +166,7 @@ impl<S: Scene> Display<S> {
                     .render(&self.gpu, &frame.texture, self.window.scale_factor() as f32);
                 self.window.pre_present_notify();
                 self.gpu.queue.present(frame);
+                self.scene.presented();
                 #[cfg(feature = "desktop")]
                 if let Some(adapter) = &mut self.access
                     && let Some(ui) = self.scene.accessible_ui()

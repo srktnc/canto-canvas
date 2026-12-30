@@ -9,6 +9,8 @@ use web_time::Instant;
 use winit::{event::WindowEvent, window::Window};
 
 pub trait Scene {
+    /// Called when queue presentation returns. This does not signal scanout.
+    fn presented(&mut self) {}
     fn mounted(&mut self, _window: &Window) {}
     /// Called before Android drops native window and device resources.
     /// Store logical state in data shared with the initializer.
@@ -50,6 +52,9 @@ impl canto_window::Accessible for crate::ui::Ui {
 
 struct Adapter<S>(S);
 impl<S: Scene> canto_window::Scene for Adapter<S> {
+    fn presented(&mut self) {
+        self.0.presented()
+    }
     fn mounted(&mut self, w: &Window) {
         self.0.mounted(w)
     }
