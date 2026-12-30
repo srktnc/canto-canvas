@@ -1,10 +1,8 @@
-use super::Document;
-use crate::{
-    paint::*,
-    typography::{LineMap, MixedLine},
-};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 use canto_clipboard::Clipboard;
+use canto_editor::Document;
+use canto_paint::{mixed::MixedLine, *};
+use canto_text::LineMap;
 use std::ops::Range;
 
 use winit::{
@@ -600,7 +598,7 @@ impl Editor {
                 }
                 let draw = |c: &mut Canvas, p: &Paint| {
                     if let Some(mixed) = &mixed {
-                        mixed.draw(c, line, text, p, None);
+                        mixed.draw(c, line, text, p, 1., |_, _, _, _| {});
                     } else {
                         c.text(line, text, p.clone(), Align::Left);
                     }
@@ -665,7 +663,7 @@ impl Editor {
                     }
                 }
                 if let Some(mixed) = mixed {
-                    mixed.draw(c, pre, s, &paint, None);
+                    mixed.draw(c, pre, s, &paint, 1., |_, _, _, _| {});
                 } else {
                     c.text(pre, s, paint.clone(), Align::Left);
                 }

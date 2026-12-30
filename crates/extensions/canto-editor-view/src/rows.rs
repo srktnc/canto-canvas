@@ -213,10 +213,10 @@ fn retained_rows_match_uncached_editing() {
 
 #[cfg(test)]
 fn compare_retained(source: &str) {
-    use crate::window::Gpu;
+    use canto_gpu::Gpu;
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);
-    let target = crate::shader::viewport(&gpu, &mut c, "rows", 720, 480).unwrap();
+    let target = canto_paint::viewport(&gpu, &mut c, "rows", 720, 480).unwrap();
     let mut cached = Editor::new(source, true);
     let mut direct = Editor::new(source, true);
     direct.font = Some(c.sans);
@@ -275,10 +275,10 @@ fn compare_retained(source: &str) {
 #[test]
 #[ignore = "requires a GPU"]
 fn multiple_editors_keep_independent_surfaces() {
-    use crate::window::Gpu;
+    use canto_gpu::Gpu;
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut canvas = Canvas::new(&gpu);
-    let target = crate::shader::viewport(&gpu, &mut canvas, "two", 720, 480).unwrap();
+    let target = canto_paint::viewport(&gpu, &mut canvas, "two", 720, 480).unwrap();
     let mut left = Editor::new(&"first\n".repeat(60), true);
     let mut right = Editor::new(&"second\n".repeat(60), true);
     let mut last = Vec::new();
@@ -311,10 +311,10 @@ fn multiple_editors_keep_independent_surfaces() {
 #[test]
 #[ignore = "requires a GPU"]
 fn scaled_scroll_across_partial_and_aligned_rows() {
-    use crate::window::Gpu;
+    use canto_gpu::Gpu;
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);
-    let t = crate::shader::viewport(&gpu, &mut c, "scaled", 720, 480).unwrap();
+    let t = canto_paint::viewport(&gpu, &mut c, "scaled", 720, 480).unwrap();
     let text: String = (0..60)
         .map(|i| format!("let title = \"İstanbul\"; // editor {i}\n"))
         .collect();

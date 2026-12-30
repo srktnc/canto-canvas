@@ -1,6 +1,7 @@
 //! Immediate and retained 2D painting with wgpu and FemtoVG.
 pub mod assets;
 mod display;
+pub mod mixed;
 pub use canto_text::Glyph;
 pub mod emoji;
 mod surface;

@@ -666,7 +666,6 @@ dependencies = [
  "arboard",
  "canto-animation",
  "canto-audio",
- "canto-clipboard",
  "canto-color-picker",
  "canto-commands",
  "canto-compiler",
@@ -677,9 +676,9 @@ dependencies = [
  "canto-data-grid",
  "canto-desktop",
  "canto-editor",
+ "canto-editor-view",
  "canto-events",
  "canto-gpu",
- "canto-ime",
  "canto-input",
  "canto-layout",
  "canto-node-graph",
@@ -852,6 +851,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-editor-view"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-clipboard",
+ "canto-editor",
+ "canto-gpu",
+ "canto-ime",
+ "canto-paint",
+ "canto-syntax",
+ "canto-text",
+ "femtovg",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "canto-events"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -957,7 +972,9 @@ dependencies = [
  "resvg",
  "rgb",
  "rustybuzz",
+ "unicode-bidi",
  "unicode-properties",
+ "unicode-segmentation",
  "wgpu",
 ]
 

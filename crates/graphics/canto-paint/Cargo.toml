@@ -7,6 +7,8 @@ repository.workspace = true
 description = "Canto 2D canvas, retained batches, image atlases and vector display lists"
 
 [dependencies]
+unicode-segmentation.workspace = true
+unicode-bidi.workspace = true
 canto-atlas.workspace = true
 canto-rhi.workspace = true
 canto-core.workspace = true

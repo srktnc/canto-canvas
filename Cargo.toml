@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/extensions/canto-editor-view",
     "crates/platform/canto-clipboard",
     "crates/platform/canto-ime",
     "crates/language/canto-rjx",
@@ -60,6 +61,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-editor-view = { path = "crates/extensions/canto-editor-view", version = "=1.0.0-rc.2" }
 canto-clipboard = { path = "crates/platform/canto-clipboard", version = "=1.0.0-rc.2" }
 canto-ime = { path = "crates/platform/canto-ime", version = "=1.0.0-rc.2" }
 canto-rjx = { path = "crates/language/canto-rjx", version = "=1.0.0-rc.2" }
@@ -189,8 +191,7 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
-canto-clipboard.workspace = true
-canto-ime.workspace = true
+canto-editor-view.workspace = true
 canto-rjx.workspace = true
 canto-syntax.workspace = true
 canto-curve-editor.workspace = true

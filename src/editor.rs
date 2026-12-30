@@ -1,7 +1,7 @@
 //! Unicode document model and native editor view. Public positions are UTF-8 byte offsets.
 pub use crate::typography::paragraph::RichEditor;
 pub use canto_editor::Document;
-mod view;
+use canto_editor_view as view;
 pub use view::{Editor, Highlighter, Span, rust_syntax};
 
 #[cfg(feature = "code")]

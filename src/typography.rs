@@ -1,7 +1,7 @@
 //! Shared metrics and wrapping for Taffy measurement and GPU text drawing.
 use canto_paint::emoji;
 mod mixed;
-pub(crate) use mixed::MixedLine;
+use mixed::MixedLine;
 pub(crate) mod paragraph;
 use crate::{
     paint::{Align, Canvas, Color, Paint, Rect},
@@ -1009,7 +1009,9 @@ impl TextStyle {
                 }
             }
             if let Some(mixed) = mixed {
-                mixed.draw(c, b, visible, &paint, Some(s));
+                mixed.draw(c, b, visible, &paint, s.color.a, |c, b, part, p| {
+                    s.decoration.text_shadows(c, b, part, p, Align::Left)
+                });
             } else {
                 s.decoration
                     .text_shadows(c, b, visible, &paint, Align::Left);
