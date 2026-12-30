@@ -72,3 +72,7 @@ Button:focus-visible, .input:focus { box-shadow: 0 0 0 3px var(--ring); }
 .accordion Button { text-align: left; }
 .carousel { gap: 12px; }
 .carousel Text { text-align: center; }
+.meter { height: 8px; border-radius: 4px; background: var(--secondary); flex-direction: row; }
+.meter-fill { height: 8px; border-radius: 4px; background: var(--primary); }
+.skeleton { gap: 8px; }
+.placeholder { height: 12px; border-radius: 6px; background: var(--secondary); }

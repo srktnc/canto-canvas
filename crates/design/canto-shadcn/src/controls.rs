@@ -247,3 +247,32 @@ fn carousel_wraps_and_clears() {
     assert_eq!(c.advance(0, false), None);
     assert_eq!(c.index, 0);
 }
+
+pub fn toast(message: &str, error: bool) -> String {
+    let (class, role) = if error {
+        ("alert error", "alert")
+    } else {
+        ("alert", "status")
+    };
+    format!(
+        r#"<Text role="{role}" class="{class}">{}</Text>"#,
+        escape(message)
+    )
+}
+pub fn progress(percent: u8) -> String {
+    let percent = percent.min(100);
+    format!(
+        r#"<Box class="meter" role="progressbar" aria-label="{percent}%" aria-valuenow="{percent}"><Box class="meter-fill" style="width:{percent}%"/></Box>"#
+    )
+}
+pub fn skeleton(lines: usize) -> String {
+    format!(
+        r#"<Box aria-hidden="true" class="skeleton">{}</Box>"#,
+        "<Box class=\"placeholder\"/>".repeat(lines.min(64))
+    )
+}
+#[test]
+fn progress_has_a_finite_range() {
+    assert!(progress(210).contains("width:100%"));
+    assert_eq!(skeleton(100).matches("placeholder").count(), 64);
+}

@@ -46,4 +46,7 @@ fn main() {
     sample("tabs", || {
         black_box(tabs("tab", &["Build", "Preview", "Release"], 1));
     });
+    sample("feedback", || {
+        black_box((progress(43), skeleton(6), toast("Saved", false)));
+    });
 }
