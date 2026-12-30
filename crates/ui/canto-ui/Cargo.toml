@@ -7,11 +7,14 @@ repository.workspace = true
 description = "Native Canto tree, layout, style, application and drawing adapters"
 
 [features]
+default = ["editor", "widgets"]
+editor = ["dep:canto-editor", "dep:canto-editor-view"]
+widgets = ["dep:canto-controls"]
 shadcn = ["dep:canto-shadcn"]
 gamepad = ["canto-input/gamepad"]
-terminal = ["dep:canto-terminal","canto-controls/terminal"]
+terminal = ["widgets","dep:canto-terminal","canto-controls/terminal"]
 audio = ["dep:canto-audio"]
-code = ["canto-syntax/code"]
+code = ["editor","dep:canto-syntax","canto-syntax/code"]
 profiling = ["wgpu/counters","canto-paint/profiling"]
 desktop = ["dep:canto-accessibility", "dep:canto-desktop", "canto-window/desktop", "dep:accesskit"]
 
@@ -32,11 +35,11 @@ canto-style.workspace = true
 canto-tree.workspace = true
 canto-shadcn = { workspace = true, optional = true }
 canto-icons.workspace = true
-canto-controls.workspace = true
-canto-editor-view.workspace = true
+canto-controls = { workspace = true, optional = true }
+canto-editor-view = { workspace = true, optional = true }
 canto-rjx.workspace = true
-canto-syntax.workspace = true
-canto-editor.workspace = true
+canto-syntax = { workspace = true, optional = true }
+canto-editor = { workspace = true, optional = true }
 canto-compiler.workspace = true
 canto-window.workspace = true
 canto-desktop = { workspace = true, optional = true }

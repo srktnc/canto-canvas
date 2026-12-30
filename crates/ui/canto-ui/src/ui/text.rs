@@ -1,6 +1,6 @@
 //! Retained mixed-style paragraphs and grapheme-safe selections.
 use super::{Ui, revision};
-pub use crate::typography::paragraph::{Paragraph, SpanStyle};
+pub use crate::typography::paragraph::{Paragraph, RichEditor, SpanStyle};
 use unicode_segmentation::UnicodeSegmentation;
 
 impl Ui {

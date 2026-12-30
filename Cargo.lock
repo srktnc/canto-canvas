@@ -679,6 +679,8 @@ version = "1.0.0-rc.2"
 dependencies = [
  "accesskit",
  "arboard",
+ "canto-core",
+ "canto-docking",
  "canto-paint",
  "canto-render",
  "canto-ui",

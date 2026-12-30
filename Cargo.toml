@@ -71,7 +71,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
-canto-ui = { path = "crates/ui/canto-ui", version = "=1.0.0-rc.2" }
+canto-ui = { default-features = false, path = "crates/ui/canto-ui", version = "=1.0.0-rc.2" }
 canto-accessibility = { path = "crates/ui/canto-accessibility", version = "=1.0.0-rc.2" }
 canto-style = { path = "crates/ui/canto-style", version = "=1.0.0-rc.2" }
 canto-tree = { path = "crates/ui/canto-tree", version = "=1.0.0-rc.2" }
@@ -190,19 +190,28 @@ categories = ["gui", "graphics"]
 exclude = ["/integrations", "/bindings", "/comparisons", "/.github", "/.vscode", "/editors"]
 
 [features]
-shadcn = ["canto-ui/shadcn"]
-gamepad = ["canto-ui/gamepad"]
-terminal = ["canto-ui/terminal"]
-audio = ["canto-ui/audio", "dep:rfd"]
-code = ["canto-ui/code"]
-profiling = ["canto-ui/profiling"]
-desktop = ["canto-ui/desktop","dep:accesskit","dep:rfd"]
+default = ["ui", "widgets", "editor"]
+ui = ["dep:canto-ui", "dep:serde_json", "dep:wgpu", "dep:winit"]
+render = ["dep:canto-render"]
+docking = ["dep:canto-docking"]
+widgets = ["ui", "canto-ui/widgets"]
+editor = ["ui", "canto-ui/editor"]
+shadcn = ["ui", "canto-ui/shadcn"]
+gamepad = ["ui", "canto-ui/gamepad"]
+terminal = ["widgets", "canto-ui/terminal"]
+audio = ["ui", "canto-ui/audio", "dep:rfd"]
+code = ["editor", "canto-ui/code"]
+profiling = ["ui", "canto-ui/profiling"]
+desktop = ["ui", "canto-ui/desktop", "dep:accesskit", "dep:rfd"]
 
 [dependencies]
-canto-ui.workspace = true
-serde_json.workspace = true
-wgpu.workspace = true
-winit.workspace = true
+canto-core.workspace = true
+canto-ui = { workspace = true, optional = true }
+canto-render = { workspace = true, optional = true }
+canto-docking = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+winit = { workspace = true, optional = true }
 accesskit = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
 
@@ -225,6 +234,7 @@ debug = 0
 [[bin]]
 name = "canto-canvas"
 path = "demo/main.rs"
+required-features = ["ui"]
 
 [[example]]
 name = "desktop"

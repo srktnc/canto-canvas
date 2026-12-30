@@ -25,6 +25,7 @@ pub mod compiler;
 mod css;
 #[cfg(feature = "desktop")]
 pub use canto_desktop as desktop;
+#[cfg(feature = "editor")]
 pub mod editor;
 pub mod inspector;
 mod keyframes;
@@ -39,6 +40,7 @@ mod typography;
 pub mod ui;
 mod values;
 mod visual;
+#[cfg(feature = "widgets")]
 pub use canto_controls as widgets;
 
 pub mod app;
