@@ -125,6 +125,18 @@ pub struct Editor {
     painted_rows: usize,
 }
 impl Editor {
+    fn handle_ime(&mut self, ime: &Ime) {
+        match ime {
+            Ime::Preedit(text, cursor) => self.preedit.update(text, *cursor),
+            Ime::Commit(text) => {
+                self.preedit = Preedit::default();
+                self.document.insert(text)
+            }
+            Ime::Disabled => self.preedit = Preedit::default(),
+            Ime::Enabled => (),
+        }
+    }
+
     pub fn new(text: &str, multiline: bool) -> Self {
         Self {
             document: Document::new(text, multiline),
@@ -497,15 +509,7 @@ impl Editor {
                 self.scroll.1 -= delta;
             }
             WindowEvent::Ime(ime) if self.focus => {
-                match ime {
-                    Ime::Preedit(text, cursor) => self.preedit.update(text, *cursor),
-                    Ime::Commit(text) => {
-                        self.preedit = Preedit::default();
-                        self.document.insert(text)
-                    }
-                    Ime::Disabled => self.preedit = Preedit::default(),
-                    Ime::Enabled => (),
-                }
+                self.handle_ime(ime);
                 self.reveal = true;
             }
             WindowEvent::KeyboardInput { event, .. } if self.focus && event.state.is_pressed() => {
@@ -614,7 +618,7 @@ impl Editor {
             }
             for visual in start..end {
                 let i = self.source_row(visual);
-                let Some((mark,shift)) = marks(i) else {
+                let Some((mark, shift)) = marks(i) else {
                     continue;
                 };
                 let text = document.line(i);
@@ -801,6 +805,24 @@ mod tests {
         d.move_to(d.len_bytes(), false);
         d.move_word(false, true);
         assert_eq!(d.selected_text(), "שלום");
+    }
+    #[test]
+    fn composition_cancel_and_commit_across_keyboard_reopen() {
+        let mut editor = Editor::new("", true);
+        for (draft, committed) in [("かな", "仮名"), ("I", "İ"), ("👩🏽", "👩🏽‍💻")]
+        {
+            editor.handle_ime(&Ime::Enabled);
+            editor.handle_ime(&Ime::Preedit(draft.into(), Some((0, draft.len()))));
+            editor.handle_ime(&Ime::Disabled);
+            assert!(editor.preedit.text.is_empty());
+            let old = editor.document.text().to_owned();
+            editor.handle_ime(&Ime::Enabled);
+            editor.handle_ime(&Ime::Preedit(draft.into(), None));
+            editor.handle_ime(&Ime::Commit(committed.into()));
+            assert!(editor.preedit.text.is_empty());
+            assert_eq!(editor.document.text(), format!("{old}{committed}"));
+        }
+        assert_eq!(editor.document.text(), "仮名İ👩🏽‍💻");
     }
     #[test]
     fn folds_skip_hidden_rows_and_clear_on_edit() {

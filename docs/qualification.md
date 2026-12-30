@@ -17,3 +17,15 @@ the backend below to verify stable pixels and animated boxes offscreen.
 
 Cross checks used the Rust 1.100.1 standard library sources with the local
 build-std setup. They cover type checking, without running the target OS.
+
+## Web and mobile (220–221)
+
+The [Orbit instructions](portable.md) reproduce the web checks. Both arm64
+iOS executables (simulator and device) linked and their local ad-hoc bundles
+passed codesign verification. Android arm64 passed cargo check. No simulator
+runtime, attached phone or Android SDK was available. The desktop recreation
+test recovered count, zoom and rotation on a new GPU without retaining active
+touches. A separate IME replay covers Japanese, Turkish and emoji composition
+across keyboard dismissal. Before sign-off, repeat on physical Android and
+iOS devices, including multi-touch cancellation, background/resume, keyboard
+dismissal, memory pressure and rotation.
