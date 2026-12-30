@@ -1,0 +1,10 @@
+[package]
+name = "canto-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "File-backed audio playback for Canto applications"
+
+[dependencies]
+rodio.workspace = true

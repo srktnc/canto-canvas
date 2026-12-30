@@ -1,5 +1,9 @@
 [workspace]
 members = [
+    "crates/extensions/canto-3d",
+    "crates/extensions/canto-terminal",
+    "crates/extensions/canto-audio",
+    "crates/extensions/canto-editor",
     "apps/canto-studio",
     "tools/canto-mcp",
     "tools/canto-cli",
@@ -34,6 +38,12 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+glam = "0.33"
+gltf = "1.4"
+bytemuck = "1"
+canto-terminal = { path = "crates/extensions/canto-terminal", version = "=1.0.0-rc.2" }
+canto-audio = { path = "crates/extensions/canto-audio", version = "=1.0.0-rc.2" }
+canto-editor = { path = "crates/extensions/canto-editor", version = "=1.0.0-rc.2" }
 canto-canvas = {path=".",version="=1.0.0-rc.2"}
 canto-compiler = { path = "crates/language/canto-compiler", version = "=1.0.0-rc.2" }
 canto-window = { path = "crates/platform/canto-window", version = "=1.0.0-rc.2" }
@@ -118,8 +128,8 @@ exclude = ["/integrations", "/bindings", "/comparisons", "/.github", "/.vscode",
 
 [features]
 gamepad = ["canto-input/gamepad"]
-terminal = ["dep:portable-pty","dep:vt100"]
-audio = ["dep:rodio","dep:rfd"]
+terminal = ["dep:canto-terminal"]
+audio = ["dep:canto-audio","dep:rfd"]
 code = ["dep:tree-sitter", "dep:tree-sitter-rust", "dep:pulldown-cmark"]
 profiling = ["wgpu/counters","canto-paint/profiling"]
 desktop = ["dep:canto-desktop", "canto-window/desktop", "dep:accesskit", "dep:rfd"]
@@ -127,8 +137,7 @@ desktop = ["dep:canto-desktop", "canto-window/desktop", "dep:accesskit", "dep:rf
 [target.'cfg(any(target_os="macos",target_os="windows"))'.dependencies]
 
 [target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
-portable-pty = { workspace = true, optional = true }
-vt100 = { workspace = true, optional = true }
+canto-terminal = { workspace = true, optional = true }
 arboard.workspace = true
 
 [target.'cfg(target_arch="wasm32")'.dependencies]
@@ -141,6 +150,7 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-editor.workspace = true
 canto-compiler.workspace = true
 canto-window.workspace = true
 canto-desktop = { workspace = true, optional = true }
@@ -159,7 +169,7 @@ canto-paint.workspace = true
 canto-gpu.workspace = true
 canto-render.workspace = true
 canto-core.workspace = true
-rodio = { workspace = true, optional = true }
+canto-audio = { workspace = true, optional = true }
 tree-sitter = { workspace = true, optional = true }
 tree-sitter-rust = { workspace = true, optional = true }
 pulldown-cmark = { workspace = true, optional = true }

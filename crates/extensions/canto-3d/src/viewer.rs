@@ -276,8 +276,8 @@ impl Viewer {
             rig.seek(time + frames as f32 / 60.);
         }
     }
-    fn timeline(width: f32) -> canto_host::paint::Rect {
-        canto_host::paint::Rect::new(width - 232., 64., 212., 40.)
+    fn timeline(width: f32) -> canto_paint::Rect {
+        canto_paint::Rect::new(width - 232., 64., 212., 40.)
     }
     pub fn next_clip(&mut self, playing: bool) {
         self.gizmo_mut().cancel();
@@ -340,8 +340,8 @@ impl Viewer {
             }
         }
     }
-    pub fn controls(&self, c: &mut canto_host::paint::Canvas, r: canto_host::paint::Rect) {
-        use canto_host::paint::{Align, Color, Paint, Rect};
+    pub fn controls(&self, c: &mut canto_paint::Canvas, r: canto_paint::Rect) {
+        use canto_paint::{Align, Color, Paint, Rect};
         self.gizmo().paint(c, r, self.axes(), self.show_handles);
         if self.materials.is_some() && r.w >= 700. {
             let area = Rect::new(20., r.h - 52., 120., 36.);
@@ -685,7 +685,7 @@ mod tests {
         preview("bloom.glb", "CANTO_BLOOM_PREVIEW")
     }
     fn preview(name: &str, variable: &str) {
-        let faces = crate::model::load(std::path::Path::new(name)).unwrap();
+        let faces = crate::model::load(&crate::fixture(name)).unwrap();
         let output = std::env::var_os(variable).map(std::path::PathBuf::from);
         let file = output.clone().unwrap_or_else(|| {
             std::env::temp_dir().join(format!("canto-preview-{name}-{}.png", std::process::id()))
@@ -747,7 +747,7 @@ fn viewport_frames() {
     } else {
         "assembly.gltf"
     };
-    let mut scene = crate::model::load(std::path::Path::new(path)).unwrap();
+    let mut scene = crate::model::load(&crate::fixture(path)).unwrap();
     if variant.as_deref() == Some("plain") {
         scene.materials = Default::default();
     }
@@ -823,7 +823,7 @@ fn hierarchy_moves_only_the_selected_instance_and_pick_follows_pixels() {
     let (g, _) = Gpu::new(&Instance::default(), None);
     let mut canvas = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut canvas, "nodes", [960, 540]).unwrap();
-    let scene = crate::model::load(std::path::Path::new("assembly.gltf")).unwrap();
+    let scene = crate::model::load(&crate::fixture("assembly.gltf")).unwrap();
     assert_eq!(scene.nodes.len(), 3);
     assert_eq!(scene.nodes[1].faces, 0..4);
     assert_eq!(scene.nodes[2].faces, 4..8);
@@ -916,7 +916,7 @@ fn material_uv_orientation_tint_and_selection() {
     let (g, _) = Gpu::new(&Instance::default(), None);
     let mut canvas = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut canvas, "swatches", [960, 540]).unwrap();
-    let scene = crate::model::load(std::path::Path::new("swatches.gltf")).unwrap();
+    let scene = crate::model::load(&crate::fixture("swatches.gltf")).unwrap();
     assert!(scene.materials.enabled());
     let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
     viewer.pitch = 0.;
@@ -979,7 +979,7 @@ fn coverage_tracks_cutouts_blend_order_opaque_depth_and_resize() {
     use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
     let (g, _) = Gpu::new(&Instance::default(), None);
     let mut canvas = Canvas::new(&g);
-    let scene = crate::model::load(std::path::Path::new("transparency.gltf")).unwrap();
+    let scene = crate::model::load(&crate::fixture("transparency.gltf")).unwrap();
     let mut v = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
     v.pitch = 0.;
     for (w, h, yaw, front) in [
@@ -1040,7 +1040,7 @@ fn coverage_click_cost() {
     use canto_canvas::{paint::Canvas, shader::Viewport3D, window::Gpu};
     let (g, _) = Gpu::new(&Instance::default(), None);
     let mut canvas = Canvas::new(&g);
-    let model = crate::model::load(std::path::Path::new("transparency.gltf")).unwrap();
+    let model = crate::model::load(&crate::fixture("transparency.gltf")).unwrap();
     let target = Viewport3D::new(&g, &mut canvas, "click", [960, 540]).unwrap();
     let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, model);
     viewer.yaw = 0.;
@@ -1073,7 +1073,7 @@ fn deformed_readback_and_click_follow_the_current_clip() {
     let (g, _) = Gpu::new(&Instance::default(), None);
     let mut canvas = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut canvas, "reed", [640, 480]).unwrap();
-    let scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+    let scene = crate::model::load(&crate::fixture("reed.glb")).unwrap();
     let mut viewer = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
     viewer.yaw = 0.;
     viewer.pitch = 0.;
@@ -1157,7 +1157,7 @@ fn morph_default_weights_and_skinned_silhouettes_drive_selection() {
         target.read_rgba(&g).unwrap()
     };
     for name in ["bud.glb", "bloom.glb"] {
-        let scene = crate::model::load(std::path::Path::new(name)).unwrap();
+        let scene = crate::model::load(&crate::fixture(name)).unwrap();
         let mut v = Viewer::new(&g.device, &g.queue, Viewport3D::FORMAT, scene);
         v.yaw = 0.;
         v.pitch = 0.;

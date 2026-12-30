@@ -1,10 +1,5 @@
 mod export;
-mod gizmo;
-use gizmo::Mode;
-mod material;
-mod model;
-mod rig;
-mod viewer;
+use canto_3d::{gizmo::Mode, model, viewer};
 use canto_host::{Host, Pointer, Result};
 use glfw::{Action, Key, MouseButton, WindowEvent};
 

@@ -1,10 +1,10 @@
 //! Local glTF TRS clips and linear blend skinning in normalized scene space.
 mod morph;
+use crate::Result;
 use crate::{
     gizmo::{Gizmo, Pose},
     model::Node,
 };
-use canto_host::Result;
 use glam::{Mat4, Quat, Vec3, Vec4};
 use gltf::animation::{Interpolation, util::ReadOutputs};
 use std::collections::HashMap;
@@ -604,7 +604,7 @@ mod tests {
 
     #[test]
     fn both_clocks_advance_and_interruptions_preserve_the_visible_pose() {
-        let mut scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+        let mut scene = crate::model::load(&crate::fixture("reed.glb")).unwrap();
         let mut rig = scene.rig.take().unwrap();
         rig.seek(0.5);
         rig.sample_pose();
@@ -658,7 +658,7 @@ mod tests {
 
     #[test]
     fn missing_channels_use_rest_values_and_rotation_takes_the_short_arc() {
-        let mut model = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+        let mut model = crate::model::load(&crate::fixture("reed.glb")).unwrap();
         let rig = model.rig.as_mut().unwrap();
         let rotation =
             |degrees: f32| Vec4::from_array(Quat::from_rotation_z(degrees.to_radians()).to_array());
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     #[ignore = "release CPU benchmark"]
     fn clip_cost() {
-        let mut scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+        let mut scene = crate::model::load(&crate::fixture("reed.glb")).unwrap();
         let mut rig = scene.rig.take().unwrap();
         let edits: Vec<Gizmo> = (0..scene.nodes.len()).map(|_| Gizmo::default()).collect();
         let mut out = vec![Mat4::IDENTITY; scene.nodes.len()];
@@ -725,7 +725,7 @@ mod tests {
 
     #[test]
     fn rest_pose_interpolation_parent_edits_and_clip_switch() {
-        let mut scene = crate::model::load(std::path::Path::new("reed.glb")).unwrap();
+        let mut scene = crate::model::load(&crate::fixture("reed.glb")).unwrap();
         let mut rig = scene.rig.take().unwrap();
         let mut edits: Vec<Gizmo> = (0..4).map(|_| Gizmo::default()).collect();
         let mut out = vec![Mat4::IDENTITY; 4];

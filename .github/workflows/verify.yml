@@ -39,7 +39,9 @@ jobs:
         run: sh tools/linux-surfaces.sh
       - name: Check glTF picking and render the selected mesh on Mesa
         if: runner.os == 'Linux'
-        run: cargo test --locked --manifest-path integrations/glfw/Cargo.toml --target-dir target -- --include-ignored
+        run: |
+          cargo test --locked -p canto-3d -- --include-ignored
+          cargo test --locked --manifest-path integrations/glfw/Cargo.toml --target-dir target
       - name: Verify the source package locally
         if: runner.os == 'macOS'
         run: |

@@ -13,8 +13,7 @@ debug = 0
 canto-host = { path = "../host" }
 glfw = { version = "0.63", default-features = false, features = ["raw-window-handle-v0-6", "prebuilt-libs","x11"] }
 glam = "0.33"
-gltf = "1.4"
+canto-3d = { path = "../../crates/extensions/canto-3d" }
 wgpu = "31"
-bytemuck = "1"
 
 canto-canvas = { path = "../.." }

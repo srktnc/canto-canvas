@@ -1,6 +1,6 @@
 //! Store deltas once per source vertex. A draw vertex maps to its source index.
 use super::Node;
-use canto_host::Result;
+use crate::Result;
 use glam::{Mat4, Vec3};
 use std::ops::Range;
 
@@ -151,15 +151,14 @@ impl Morph {
 mod tests {
     use crate::{gizmo::Gizmo, model};
     use glam::Mat4;
-    use std::path::Path;
     #[test]
     fn defaults_per_instance_and_interrupted_fades() {
-        let static_scene = model::load(Path::new("bud.glb")).unwrap();
+        let static_scene = model::load(&crate::fixture("bud.glb")).unwrap();
         let static_rig = static_scene.rig.unwrap();
         assert_eq!(static_rig.current(), None);
         assert_eq!(static_rig.morph.current, [0., 1., 1., 0.]);
         assert!(static_rig.palette.is_empty());
-        let mut scene = model::load(Path::new("bloom.glb")).unwrap();
+        let mut scene = model::load(&crate::fixture("bloom.glb")).unwrap();
         let rig = scene.rig.as_mut().unwrap();
         let edits: Vec<_> = scene.nodes.iter().map(|_| Gizmo::default()).collect();
         let mut out = vec![Mat4::IDENTITY; edits.len()];

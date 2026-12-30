@@ -109,7 +109,7 @@ it against the exact corresponding frame of a 25 fps export. The Python
 check requires Pillow and takes the built executable and reference paths.
 
 ```sh
-CANTO_BLOOM_PREVIEW="$PWD/target/check.png" cargo test --release --manifest-path integrations/glfw/Cargo.toml bloom_preview -- --ignored
+CANTO_BLOOM_PREVIEW="$PWD/target/check.png" cargo test --release -p canto-3d bloom_preview -- --ignored
 python3 tools/check-clip-export.py "$CARGO_TARGET_DIR/release/canto-glfw" target/check.png
 ```
 
@@ -236,7 +236,8 @@ On other native desktops, supply the GLFW executable path as the first argument.
 ## Checks
 
 ```sh
-cargo test --locked --manifest-path integrations/glfw/Cargo.toml -- --include-ignored
+cargo test --locked -p canto-3d -- --include-ignored
+cargo test --locked --manifest-path integrations/glfw/Cargo.toml
 for host in sdl3 glfw bevy; do
     CANTO_SMOKE=1 cargo run --manifest-path "integrations/$host/Cargo.toml" || exit 1
 done

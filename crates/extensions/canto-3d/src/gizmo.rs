@@ -1,5 +1,5 @@
 //! Local axes projected into the same logical coordinate system as the HUD.
-use canto_host::paint::{Align, Canvas, Color, Paint, Path, Rect};
+use canto_paint::{Align, Canvas, Color, Paint, Path, Rect};
 use glam::{Mat4, Quat, Vec2, Vec3};
 
 #[derive(Clone, Copy, PartialEq, Debug)]

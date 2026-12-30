@@ -1,4 +1,4 @@
-use canto_host::Result;
+use crate::Result;
 use glam::{Mat4, Vec2, Vec3};
 use std::path::Path;
 
@@ -290,7 +290,7 @@ fn nearest_face() {
 
 #[test]
 fn indexed_gltf_fits_unit_sphere() {
-    let faces = load(Path::new("tetrahedron.gltf")).unwrap().faces;
+    let faces = load(&crate::fixture("tetrahedron.gltf")).unwrap().faces;
     assert_eq!(faces.len(), 4);
     assert!(faces.iter().flatten().all(|p| p.length() <= 1.00001));
     assert!(faces[0][0].x < 0. && faces[0][1].x > 0.);

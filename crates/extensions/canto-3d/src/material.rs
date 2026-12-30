@@ -1,6 +1,6 @@
 //! Per-primitive base color and texture coordinates for glTF triangles.
 mod mips;
-use canto_host::Result;
+use crate::Result;
 use gltf::material::AlphaMode;
 use gltf::texture::{MagFilter, MinFilter, WrappingMode};
 use std::{collections::HashMap, ops::Range, path::Path};
@@ -480,7 +480,7 @@ mod tests {
     use super::*;
     #[test]
     fn uv_sets_and_material_ranges_follow_index_order() {
-        let scene = crate::model::load(Path::new("swatches.gltf")).unwrap();
+        let scene = crate::model::load(&crate::fixture("swatches.gltf")).unwrap();
         let m = scene.materials;
         assert_eq!(m.runs, [(0..6, Some(0)), (6..12, Some(1))]);
         assert_eq!(
@@ -496,7 +496,7 @@ mod tests {
             m.entries[&Some(0)].maps[0].sampler.mag_filter,
             FilterMode::Nearest
         );
-        let unpainted = crate::model::load(Path::new("assembly.gltf")).unwrap();
+        let unpainted = crate::model::load(&crate::fixture("assembly.gltf")).unwrap();
         assert!(!unpainted.materials.enabled());
         assert!(unpainted.materials.uv.is_empty());
     }
@@ -558,7 +558,7 @@ fn minification_preserves_texel_and_mip_filters_independently() {
 
 #[test]
 fn data_channels_use_linear_light_and_their_own_uv_sets() {
-    let scene = crate::model::load(Path::new("finishes.glb")).unwrap();
+    let scene = crate::model::load(&crate::fixture("finishes.glb")).unwrap();
     assert_eq!(scene.normals.len(), scene.faces.len() * 3);
     assert!(
         scene
@@ -589,7 +589,7 @@ fn roughness_and_normal_maps_change_only_their_own_surfaces() {
     let mut canvas = Canvas::new(&g);
     let target = Viewport3D::new(&g, &mut canvas, "finishes", [960, 540]).unwrap();
     let mut render = |disable: Option<usize>| {
-        let mut scene = crate::model::load(Path::new("finishes.glb")).unwrap();
+        let mut scene = crate::model::load(&crate::fixture("finishes.glb")).unwrap();
         if let Some(i) = disable {
             let m = scene.materials.entries.get_mut(&Some(i)).unwrap();
             match i {

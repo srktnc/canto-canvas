@@ -1,0 +1,11 @@
+[package]
+name = "canto-terminal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Local desktop pseudoterminal sessions and VT screen model"
+
+[target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
+portable-pty.workspace = true
+vt100.workspace = true

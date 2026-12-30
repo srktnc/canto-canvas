@@ -1,0 +1,10 @@
+[package]
+name = "canto-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unicode document editing, multi-caret selections, formatting and undo"
+
+[dependencies]
+unicode-segmentation.workspace = true

@@ -223,7 +223,7 @@ impl Editor {
         let gutter = if self.line_numbers { 58. } else { PADDING };
         r.x += gutter;
         r.w = (r.w - gutter - PADDING).max(1.);
-        if self.document.multiline {
+        if self.document.is_multiline() {
             r.y += PADDING;
             r.h = (r.h - 2. * PADDING).max(1.);
         } else {
@@ -335,10 +335,10 @@ impl Editor {
         if command && let Key::Character(s) = key {
             match s.to_ascii_lowercase().as_str() {
                 "a" => self.document.select_all(),
-                "b" if self.document.multiline => {
+                "b" if self.document.is_multiline() => {
                     self.document.toggle_markup("**");
                 }
-                "i" if self.document.multiline => {
+                "i" if self.document.is_multiline() => {
                     self.document.toggle_markup("_");
                 }
                 "d" => {
@@ -407,13 +407,15 @@ impl Editor {
                 },
                 shift,
             ),
-            Key::Named(NamedKey::Enter) if d.multiline => d.insert("\n"),
+            Key::Named(NamedKey::Enter) if d.is_multiline() => d.insert("\n"),
             Key::Named(NamedKey::Tab)
-                if d.multiline && d.caret_count() == 1 && (shift || !d.selection().is_empty()) =>
+                if d.is_multiline()
+                    && d.caret_count() == 1
+                    && (shift || !d.selection().is_empty()) =>
             {
                 d.indent_lines(shift);
             }
-            Key::Named(NamedKey::Tab) if d.multiline => d.insert("    "),
+            Key::Named(NamedKey::Tab) if d.is_multiline() => d.insert("    "),
             _ => {
                 if command {
                     return false;
@@ -470,7 +472,9 @@ impl Editor {
                 self.preedit = Preedit::default();
                 return false;
             }
-            WindowEvent::MouseWheel { delta, .. } if self.contains() && self.document.multiline => {
+            WindowEvent::MouseWheel { delta, .. }
+                if self.contains() && self.document.is_multiline() =>
+            {
                 let delta = match delta {
                     MouseScrollDelta::PixelDelta(d) => d.to_logical::<f32>(w.scale_factor()).y,
                     MouseScrollDelta::LineDelta(_, d) => d * LEADING * 2.,
