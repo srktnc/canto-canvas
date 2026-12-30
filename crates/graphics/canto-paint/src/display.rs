@@ -39,6 +39,43 @@ pub struct DisplayList {
     prepared: OnceLock<Prepared>,
 }
 impl DisplayList {
+    /// Build independent parts of a scene on up to four workers. Commands
+    /// remain in input order and no GPU objects cross a worker boundary.
+    pub fn record<T: Sync>(items: &[T], draw: impl Fn(&T, &mut Self) + Sync) -> Self {
+        let mut result = Self::default();
+        let serial = |chunk: &[T]| {
+            let mut part = Self::default();
+            for item in chunk {
+                draw(item, &mut part);
+            }
+            part
+        };
+        if cfg!(target_arch = "wasm32") || items.len() < 1024 {
+            return serial(items);
+        }
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4);
+        if workers == 1 {
+            return serial(items);
+        }
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = items
+                .chunks(items.len().div_ceil(workers))
+                .map(|chunk| {
+                    let record = &serial;
+                    scope.spawn(move || record(chunk))
+                })
+                .collect();
+            for job in jobs {
+                result
+                    .items
+                    .append(&mut job.join().expect("display list worker").items);
+            }
+        });
+        result
+    }
+
     pub fn clear(&mut self) {
         self.prepared.take();
         self.items.clear();
@@ -520,5 +557,17 @@ fn mixed_custom_face_stays_canvas_local() {
         };
         assert!(render(false) == render(true));
         assert!(matches!(list.prepared.get(), Some(Prepared::Labels(_))));
+    }
+}
+
+#[test]
+fn recording_preserves_interleaved_input_order() {
+    let inputs: Vec<_> = (0..4097).collect();
+    let list = DisplayList::record(&inputs, |&x, list| {
+        list.fill(Rect::new(x as f32, 0., 1., 1.), 0., Color::white())
+    });
+    assert_eq!(list.items.len(), inputs.len());
+    for (i, op) in list.items.iter().enumerate() {
+        assert!(matches!(op,Op::Fill(r,..) if r.x==i as f32));
     }
 }
