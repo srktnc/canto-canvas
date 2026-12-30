@@ -116,6 +116,7 @@ pub struct Ui {
     picking: picking::Picking,
     row_lists: std::collections::HashSet<usize>,
     revision: u64,
+    pub(crate) layout_stamp: (u64, &'static str),
     stats: SceneStats,
     fonts: crate::typography::Fonts,
     paragraphs: HashMap<usize, text::Paragraph>,
@@ -165,6 +166,7 @@ impl Ui {
             picking: Default::default(),
             row_lists: Default::default(),
             revision: revision(),
+            layout_stamp: (0, "pending"),
             stats: SceneStats::default(),
             tree: TaffyTree::with_capacity(capacity),
             fonts: Default::default(),
@@ -359,6 +361,18 @@ impl Ui {
         self.cascade.stats = LayoutStats::default();
         // Stable viewports reuse Taffy's caches and unaffected world matrices.
         let text_only = self.text_viewport.take() == Some((w, h)) && !restyle;
+        self.layout_stamp = (
+            revision(),
+            if text_only {
+                "text"
+            } else if restyle {
+                "style"
+            } else if self.size.is_some() {
+                "viewport"
+            } else {
+                "full"
+            },
+        );
         let local = restyle && self.size == Some((w, h)) && !self.sheet.parent_dependent;
         let changes = if local {
             self.resolve_changes(w, h, 0)?

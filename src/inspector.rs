@@ -19,6 +19,10 @@ const MINT: &str = "78edc6";
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub struct FrameSample {
     pub cpu_ms: f32,
+    /// Last uncached layout observed since the previous draw. None on reuse.
+    pub layout_reason: Option<&'static str>,
+    /// Paint activity observed in this sample (multiple paths can coexist).
+    pub paint_activity: &'static str,
     /// Optional CPU wall time through completion of submitted GPU work.
     pub fenced_ms: Option<f32>,
     pub draws: usize,
@@ -39,6 +43,7 @@ pub struct Inspector {
     frames: VecDeque<FrameSample>,
     events: VecDeque<&'static str>,
     performance: bool,
+    layout_stamp: Option<u64>,
 }
 
 fn panel(view: Rect, cursor_x: f32, rows: usize) -> Rect {
@@ -125,6 +130,11 @@ impl Inspector {
         self.times.clear();
         self.frames.clear();
         self.events.clear();
+        self.layout_stamp = None;
+    }
+    fn layout_reason(&mut self, ui: &Ui) -> Option<&'static str> {
+        let (stamp, reason) = ui.layout_stamp;
+        (self.layout_stamp.replace(stamp) != Some(stamp)).then_some(reason)
     }
     pub fn profiling(&self) -> bool {
         self.visible && self.performance
@@ -214,7 +224,21 @@ impl Inspector {
             self.frames.pop_front();
         }
         let layout = ui.layout_stats();
+        let layout_reason = self.layout_reason(ui);
+        let paint_activity = if b.uploaded_instances > 0 {
+            "upload"
+        } else if scene.sampled > 0 {
+            "animation"
+        } else if scene.transforms > 0 {
+            "transform"
+        } else if b.reused > 0 {
+            "retained"
+        } else {
+            "no box activity"
+        };
         self.frames.push_back(FrameSample {
+            layout_reason,
+            paint_activity,
             cpu_ms: ms,
             fenced_ms: None,
             draws: b.draws,
@@ -269,8 +293,14 @@ impl Inspector {
                         .find_map(|f| f.fenced_ms)
                         .map_or_else(|| "—".into(), |n| format!("{n:.2} ms")),
                 ),
-                ("Last layout".into(), layout.layout_passes.to_string()),
-                ("Leaves".into(), layout.leaves_measured.to_string()),
+                (
+                    "Layout".into(),
+                    layout_reason.map_or_else(
+                        || "cached".to_owned(),
+                        |reason| format!("{reason} · {} passes", layout.layout_passes),
+                    ),
+                ),
+                ("Paint".into(), paint_activity.into()),
                 ("Box draws".to_string(), b.draws.to_string()),
                 ("Instances".into(), b.instances.to_string()),
                 ("Retained".into(), b.reused.to_string()),
@@ -436,6 +466,27 @@ impl Inspector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn distinguish_live_layout_from_stale_counters() {
+        let mut ui = Ui::parse(
+            "<Window><Text id='t'>abc</Text></Window>",
+            ".hot{background:red}",
+        )
+        .unwrap();
+        let mut inspector = Inspector::default();
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(inspector.layout_reason(&ui), Some("full"));
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(inspector.layout_reason(&ui), None);
+        ui.set_class("t", "hot");
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(inspector.layout_reason(&ui), Some("style"));
+        ui.set_text("t", "example");
+        ui.try_layout(200., 200.).unwrap();
+        assert_eq!(inspector.layout_reason(&ui), Some("text"));
+        ui.try_layout(320., 200.).unwrap();
+        assert_eq!(inspector.layout_reason(&ui), Some("viewport"));
+    }
     #[test]
     fn trace_quantiles_use_nearest_rank_without_reordering_input() {
         let mut inspector = Inspector::default();
