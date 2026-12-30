@@ -1140,6 +1140,12 @@ impl Scene for App {
                     Key::Character("-") => s.zoom_at(s.viewport.center(), 1. / 1.2),
                     Key::Named(NamedKey::ArrowLeft) if !s.preview => s.nudge(-step, 0.),
                     Key::Named(NamedKey::ArrowRight) if !s.preview => s.nudge(step, 0.),
+                    Key::Named(NamedKey::ArrowUp) if !s.preview && s.mods.alt_key() => {
+                        s.hierarchy_step(true)
+                    }
+                    Key::Named(NamedKey::ArrowDown) if !s.preview && s.mods.alt_key() => {
+                        s.hierarchy_step(false)
+                    }
                     Key::Named(NamedKey::ArrowUp) if !s.preview => s.nudge(0., -step),
                     Key::Named(NamedKey::ArrowDown) if !s.preview => s.nudge(0., step),
                     Key::Named(NamedKey::Space) => s.start(),

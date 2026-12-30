@@ -85,3 +85,56 @@ fn probe_288_stack_drop() {
         s.restore(true);
     });
 }
+
+impl Studio {
+    /// Walk only ancestors of the primary layer, retaining that layer as anchor.
+    pub fn hierarchy_step(&mut self, parent: bool) {
+        let primary = self.selected;
+        let chain = &self.project.layers[primary].groups;
+        let mut options: Vec<_> = chain.iter().map(|&id| self.members(id)).collect();
+        options.push([primary].into());
+        let next = if parent {
+            options
+                .into_iter()
+                .rev()
+                .find(|set| set.len() > self.selection.len() && set.is_superset(&self.selection))
+        } else {
+            options
+                .into_iter()
+                .find(|set| set.len() < self.selection.len() && set.is_subset(&self.selection))
+        };
+        if let Some(next) = next {
+            self.selection = next;
+            self.make_primary(primary);
+            for id in &self.project.layers[primary].groups {
+                self.collapsed.remove(id);
+            }
+            self.message = format!(
+                "{} selected · {}",
+                self.selection.len(),
+                self.project.layers[primary].name
+            );
+        }
+    }
+}
+
+#[test]
+fn probe_289_hierarchy() {
+    let mut s = Studio::new();
+    for (i, layer) in s.project.layers.iter_mut().take(3).enumerate() {
+        layer.groups = if i < 2 { vec![1, 2] } else { vec![1] };
+    }
+    s.select(1);
+    s.hierarchy_step(true);
+    assert_eq!(s.selection, s.members(2));
+    s.hierarchy_step(true);
+    assert_eq!(s.selection, s.members(1));
+    s.hierarchy_step(false);
+    s.hierarchy_step(false);
+    assert_eq!(s.selection, [1].into());
+    assert!(s.undo.is_empty());
+    measure(289, "hierarchy_up_down", || {
+        s.hierarchy_step(true);
+        s.hierarchy_step(false);
+    });
+}
