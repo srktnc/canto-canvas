@@ -86,6 +86,39 @@ impl Document {
             &self.text[r]
         }
     }
+    /// Append a UTF-8 byte range without materializing the complete document.
+    /// Invalid or split-codepoint boundaries leave the destination unchanged.
+    pub fn append_range(&self, range: Range<usize>, dest: &mut String) -> bool {
+        if range.start > range.end || range.end > self.len_bytes() {
+            return false;
+        }
+        let Some(p) = &self.pieces else {
+            if let Some(s) = self.text.get(range) {
+                dest.push_str(s);
+                return true;
+            }
+            return false;
+        };
+        let first = p.row_at(range.start);
+        let last = p.row_at(range.end);
+        let a = range.start - p.range(first).start;
+        let b = range.end - p.range(last).start;
+        if !p.line(first).is_char_boundary(a) || !p.line(last).is_char_boundary(b) {
+            return false;
+        }
+        dest.reserve(range.len());
+        for row in first..=last {
+            let s = p.line(row);
+            if row != first {
+                dest.push('\n');
+            }
+            let lo = if row == first { a } else { 0 };
+            let hi = if row == last { b } else { s.len() };
+            dest.push_str(&s[lo..hi]);
+        }
+        true
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -320,7 +353,10 @@ impl Document {
         }
         let before = self.selection;
         let before_extra = std::mem::take(&mut self.extra);
-        let removed = self.slice(range.clone()).to_owned();
+        let mut removed = String::new();
+        if !range.is_empty() {
+            assert!(self.append_range(range.clone(), &mut removed));
+        }
         let at = range.start;
         self.splice(range, s);
         self.move_to(carets.first().copied().unwrap_or(at + s.len()), false);

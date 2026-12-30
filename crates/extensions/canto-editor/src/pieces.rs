@@ -252,3 +252,16 @@ fn large_document_history_and_promotion() {
     d.redo();
     assert_eq!(d.line(255), "hellohello");
 }
+
+#[test]
+fn range_reads_do_not_flatten_the_document() {
+    let source = "α\n\nβ\n".repeat(25000);
+    let mut doc = super::Document::new(&source, true);
+    let mut out = String::new();
+    assert!(doc.append_range(0..source.len(), &mut out));
+    assert_eq!(source, out);
+    assert!(!doc.append_range(1..4, &mut out));
+    assert_eq!(source, out);
+    doc.replace_range(0..7, "new").unwrap();
+    assert!(doc.pieces.as_ref().unwrap().flat.get().is_none());
+}

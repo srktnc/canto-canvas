@@ -107,7 +107,7 @@ impl Document {
         let mut replacement = String::new();
         let mut carets = Vec::with_capacity(ranges.len());
         for (range, line) in ranges.into_iter().zip(lines) {
-            replacement.push_str(&self.text()[last..range.start]);
+            assert!(self.append_range(last..range.start, &mut replacement));
             replacement.push_str(line);
             carets.push(start + replacement.len());
             last = range.end;
@@ -147,7 +147,7 @@ impl Document {
         let mut carets = vec![];
         for r in ranges {
             if r.start >= last {
-                replacement.push_str(&self.text()[last..r.start]);
+                assert!(self.append_range(last..r.start, &mut replacement));
                 replacement.push_str(s);
                 let pos = start + replacement.len();
                 if carets.last() != Some(&pos) {

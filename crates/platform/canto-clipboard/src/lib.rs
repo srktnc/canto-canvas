@@ -15,11 +15,13 @@ pub fn edit(slot: &mut Option<Clipboard>, document: &mut Document, op: char) -> 
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>();
             ranges.sort_unstable_by_key(|s| s.start);
-            let text = ranges
-                .into_iter()
-                .map(|r| &document.text()[r])
-                .collect::<Vec<_>>()
-                .join("\n");
+            let mut text = String::new();
+            for (i, r) in ranges.into_iter().enumerate() {
+                if i > 0 {
+                    text.push('\n');
+                }
+                assert!(document.append_range(r, &mut text));
+            }
             clip.set_text(text)?;
             if op == 'x' {
                 document.insert("")
