@@ -17,12 +17,17 @@ def link(match):
 html = (docs / "index.html").read_text()
 html = re.sub(r'href="((?:\.\./[^"]+|[^"]+\.md))"', link, html)
 (stage / "index.html").write_text(html)
-(stage / "site.css").write_text((docs / "site.css").read_text().replace("../fonts/", "fonts/"))
+(stage / "site.css").write_text((docs / "site.css").read_text().replace("../crates/graphics/canto-paint/fonts/", "fonts/"))
 shutil.copy2(docs / "site.js", stage)
 for image in re.findall(r'src="([\w-]+\.png)"', html):
     shutil.copy2(docs / image, stage)
 (stage / "fonts").mkdir(exist_ok=True)
 for font in ["inter", "dmserifdisplay"]:
     for ext in [".ttf", ".txt"]:
-        shutil.copy2(root / "fonts" / (font + ext), stage / "fonts")
+        shutil.copy2(root / "crates/graphics/canto-paint/fonts" / (font + ext), stage / "fonts")
 (stage / ".nojekyll").touch()
+
+for url in re.findall(r"url\(([^)]+)\)", (stage / "site.css").read_text()):
+    asset = (stage / url.strip("\"'")).resolve()
+    if not asset.is_relative_to(stage) or not asset.is_file():
+        raise ValueError(f"missing staged asset {url}")
