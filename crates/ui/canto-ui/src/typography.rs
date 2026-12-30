@@ -271,6 +271,7 @@ pub(crate) struct TextStyle {
     optical: Option<bool>,
     wrap: bool,
     wrap_word: bool,
+    emergency_only: bool,
     ellipsis: bool,
     pub selectable: bool,
     wrap_cache: RefCell<Option<Rc<Wrap>>>,
@@ -299,6 +300,7 @@ impl Default for TextStyle {
             optical: None,
             wrap: true,
             wrap_word: false,
+            emergency_only: false,
             ellipsis: false,
             selectable: true,
             wrap_cache: Default::default(),
@@ -539,6 +541,7 @@ impl TextStyle {
                 }
             }
             "overflow-wrap" => {
+                self.emergency_only = v == "break-word";
                 self.wrap_word = match v {
                     "anywhere" | "break-word" => true,
                     "normal" => false,
@@ -767,6 +770,29 @@ impl TextStyle {
             })));
         }
         lines
+    }
+
+    /// Emergency break-word opportunities apply only at actual widths.
+    /// They do not shrink the min-content contribution of an unbreakable word.
+    pub fn layout_measure(
+        &self,
+        fonts: &Fonts,
+        text: &str,
+        size: f32,
+        weight: f32,
+        limit: Option<f32>,
+        min_content: bool,
+    ) -> (f32, f32) {
+        if min_content && self.emergency_only {
+            let intrinsic = Self {
+                wrap_word: false,
+                wrap_cache: Default::default(),
+                ..self.clone()
+            };
+            intrinsic.measure(fonts, text, size, weight, limit)
+        } else {
+            self.measure(fonts, text, size, weight, limit)
+        }
     }
 
     pub fn measure(

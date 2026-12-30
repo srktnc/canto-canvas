@@ -702,12 +702,26 @@ impl Ui {
                                     AvailableSpace::MinContent => Some(0.),
                                     _ => None,
                                 });
-                                let (inline, block) =
-                                    s.text
-                                        .measure(&self.fonts, &el.text, s.size, s.weight, limit);
+                                let (inline, block) = s.text.layout_measure(
+                                    &self.fonts,
+                                    &el.text,
+                                    s.size,
+                                    s.weight,
+                                    limit,
+                                    known.height.is_none()
+                                        && matches!(space.height, AvailableSpace::MinContent),
+                                );
                                 (block, inline)
                             } else {
-                                s.text.measure(&self.fonts, &el.text, s.size, s.weight, max)
+                                s.text.layout_measure(
+                                    &self.fonts,
+                                    &el.text,
+                                    s.size,
+                                    s.weight,
+                                    max,
+                                    known.width.is_none()
+                                        && matches!(space.width, AvailableSpace::MinContent),
+                                )
                             };
                             Size { width, height }
                         },

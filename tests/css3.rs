@@ -50,3 +50,14 @@ fn repeated_anchors_can_match_different_parent_branches() {
     let b = ui.get("b").unwrap().bounds;
     assert_eq!((b.w, b.h), (50., 18.));
 }
+
+#[test]
+fn emergency_breaks_preserve_intrinsic_word_size() {
+    let width = |mode: &str| {
+        let mut ui=Ui::parse("<Root><Text>unbreakable</Text></Root>",&format!("Root{{display:grid;grid-template-columns:min-content}} Text{{overflow-wrap:{mode}}}")).unwrap();
+        ui.try_layout(300., 200.).unwrap();
+        ui.elements()[1].bounds.w
+    };
+    assert_eq!(width("break-word"), width("normal"));
+    assert!(width("anywhere") < width("break-word"));
+}
