@@ -109,6 +109,7 @@ pub struct Ui {
     tree: TaffyTree<usize>,
     index: HashMap<String, usize>,
     active: Vec<usize>,
+    rebuild_groups: bool,
     groups: Vec<bool>,
     sparse_groups: HashMap<usize, Vec<usize>>,
     picking: picking::Picking,
@@ -156,6 +157,7 @@ impl Ui {
             scrolling: None,
             index: HashMap::new(),
             active: vec![],
+            rebuild_groups: true,
             groups: vec![],
             sparse_groups: HashMap::new(),
             picking: Default::default(),
@@ -183,7 +185,17 @@ impl Ui {
             playback: Default::default(),
         }
     }
+    // Only direct children can affect their parent's box batch or row list.
+    // Both optimizations require at least 16 children.
+    fn affects_group(&self, index: usize) -> bool {
+        let el = &self.elements[index];
+        el.children.len() >= 16
+            || el
+                .parent
+                .is_some_and(|p| self.elements[p].children.len() >= 16)
+    }
     fn refresh_dynamic(&mut self) {
+        self.rebuild_groups = false;
         self.picking.reset();
         self.playback.changed(&self.elements);
         self.active.clear();
@@ -358,7 +370,14 @@ impl Ui {
                 self.measure_layout(w, h, true);
             }
             self.cascade.dirty.clear();
-            self.refresh_dynamic();
+            if self.rebuild_groups {
+                self.refresh_dynamic();
+            } else {
+                // Picking and retained draw buffers can change even when group
+                // membership and animation clocks are unaffected.
+                self.picking.reset();
+                self.revision = revision();
+            }
             self.size = Some((w, h));
             let mut start = 0;
             while start < self.elements.len() {
@@ -453,6 +472,10 @@ impl Ui {
             e.dirty |= text_only
                 && ((r.x, r.y, r.w, r.h, old.1)
                     != (e.bounds.x, e.bounds.y, e.bounds.w, e.bounds.h, e.limit));
+            if text_only && e.dirty && !self.rebuild_groups {
+                self.rebuild_groups = self.affects_group(i);
+            }
+            let e = &mut self.elements[i];
             e.scroll.0 = e.scroll.0.min(e.limit.0);
             e.scroll.1 = e.scroll.1.min(e.limit.1);
             let r = self.elements[i].bounds;
@@ -756,6 +779,7 @@ impl Ui {
             self.request_rematch(i);
         }
         self.revision = revision();
+        self.rebuild_groups = true;
         self.picking.invalidate(self.elements[i].parent);
         if let Some(p) = self.elements[i].parent
             && self.row_lists.remove(&p)

@@ -461,6 +461,9 @@ impl Ui {
         let mut changes = Changes::default();
         self.cascade.stats.styles_resolved += next.len();
         for (index, style) in ranges.iter().cloned().flatten().zip(next) {
+            self.rebuild_groups |= self.affects_group(index)
+                || self.elements[index].style.is_dynamic()
+                || style.is_dynamic();
             let el = &mut self.elements[index];
             let layout = style.layout != el.style.layout || style.flow != el.style.flow;
             changes.reorder |= style.order != el.style.order || style.z != el.style.z;
@@ -603,4 +606,34 @@ mod tests {
         let r = ui.get("x").unwrap().bounds;
         assert_eq!((r.w, r.h), (11., 18.));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn incremental_layout_preserves_animation_and_batch_membership() {
+    let xml = format!(
+        "<Root><Row><Box id='a'/>{}</Row><Text id='b'>ok</Text></Root>",
+        "<Box/>".repeat(15)
+    );
+    let mut ui = Ui::parse(&xml, "Row{width:200px;height:10px}Box{width:10px;height:10px;background:red}.hidden{visibility:hidden}.moving{animation:m 1s infinite}@keyframes m{to{opacity:0}}").unwrap();
+    ui.try_layout(300., 100.).unwrap();
+    assert!(ui.groups[1]);
+    ui.set_text("a", "label");
+    ui.try_layout(300., 100.).unwrap();
+    assert!(!ui.groups[1]);
+    ui.set_text("a", "");
+    ui.try_layout(300., 100.).unwrap();
+    assert!(ui.groups[1]);
+    ui.set_class("b", "moving");
+    ui.try_layout(300., 100.).unwrap();
+    assert_eq!(ui.active.len(), 1);
+    ui.set_text("b", "edited");
+    ui.try_layout(300., 100.).unwrap();
+    assert_eq!(ui.active.len(), 1);
+    ui.set_class("b", "");
+    ui.try_layout(300., 100.).unwrap();
+    assert!(ui.active.is_empty());
+    ui.set_class("a", "hidden");
+    ui.try_layout(300., 100.).unwrap();
+    assert!(!ui.groups[1]);
 }
