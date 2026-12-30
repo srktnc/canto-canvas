@@ -12,10 +12,14 @@ fn main() {
         .collect();
     let scene = IndirectTiles::new(&gpu.device, &tiles).unwrap();
     let view = t.create_view(&Default::default());
+    let mut reference = Vec::new();
     let mut values = vec![];
     for i in 0..110 {
         let start = std::time::Instant::now();
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        if i == 1 {
+            scene.cull(&mut encoder);
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -35,6 +39,13 @@ fn main() {
         gpu.device
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
+        if i == 0 {
+            reference = canto_canvas::gpu::read_rgba(&gpu, &t).unwrap();
+            assert!(reference.as_chunks::<4>().0.iter().any(|p| p[0] > 0));
+        }
+        if i == 1 {
+            assert!(canto_canvas::gpu::read_rgba(&gpu, &t).unwrap() == reference);
+        }
         if i >= 10 {
             values.push(start.elapsed().as_nanos());
         }
