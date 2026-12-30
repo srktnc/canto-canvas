@@ -98,7 +98,15 @@ impl Query {
         {
             Ok(Self::Named(
                 first.raw.clone(),
-                Box::new(Self::parse(rest, false)?),
+                Box::new(
+                    if let [q] = trim(rest)
+                        && q.raw == "style("
+                    {
+                        Self::container(rest)?
+                    } else {
+                        Self::parse(rest, false)?
+                    },
+                ),
             ))
         } else {
             Self::parse(parts, false)
@@ -118,20 +126,25 @@ impl Query {
         ctx: super::Context,
         parent: Option<&Style>,
     ) -> bool {
-        if let Self::Custom(key, expected) = self {
-            return parent.and_then(|p| p.vars.get(key)).is_some_and(|v| {
+        let (test, name) = match self {
+            Self::Named(n, q) => (q.as_ref(), Some(n.as_str())),
+            _ => (self, None),
+        };
+        if let Self::Custom(key, expected) = test {
+            let vars = if name.is_some() {
+                super::Scope::lookup(scopes, name, 0).map(|p| &p.vars)
+            } else {
+                parent.map(|p| &p.vars)
+            };
+            return vars.and_then(|vars| vars.get(key)).is_some_and(|v| {
                 expected
                     .as_ref()
                     .is_none_or(|value| serialize(trim(v)) == *value)
             });
         }
 
-        let name = match self {
-            Self::Named(n, _) => Some(n.as_str()),
-            _ => None,
-        };
         // Existing sheets use the direct parent as an implicit query container.
-        let size = if scopes.is_none() && name.is_none() {
+        let size = if name.is_none() && super::Scope::lookup(scopes, None, 1).is_none() {
             Some(ctx.parent)
         } else {
             super::Scope::nearest(scopes, name, self.axes())

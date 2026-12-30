@@ -266,7 +266,7 @@ impl Sheet {
             );
         }
         let ancestors = parent.and_then(|p| Scope::for_child(p, ctx.parent));
-        if let Some(scope) = ancestors.as_deref() {
+        if let Some(scope) = Scope::lookup(ancestors.as_deref(), None, 1) {
             let width = scope.size.0;
             let height = Scope::nearest(Some(scope), None, 2).map_or(ctx.viewport.1, |v| v.1);
             ctx.container = Some((width, height));

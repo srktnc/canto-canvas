@@ -32,3 +32,14 @@ fn place_shorthands_preserve_safe_and_unsafe_axes() {
     assert_eq!((b.x, b.y), (104., 84.));
     assert!(Ui::parse("<Root/>", "Root{place-items:safe}").is_err());
 }
+
+#[test]
+fn named_style_query_skips_shadowing_unnamed_ancestors() {
+    let mut ui=Ui::parse("<Root id='root'><Card><B/></Card></Root>","Root{container-name:outer;--density:compact} Card{--density:large}B{width:10px;height:10px}@container outer style(--density: compact){B{width:70px}}@container unknown style(--density){B{height:2px}}").unwrap();
+    ui.try_layout(240., 120.).unwrap();
+    let b = ui.elements()[2].bounds;
+    assert_eq!((b.w, b.h), (70., 10.));
+    ui.set_variable("root", "--density", "relaxed").unwrap();
+    ui.try_layout(240., 120.).unwrap();
+    assert_eq!(ui.elements()[2].bounds.w, 10.);
+}

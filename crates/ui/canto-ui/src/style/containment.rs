@@ -17,6 +17,7 @@ pub(super) struct Containment {
 
 pub(super) struct Scope {
     pub names: String,
+    pub vars: super::Vars,
     pub axes: u8,
     pub size: (f32, f32),
     pub outer: Option<Arc<Scope>>,
@@ -25,22 +26,34 @@ pub(super) struct Scope {
 impl Scope {
     pub fn for_child(parent: &Style, size: (f32, f32)) -> Option<Arc<Self>> {
         let c = &parent.containment;
-        if c.axes == 0 {
+        if c.axes == 0 && c.names.is_empty() {
             return c.ancestors.clone();
         }
         Some(Arc::new(Self {
             names: c.names.clone(),
+            vars: if c.names.is_empty() {
+                Default::default()
+            } else {
+                parent.vars.clone()
+            },
             axes: c.axes,
             size,
             outer: c.ancestors.clone(),
         }))
     }
-    pub fn nearest(mut current: Option<&Self>, name: Option<&str>, axes: u8) -> Option<(f32, f32)> {
+    pub fn nearest(current: Option<&Self>, name: Option<&str>, axes: u8) -> Option<(f32, f32)> {
+        Self::lookup(current, name, axes).map(|scope| scope.size)
+    }
+    pub fn lookup<'a>(
+        mut current: Option<&'a Self>,
+        name: Option<&str>,
+        axes: u8,
+    ) -> Option<&'a Self> {
         while let Some(scope) = current {
             if scope.axes >= axes
                 && name.is_none_or(|n| scope.names.split_whitespace().any(|k| k == n))
             {
-                return Some(scope.size);
+                return Some(scope);
             }
             current = scope.outer.as_deref();
         }
