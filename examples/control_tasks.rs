@@ -199,4 +199,22 @@ fn main() {
         ];
         assert_eq!(index.node_at(point, [0., 0.]), Some(selected));
     });
+    let mut tracks = TrackEditor {
+        time: 0.5,
+        ..Default::default()
+    };
+    for id in 0..16 {
+        let mut t = canto_canvas::choreography::Timeline::default();
+        t.key(0., 0.5, "linear").unwrap();
+        let mut c = CurveEditor::new(t, Rect::new(0., 0., 2., 1.));
+        c.selected = Some(0);
+        tracks.channels.push((id, c));
+    }
+    sample("duplicate_keys", || {
+        assert_eq!(tracks.duplicate_at_playhead("linear").unwrap(), 16);
+        for (_, c) in &mut tracks.channels {
+            assert!(c.track.remove(1));
+            c.selected = Some(0);
+        }
+    });
 }

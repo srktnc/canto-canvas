@@ -242,3 +242,49 @@ fn retiming_multiple_tracks_is_atomic() {
     assert!(tracks.retime(-0.5));
     assert_eq!(tracks.values().collect::<Vec<_>>(), [(1, 2.), (2, 2.)]);
 }
+
+impl TrackEditor {
+    /// Copy each selected key to the shared playhead, preserving its outgoing
+    /// interpolation on the original. The inserted keys use the supplied easing.
+    /// A collision or invalid view cancels the whole group.
+    pub fn duplicate_at_playhead(&mut self, easing: &str) -> Result<usize, String> {
+        let mut drafts = Vec::new();
+        for (i, (_, curve)) in self.channels.iter().enumerate() {
+            let Some(key) = curve.selected else { continue };
+            if !(curve.view.x..=curve.view.x + curve.view.w).contains(&self.time) {
+                return Err("playhead outside channel".into());
+            }
+            let (_, value) = curve.track.points().nth(key).ok_or("stale key")?;
+            let mut track = curve.track.clone();
+            let inserted = track.insert(self.time, value, easing)?;
+            drafts.push((i, track, inserted));
+        }
+        let count = drafts.len();
+        for (i, track, key) in drafts {
+            let channel = &mut self.channels[i].1;
+            channel.track = track;
+            channel.time = self.time;
+            channel.selected = Some(key);
+        }
+        Ok(count)
+    }
+}
+#[test]
+fn duplicating_into_a_collision_preserves_all_channels() {
+    let mut tracks = TrackEditor {
+        time: 1.,
+        ..Default::default()
+    };
+    for i in 0..2 {
+        let mut t = Timeline::default();
+        t.key(i as f32, 0.5, "linear").unwrap();
+        let mut c = CurveEditor::new(t, Rect::new(0., 0., 2., 1.));
+        c.selected = Some(0);
+        tracks.channels.push((i, c));
+    }
+    assert!(tracks.duplicate_at_playhead("linear").is_err());
+    assert_eq!(tracks.channels[0].1.track.points().len(), 1);
+    tracks.time = 0.5;
+    assert_eq!(tracks.duplicate_at_playhead("linear").unwrap(), 2);
+    assert_eq!(tracks.channels[1].1.track.sample(0.5), 0.5);
+}

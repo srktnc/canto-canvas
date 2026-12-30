@@ -6,3 +6,4 @@ phase,task,p50_ns,p95_ns
 361,transaction,2167,2709
 362,preset,41,42
 363,indexed_pick_50k,3750,7625
+364,duplicate_keys,3875,3958
