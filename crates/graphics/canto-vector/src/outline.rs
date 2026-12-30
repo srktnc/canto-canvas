@@ -96,3 +96,115 @@ impl<'a> OutlineFace<'a> {
         })
     }
 }
+
+/// Experimental three-channel field. Median values above 127 are inside.
+/// Curves are approximated with eight segments. The regular atlas uses coverage.
+pub struct DistanceField {
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    pub rgb: Vec<[u8; 3]>,
+}
+impl OutlineFace<'_> {
+    /// Offline MSDF prototype for small individual outlines. Decline oversized
+    /// workloads rather than spending unbounded time on a font file.
+    pub fn distance_field(&self, id: u16, px: f32, spread: u8) -> Option<DistanceField> {
+        use sk::{PathSegment::*, Point};
+        if !(1..=16).contains(&spread) || px > 128. {
+            return None;
+        }
+        let scale = self.scale(px)?;
+        let mut outline = Glyph(PathBuilder::new());
+        let bounds = self.0.as_ref().outline_glyph(GlyphId(id), &mut outline)?;
+        let left = (bounds.x_min as f32 * scale).floor() as i32 - i32::from(spread);
+        let top = (-f32::from(bounds.y_max) * scale).floor() as i32 - i32::from(spread);
+        let width = ((bounds.x_max as f32 * scale).ceil() as i32 - left + i32::from(spread)) as u32;
+        let height =
+            ((-f32::from(bounds.y_min) * scale).ceil() as i32 - top + i32::from(spread)) as u32;
+        if width.max(height) > 256 {
+            return None;
+        }
+        let point = |p: Point| Point::from_xy(p.x * scale - left as f32, -p.y * scale - top as f32);
+        let lerp = |a: Point, b: Point, t: f32| {
+            Point::from_xy(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y))
+        };
+        let mut current = Point::from_xy(0., 0.);
+        let mut origin = current;
+        let mut edges = Vec::new();
+        for (k, part) in outline.0.finish()?.segments().enumerate() {
+            let start = current;
+            let steps = if matches!(part, QuadTo(..) | CubicTo(..)) {
+                8
+            } else {
+                1
+            };
+            for i in 1..=steps {
+                let t = i as f32 / steps as f32;
+                let next = match part {
+                    MoveTo(p) => {
+                        origin = point(p);
+                        current = origin;
+                        continue;
+                    }
+                    LineTo(p) => point(p),
+                    Close => origin,
+                    QuadTo(b, c) => lerp(lerp(start, point(b), t), lerp(point(b), point(c), t), t),
+                    CubicTo(b, c, d) => {
+                        let mid = lerp(point(b), point(c), t);
+                        lerp(
+                            lerp(lerp(start, point(b), t), mid, t),
+                            lerp(mid, lerp(point(c), point(d), t), t),
+                            t,
+                        )
+                    }
+                };
+                if current != next {
+                    edges.push((current, next, k % 3));
+                }
+                current = next;
+                if edges.len() > 4096 {
+                    return None;
+                }
+            }
+        }
+        if edges.is_empty() || edges.len() * (width * height) as usize > 4_000_000 {
+            return None;
+        }
+        let mut rgb = Vec::with_capacity((width * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let p = Point::from_xy(x as f32 + 0.5, y as f32 + 0.5);
+                let mut winding = 0;
+                let mut distances = [f32::from(spread).powi(2); 3];
+                for &(a, b, skip) in &edges {
+                    let (dx, dy) = (b.x - a.x, b.y - a.y);
+                    let (u, v) = (p.x - a.x, p.y - a.y);
+                    if (a.y > p.y) != (b.y > p.y) && u < v * dx / dy {
+                        winding += if dy > 0. { 1 } else { -1 };
+                    }
+                    let t = ((u * dx + v * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+                    let d = (u - t * dx).powi(2) + (v - t * dy).powi(2);
+                    for (channel, distance) in distances.iter_mut().enumerate() {
+                        if channel != skip {
+                            *distance = distance.min(d);
+                        }
+                    }
+                }
+                let sign = if winding != 0 { 1. } else { -1. };
+                rgb.push(
+                    distances.map(|d| {
+                        (127.5 + 127.5 * sign * d.sqrt() / f32::from(spread)).round() as u8
+                    }),
+                );
+            }
+        }
+        Some(DistanceField {
+            left,
+            top,
+            width,
+            height,
+            rgb,
+        })
+    }
+}

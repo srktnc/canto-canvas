@@ -178,7 +178,7 @@ fn mixed_direction_offsets() {
     assert_eq!(map.highlight(4..6), vec![(10., 8.)]);
 }
 
-pub use canto_vector::outline::{Coverage, OutlineFace, Placement, ShapedRun};
+pub use canto_vector::outline::{Coverage, DistanceField, OutlineFace, Placement, ShapedRun};
 
 /// Font runs in visual order. Glyph clusters remain relative to each logical slice.
 #[derive(Debug)]

@@ -50,4 +50,16 @@ fn main() {
             &cache.shape(line, 18.).unwrap()
         ));
     });
+    let g = face.shape("A", 18.).unwrap().glyphs[0].glyph;
+    let field = face.distance_field(g, 18., 4).unwrap();
+    assert!(field.rgb.iter().any(|c| c[0] != c[1]));
+    assert!(
+        field
+            .rgb
+            .iter()
+            .any(|c| c.iter().filter(|v| **v > 127).count() >= 2)
+    );
+    measure("distance_field", || {
+        black_box(face.distance_field(g, 18., 4).unwrap());
+    });
 }

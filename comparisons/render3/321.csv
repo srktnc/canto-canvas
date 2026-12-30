@@ -1,0 +1,6 @@
+case,p50_ns,p95_ns
+shape,1035334,1120417
+mask,63542,69042
+fallback,1125875,1183500
+cached,84,125
+distance_field,749667,778667
