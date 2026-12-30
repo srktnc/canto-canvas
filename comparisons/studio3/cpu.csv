@@ -7,3 +7,4 @@ phase,operation,median_ns,p95_ns
 372,reopen_rjx_poster,89323417,308518708
 373,split_fenced_history,2459,2541
 374,outline_48_nodes,195916,213500
+375,build_recipe_preview,37543125,38700250
