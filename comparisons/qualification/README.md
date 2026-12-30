@@ -68,3 +68,11 @@ p50 moved from 255.54 to 252.67 µs and
 These are separate runs of a moving development branch and cannot attribute
 small changes to a specific patch. Both reference application screenshots
 passed at the existing channel tolerance.
+
+A separate scaled edit test exposed a difference of 54 color channels
+after changing from 1× to 2× with distinct line endings. Preserve the clipped
+guard row until the first scroll. The original and expanded sequences now
+match the direct renderer within one channel unit. The [final scroll pairs](final-scroll.csv)
+recheck the same pre-scroll binary against the integrated branch, with p50
+951.40 → 470.38 µs and p95 1213.88 → 690.42 µs. Other changes accumulated
+between builds, so these pairs measure the combined result.

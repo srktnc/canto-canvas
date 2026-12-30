@@ -67,8 +67,12 @@ impl Rows {
         // Keep aligned rows at stable physical slots and wrap the image at
         // presentation. Partial rows use the conventional clipped viewport.
         let count = (area.h / LEADING) as usize;
-        let ring =
-            (area.h % LEADING) == 0. && editor.scroll.1 % LEADING == 0. && visible.len() >= count;
+        // Stay on the normal path until scrolling starts. The clipped guard
+        // row at rest also primes the font atlas before a scale change.
+        let ring = (editor.scroll.1 > 0. || self.ring)
+            && (area.h % LEADING) == 0.
+            && editor.scroll.1 % LEADING == 0.
+            && visible.len() >= count;
         let visible = if ring {
             visible.start..visible.start + count
         } else {
@@ -200,13 +204,21 @@ impl Rows {
 #[test]
 #[ignore = "requires a GPU"]
 fn retained_rows_match_uncached_editing() {
+    compare_retained(&"let title = \"İstanbul\"; // editor\n".repeat(60));
+    let varied: String = (0..60)
+        .map(|i| format!("let title = \"İstanbul\"; // editor {i}\n"))
+        .collect();
+    compare_retained(&varied);
+}
+
+#[cfg(test)]
+fn compare_retained(source: &str) {
     use crate::window::Gpu;
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);
     let target = crate::shader::viewport(&gpu, &mut c, "rows", 720, 480).unwrap();
-    let source = "let title = \"İstanbul\"; // editor\n".repeat(60);
-    let mut cached = Editor::new(&source, true);
-    let mut direct = Editor::new(&source, true);
+    let mut cached = Editor::new(source, true);
+    let mut direct = Editor::new(source, true);
     direct.font = Some(c.sans);
     for frame in 0..17 {
         let mut capture = |editor: &mut Editor| {
