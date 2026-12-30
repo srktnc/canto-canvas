@@ -135,3 +135,105 @@ fn edit_preserves_order_and_easing() {
     assert!(e.remove_selected());
     assert_eq!(e.track.sample(1.), 0.5);
 }
+
+/// Scalar channels with independent value ranges, one shared playhead and
+/// one selectable key per channel. Keep each widget ID stable across frames.
+#[derive(Default)]
+pub struct TrackEditor {
+    pub channels: Vec<(u64, CurveEditor)>,
+    pub time: f32,
+}
+impl TrackEditor {
+    pub fn values(&self) -> impl Iterator<Item = (u64, f32)> + '_ {
+        self.channels
+            .iter()
+            .map(|(id, c)| (*id, c.track.sample(self.time)))
+    }
+    /// Shift selected keys together. Reject the entire edit if a key would
+    /// cross a neighbour, leave the visible interval or change no time.
+    pub fn retime(&mut self, delta: f32) -> bool {
+        if !delta.is_finite() || delta == 0. {
+            return false;
+        }
+        let mut edits = Vec::new();
+        for (i, (_, channel)) in self.channels.iter().enumerate() {
+            let Some(key) = channel.selected else {
+                continue;
+            };
+            let Some((t, v)) = channel.track.points().nth(key) else {
+                return false;
+            };
+            let next = t + delta;
+            let mut candidate = channel.track.clone();
+            if !(channel.view.x..=channel.view.x + channel.view.w).contains(&next)
+                || !candidate.move_key(key, next, v)
+            {
+                return false;
+            }
+            edits.push((i, candidate));
+        }
+        if edits.is_empty() {
+            return false;
+        }
+        for (i, track) in edits {
+            self.channels[i].1.track = track;
+        }
+        true
+    }
+    /// Draw equal-height lanes. Shift-click adds a key from another lane.
+    pub fn draw(&mut self, p: &mut Panel<'_>, area: Rect) -> bool {
+        if self.channels.is_empty() {
+            return false;
+        }
+        let h = area.h / self.channels.len() as f32;
+        if h < 32. {
+            return false;
+        }
+        if !p.state.shift
+            && let Some((id, part)) = p.state.drag.or(p.state.click)
+            && part > 0
+            && self.channels.iter().any(|(key, _)| *key == id)
+        {
+            for (key, c) in &mut self.channels {
+                if *key != id {
+                    c.selected = None;
+                }
+            }
+        }
+        let mut changed = false;
+        // Render the scrubbed lane first so all playheads agree this frame.
+        let start = p
+            .state
+            .drag
+            .and_then(|(id, _)| self.channels.iter().position(|(k, _)| *k == id))
+            .unwrap_or(0);
+        for i in (start..self.channels.len()).chain(0..start) {
+            let (id, c) = &mut self.channels[i];
+            c.time = self.time;
+            let row = Rect::new(area.x, area.y + i as f32 * h, area.w, h);
+            changed |= c.draw(p, *id, row);
+            self.time = c.time;
+        }
+        changed
+    }
+}
+#[test]
+fn retiming_multiple_tracks_is_atomic() {
+    let mut tracks = TrackEditor {
+        time: 1.,
+        ..Default::default()
+    };
+    for (id, end) in [(1, 3.), (2, 2.)] {
+        let mut t = Timeline::default();
+        t.key(0., 0., "linear").unwrap();
+        t.key(1., 1., "step-start").unwrap();
+        t.key(end, 2., "linear").unwrap();
+        let mut c = CurveEditor::new(t, Rect::new(0., 0., 3., 2.));
+        c.selected = Some(1);
+        tracks.channels.push((id, c));
+    }
+    assert!(!tracks.retime(1.));
+    assert_eq!(tracks.channels[0].1.track.points().nth(1), Some((1., 1.)));
+    assert!(tracks.retime(-0.5));
+    assert_eq!(tracks.values().collect::<Vec<_>>(), [(1, 2.), (2, 2.)]);
+}
