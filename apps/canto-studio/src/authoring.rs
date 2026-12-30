@@ -321,3 +321,60 @@ fn probe_367_theme() {
     assert_eq!(s.project.source(), before);
     measure(367, "apply_theme_selection", || s.theme_selection());
 }
+
+impl Studio {
+    pub fn distribute(&mut self, vertical: bool) {
+        if self.selection.len() < 3
+            || self.selection.iter().any(|&i| {
+                self.project.layers[i]
+                    .groups
+                    .iter()
+                    .any(|id| self.project.stacks.contains_key(id))
+            })
+        {
+            self.message = "Select three or more free layers".into();
+            return;
+        }
+        let mut rows: Vec<_> = self
+            .selection
+            .iter()
+            .map(|&i| {
+                let r = self.project.layers[i].bounds(self.time);
+                if vertical {
+                    (i, r.y, r.h)
+                } else {
+                    (i, r.x, r.w)
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let (_, end, size) = *rows.last().unwrap();
+        let mut cursor = rows[0].1;
+        let gap =
+            (end + size - cursor - rows.iter().map(|r| r.2).sum::<f32>()) / (rows.len() - 1) as f32;
+        self.checkpoint();
+        for &(i, pos, len) in &rows[..rows.len() - 1] {
+            let delta = cursor - pos;
+            let (dx, dy) = if vertical { (0., delta) } else { (delta, 0.) };
+            self.project.layers[i].translate(dx, dy);
+            cursor += len + gap;
+        }
+        self.rebuild();
+        self.message = format!("Distributed · {gap:.1} px gap");
+    }
+}
+#[test]
+fn probe_368_distribute() {
+    let mut s = Studio::new();
+    s.select(0);
+    s.toggle(1);
+    s.toggle(2);
+    for (i, x) in [0., 120., 200.].into_iter().enumerate() {
+        s.project.layers[i] = Layer::new("Block", [x, 10., 30., 10.], "#eeeeee");
+    }
+    s.distribute(false);
+    assert_eq!(s.project.layers[1].x, 100.);
+    s.restore(true);
+    assert_eq!(s.project.layers[1].x, 120.);
+    measure(368, "distribute_layers", || s.distribute(false));
+}
