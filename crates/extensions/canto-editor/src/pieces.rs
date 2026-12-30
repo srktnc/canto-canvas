@@ -71,6 +71,10 @@ impl Pieces {
         b.row + b.spans.len()
     }
     fn block(&self, row: usize) -> &Block {
+        let last = self.blocks.last().unwrap();
+        if row >= last.row {
+            return last;
+        }
         &self.blocks[self.blocks.partition_point(|b| b.row <= row) - 1]
     }
     pub fn line(&self, row: usize) -> &str {
@@ -84,6 +88,11 @@ impl Pieces {
         start..start + b.spans[index].len()
     }
     fn locate(&self, pos: usize) -> (usize, usize, usize) {
+        let last = self.blocks.last().unwrap();
+        let at = last.byte + last.offsets.last().unwrap();
+        if pos >= at {
+            return (self.blocks.len() - 1, last.spans.len() - 1, pos - at);
+        }
         let i = self.blocks.partition_point(|b| b.byte <= pos) - 1;
         let b = &self.blocks[i];
         let j = b.offsets.partition_point(|&x| x <= pos - b.byte) - 1;
@@ -124,6 +133,19 @@ impl Pieces {
     }
     pub fn splice(&mut self, r: Range<usize>, s: &str) {
         self.flat.take();
+        // The final piece owns the arena suffix when no newer edit follows
+        // it. No other live span can reference those bytes.
+        let last = self.blocks.last_mut().unwrap();
+        let start = last.byte + last.offsets.last().unwrap();
+        let tail = last.spans.last_mut().unwrap();
+        if r.start >= start && tail.end == self.arena.len() && !s.contains('\n') {
+            self.arena.replace_range(
+                tail.start + (r.start - start)..tail.start + (r.end - start),
+                s,
+            );
+            tail.end = self.arena.len();
+            return;
+        }
         let (a, x, left) = self.locate(r.start);
         let (b, y, right) = if r.is_empty() {
             (a, x, left)
