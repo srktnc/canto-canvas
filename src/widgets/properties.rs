@@ -153,3 +153,83 @@ fn folded_sections_omit_controls_and_report_changes() {
     assert!(on);
     assert_eq!(changed, [5, 6]);
 }
+
+/// A validated inspector edit that can be applied to every selected object.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PropertyValue {
+    Toggle(bool),
+    Integer(i32),
+    Scalar(f32),
+    Choice(usize),
+}
+impl Property<'_> {
+    /// Apply this field after an inspector change. Objects are indexed into
+    /// the current snapshot. The updater may reject an object-specific value.
+    /// A successful group change adds one undo step, regardless of its size.
+    pub fn apply_to<T: Clone + PartialEq>(
+        &self,
+        history: &mut crate::application::History<Vec<T>>,
+        selection: &[usize],
+        mut update: impl FnMut(&mut T, PropertyValue) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let value = match &self.field {
+            Field::Toggle(x) => PropertyValue::Toggle(**x),
+            Field::Integer(x, r) if r.contains(*x) => PropertyValue::Integer(**x),
+            Field::Scalar(x, r) if x.is_finite() && r.contains(*x) => PropertyValue::Scalar(**x),
+            Field::Choice(x, options) if **x < options.len() => PropertyValue::Choice(**x),
+            Field::Section(_) | Field::ReadOnly(_) => return Err("field is not editable".into()),
+            _ => return Err(format!("{} is outside its allowed range", self.label)),
+        };
+        if selection.is_empty() {
+            return Ok(false);
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for &index in selection {
+            if index >= history.current().len() || !ids.insert(index) {
+                return Err("invalid or duplicate selection".into());
+            }
+        }
+        let mut next = history.current().clone();
+        for index in ids {
+            update(&mut next[index], value)?;
+        }
+        Ok(history.push(next))
+    }
+}
+
+#[test]
+fn grouped_property_validation_and_history() {
+    use crate::application::History;
+    let mut history = History::new(vec![1, 2, 3], 4);
+    let mut value = 6;
+    let field = Property {
+        id: 4,
+        label: "gain",
+        field: Field::Integer(&mut value, 0..=10),
+    };
+    let set = |x: &mut i32, v| {
+        let PropertyValue::Integer(n) = v else {
+            unreachable!()
+        };
+        *x = n;
+        Ok(())
+    };
+    assert!(
+        field
+            .apply_to(&mut history, &[0, 1], |x, v| if *x == 2 {
+                Err("locked".into())
+            } else {
+                set(x, v)
+            })
+            .is_err()
+    );
+    assert_eq!(history.current(), &[1, 2, 3]);
+    assert!(!history.undo());
+    assert!(field.apply_to(&mut history, &[0, 0], set).is_err());
+    assert!(field.apply_to(&mut history, &[0, 2], set).unwrap());
+    assert_eq!(history.current(), &[6, 2, 6]);
+    assert!(history.undo());
+    assert_eq!(history.current(), &[1, 2, 3]);
+    assert!(history.redo());
+    assert!(!field.apply_to(&mut history, &[0, 2], set).unwrap());
+}
