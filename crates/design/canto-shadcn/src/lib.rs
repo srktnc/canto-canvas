@@ -9,3 +9,70 @@ pub fn stylesheet(overrides: &str) -> String {
 
 mod model;
 pub use model::*;
+
+/// Hex values without the leading hash, usable directly by native color constructors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tokens {
+    pub background: &'static str,
+    pub foreground: &'static str,
+    pub card: &'static str,
+    pub primary: &'static str,
+    pub on_primary: &'static str,
+    pub secondary: &'static str,
+    pub hover: &'static str,
+    pub muted: &'static str,
+    pub border: &'static str,
+    pub ring: &'static str,
+    pub danger: &'static str,
+    pub success: &'static str,
+}
+pub const DARK: Tokens = Tokens {
+    background: "0a0a0a",
+    foreground: "fafafa",
+    card: "161616",
+    primary: "f5f5f5",
+    on_primary: "171717",
+    secondary: "2b2b2b",
+    hover: "353535",
+    muted: "ababab",
+    border: "323232",
+    ring: "c4c4c4",
+    danger: "fda4af",
+    success: "76d7a2",
+};
+pub const LIGHT: Tokens = Tokens {
+    background: "fafafa",
+    foreground: "0a0a0a",
+    card: "ffffff",
+    primary: "171717",
+    on_primary: "fafafa",
+    secondary: "f1f1f1",
+    hover: "ebebeb",
+    muted: "636363",
+    border: "e2e2e2",
+    ring: "575757",
+    danger: "be123c",
+    success: "137343",
+};
+#[test]
+fn native_colors_match_the_bundled_css() {
+    let (light, dark) = TOKENS.split_once(":root.dark").unwrap();
+    for (css, t) in [(light, LIGHT), (dark, DARK)] {
+        for (key, value) in [
+            ("foreground", t.foreground),
+            ("background", t.background),
+            ("card", t.card),
+            ("primary", t.primary),
+            ("primary-foreground", t.on_primary),
+            ("secondary", t.secondary),
+            ("accent", t.hover),
+            ("border", t.border),
+            ("ring", t.ring),
+            ("muted-foreground", t.muted),
+            ("error", t.danger),
+            ("success", t.success),
+        ] {
+            assert!(css.contains(&format!("--{key}: #{value};")), "{key}");
+        }
+    }
+}

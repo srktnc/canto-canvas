@@ -18,4 +18,9 @@ fn main() {
     sample("select", || {
         black_box(c.step(100, false, |i| i % 3 != 0));
     });
+    sample("tokens", || {
+        for i in 0..256 {
+            black_box(if black_box(i) % 2 == 0 { DARK } else { LIGHT });
+        }
+    });
 }
