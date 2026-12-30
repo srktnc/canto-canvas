@@ -23,3 +23,13 @@ requests are outside the timer. Compare release builds of `tree_batch` with
 `python3 comparisons/controls/pairs.py BEFORE AFTER tree` using a fresh
 output path. The original loop is also available with `--individual`.
 This measures the large batch case. Single requests can use `resolve`.
+
+## Static graph panning
+
+[Eight interleaved pairs](graph.csv) compare graph_bench on Apple M4 Max
+using Metal, release with the code feature, 5,000 nodes, 4,950 links, 960 × 640.
+Median p50 was 925.915 µs for full traversal and 626.025 µs indexed. Median
+p95 was 1,820.315 and 1,420.020 µs. Each process warms up 10 frames and
+samples 60, waiting for GPU completion. Index creation and window presentation
+are excluded. Rebuild the index after geometry changes. The current example
+also accepts `--linear` to disable indexing.

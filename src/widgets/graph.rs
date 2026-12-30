@@ -4,6 +4,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     f32::consts::TAU,
 };
+mod index;
+pub use index::GraphIndex;
 pub struct Node {
     pub title: String,
     pub at: [f32; 2],
@@ -171,16 +173,34 @@ impl Graph {
             }
         }
     }
+    /// Keep an immutable index while panning or inspecting a large graph.
+    pub fn index(&self) -> GraphIndex<'_> {
+        GraphIndex::new(self)
+    }
     pub fn draw(&self, c: &mut Canvas, r: Rect) {
+        self.draw_offset(c, r, [0., 0.])
+    }
+    /// Draw with a temporary pan in logical pixels.
+    pub fn draw_offset(&self, c: &mut Canvas, r: Rect, offset: [f32; 2]) {
+        self.draw_region(c, r, offset, self.links.iter(), self.nodes.iter())
+    }
+    fn draw_region<'a>(
+        &'a self,
+        c: &mut Canvas,
+        r: Rect,
+        offset: [f32; 2],
+        links: impl Iterator<Item = (&'a u64, &'a u64)>,
+        nodes: impl Iterator<Item = (&'a u64, &'a Node)>,
+    ) {
         c.vg.save();
         c.vg.intersect_scissor(r.x, r.y, r.w, r.h);
-        c.vg.translate(r.x + self.pan[0], r.y + self.pan[1]);
+        c.vg.translate(r.x + self.pan[0] + offset[0], r.y + self.pan[1] + offset[1]);
         c.vg.scale(self.zoom, self.zoom);
-        let [left, top] = self.local([0., 0.]);
+        let [left, top] = self.local([-offset[0], -offset[1]]);
         let viewport =
             Rect::new(left, top, r.w / self.zoom, r.h / self.zoom).inset(-2. - 2. / self.zoom);
-        for (end, start) in &self.links {
-            if let (Some(a), Some(b)) = (self.nodes.get(start), self.nodes.get(end)) {
+        for (&end, &start) in links {
+            if let (Some(a), Some(b)) = (self.nodes.get(&start), self.nodes.get(&end)) {
                 wire(
                     c,
                     viewport,
@@ -194,7 +214,7 @@ impl Graph {
         {
             wire(c, viewport, [a.at[0] + 150., a.at[1] + 36.], self.cursor)
         }
-        for (id, node) in &self.nodes {
+        for (&id, node) in nodes {
             let [x, y] = node.at;
             if x + 156. < viewport.x
                 || y + 72. < viewport.y
@@ -204,7 +224,7 @@ impl Graph {
                 continue;
             }
             let r = Rect::new(x, y, 150., 72.);
-            if self.selection.contains(id) {
+            if self.selection.contains(&id) {
                 c.rect(r.inset(-2.), 14., &Paint::color(Color::hex("b4a2ff")))
             }
             c.rect(r, 12., &Paint::color(Color::hex("37324e")));
