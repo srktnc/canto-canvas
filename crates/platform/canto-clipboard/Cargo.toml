@@ -1,0 +1,13 @@
+[package]
+name = "canto-clipboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Text clipboard adapter for Canto documents"
+
+[dependencies]
+canto-editor.workspace = true
+
+[target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
+arboard.workspace = true

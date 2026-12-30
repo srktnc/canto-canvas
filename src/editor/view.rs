@@ -4,9 +4,9 @@ use crate::{
     typography::{LineMap, MixedLine},
 };
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-use arboard::Clipboard;
+use canto_clipboard::Clipboard;
 use std::ops::Range;
-use unicode_segmentation::UnicodeSegmentation;
+
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
     event::{Ime, MouseButton, MouseScrollDelta, WindowEvent},
@@ -18,24 +18,8 @@ mod rows;
 const LEADING: f32 = 24.;
 const PADDING: f32 = 12.;
 
+use canto_ime::Preedit;
 pub use canto_syntax::{Highlighter, Span, rust_syntax};
-#[derive(Default)]
-struct Preedit {
-    text: String,
-    cursor: Option<(usize, usize)>,
-}
-impl Preedit {
-    fn update(&mut self, text: &str, cursor: Option<(usize, usize)>) {
-        text.clone_into(&mut self.text);
-        let snap = |index| {
-            text.grapheme_indices(true)
-                .map(|(offset, _)| offset)
-                .find(|&offset| offset >= index)
-                .unwrap_or(text.len())
-        };
-        self.cursor = cursor.map(|(a, b)| (snap(a), snap(b)));
-    }
-}
 
 /// A controlled, native input surface. Call `event` on window events, then
 /// `draw` in your Canvas frame. Text and selection live in `document`.
@@ -258,33 +242,8 @@ impl Editor {
         self.reveal = true;
     }
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-    fn clipboard(&mut self, op: char) -> Result<(), arboard::Error> {
-        if self.clip.is_none() {
-            self.clip = Some(Clipboard::new()?)
-        }
-        let clip = self.clip.as_mut().unwrap();
-        match op {
-            'v' => self.document.paste(&clip.get_text()?),
-            'x' | 'c' if self.document.selections().any(|s| !s.is_empty()) => {
-                let mut ranges = self
-                    .document
-                    .selections()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>();
-                ranges.sort_unstable_by_key(|s| s.start);
-                let text = ranges
-                    .into_iter()
-                    .map(|r| &self.document.text()[r])
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                clip.set_text(text)?;
-                if op == 'x' {
-                    self.document.insert("")
-                }
-            }
-            _ => (),
-        }
-        Ok(())
+    fn clipboard(&mut self, op: char) -> Result<(), canto_clipboard::Error> {
+        canto_clipboard::edit(&mut self.clip, &mut self.document, op)
     }
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     fn clipboard(&mut self, _op: char) -> Result<(), String> {

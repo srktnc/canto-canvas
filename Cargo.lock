@@ -666,6 +666,7 @@ dependencies = [
  "arboard",
  "canto-animation",
  "canto-audio",
+ "canto-clipboard",
  "canto-color-picker",
  "canto-commands",
  "canto-compiler",
@@ -678,6 +679,7 @@ dependencies = [
  "canto-editor",
  "canto-events",
  "canto-gpu",
+ "canto-ime",
  "canto-input",
  "canto-layout",
  "canto-node-graph",
@@ -733,6 +735,14 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "canto-clipboard"
+version = "1.0.0-rc.2"
+dependencies = [
+ "arboard",
+ "canto-editor",
 ]
 
 [[package]]
@@ -870,6 +880,13 @@ dependencies = [
  "png",
  "resvg",
  "zune-jpeg",
+]
+
+[[package]]
+name = "canto-ime"
+version = "1.0.0-rc.2"
+dependencies = [
+ "unicode-segmentation",
 ]
 
 [[package]]
