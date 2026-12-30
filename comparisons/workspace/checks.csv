@@ -1,0 +1,7 @@
+phase,check,seconds
+baseline,clean,24.917
+baseline,unchanged,0.238
+baseline,touch-lib,0.564
+176,clean,23.799
+176,unchanged,0.582
+176,touch-lib,0.779

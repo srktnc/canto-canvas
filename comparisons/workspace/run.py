@@ -2,8 +2,10 @@
 from pathlib import Path
 import subprocess,csv,io,statistics,time,sys,json,math,os,shutil
 phase=sys.argv[1]
+out=Path(os.environ.get("CANTO_RESULTS","comparisons/workspace"))
+if (out / f"{phase}.csv").exists():
+    raise SystemExit("Choose a fresh phase name to preserve previous measurements")
 target=Path(os.environ.get("CARGO_TARGET_DIR","target"))
-out=Path("comparisons/workspace")
 out.mkdir(parents=True,exist_ok=True)
 log=target/"refactor/log"/(phase+".log")
 log.parent.mkdir(parents=True,exist_ok=True)
