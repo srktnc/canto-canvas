@@ -7,7 +7,7 @@ use crate::{
 use kurbo::{BezPath, PathEl, Point};
 
 /// Evaluate a CSS cubic Bézier on the unit interval without parsing CSS or
-/// allocating a timeline. Y controls may overshoot. X controls must be in [0,1].
+/// allocating a timeline. Y controls may overshoot. X controls must be in `[0,1]`.
 pub fn cubic_bezier(controls: [f32; 4], progress: f32) -> Option<f32> {
     if !controls.iter().all(|c| c.is_finite())
         || !(0. ..=1.).contains(&controls[0])

@@ -3,3 +3,5 @@
 /tests/inline/*.rs.in text eol=lf
 /tests/inline/*.css text eol=lf
 /tests/semantics/* text eol=lf
+/recipes/**/view.css text eol=lf
+/recipes/**/view.ui text eol=lf
