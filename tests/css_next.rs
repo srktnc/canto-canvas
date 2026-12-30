@@ -109,3 +109,17 @@ fn planar_matrix3d_matches_affine_picking() {
     assert_eq!(ui.inspect_at(1., 10.), Some(0));
     assert_eq!(ui.inspect_at(10., 10.), Some(1));
 }
+
+#[test]
+fn blended_backgrounds_accept_distinct_repeatable_geometry() {
+    let css = "B{background-image:linear-gradient(red,blue),url(pic),linear-gradient(white,black);background-clip:border-box,padding-box;background-origin:padding-box,border-box;background-blend-mode:screen,multiply;isolation:isolate}";
+    let mut ui = Ui::parse("<Root><B/></Root>", css).unwrap();
+    ui.try_layout(200., 100.).unwrap();
+    assert!(
+        Ui::parse(
+            "<Root><B/></Root>",
+            "B{background-origin:padding-box,invalid}"
+        )
+        .is_err()
+    );
+}

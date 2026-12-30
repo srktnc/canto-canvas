@@ -63,7 +63,7 @@ impl MaskSize {
         }
     }
 }
-fn layer_value<T: Copy>(values: &[T], i: usize) -> Option<T> {
+pub(super) fn layer_value<T: Copy>(values: &[T], i: usize) -> Option<T> {
     if values.is_empty() {
         None
     } else {
