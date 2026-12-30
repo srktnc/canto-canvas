@@ -253,7 +253,17 @@ fn parse_with(
 }
 /// Use the host's existing CSS and binding validation before emitting Rust.
 pub fn compile<B: Backend>(source: &str) -> Result<Generated, String> {
-    let (xml, model) = parse(source)?;
+    compile_styled::<B>(source, "")
+}
+/// Append external CSS to the component's scoped style, with no implicit file access.
+pub fn compile_styled<B: Backend>(source: &str, css: &str) -> Result<Generated, String> {
+    let (mut xml, model) = parse(source)?;
+    if !css.trim().is_empty() {
+        xml.insert_str(
+            "<Component>".len(),
+            &format!("<Style>{}</Style>", escape(css)),
+        );
+    }
     let (template, expanded) = canto_compiler::expand::<B>(&xml, "")?;
     template.generate_with::<B>(expanded, &model.bindings)
 }

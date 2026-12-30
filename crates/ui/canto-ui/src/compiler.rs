@@ -286,3 +286,18 @@ fn rjx_components_bind_typed_inputs() {
     assert!(generated.rust.contains("props.title"));
     assert!(generated.template.contains("top-value"));
 }
+
+/// Compile one RJX component with an external scoped base style.
+pub fn compile_rjx_styled(source: &str, css: &str) -> Result<Generated, String> {
+    canto_rjx::compile_styled::<Sheet>(source, css)
+}
+#[test]
+fn rjx_inline_style_follows_external_scope() {
+    let g = compile_rjx_styled(
+        "component A {view {<span>ok</span>} style {Text {width: 12px}}}",
+        "Text {width: 90px}",
+    )
+    .unwrap();
+    assert!(g.css.contains("data-canto"));
+    assert!(g.css.find("90px").unwrap() < g.css.find("12px").unwrap());
+}
