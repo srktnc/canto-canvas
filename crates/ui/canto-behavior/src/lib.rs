@@ -21,3 +21,26 @@ fn wraps_and_handles_removed_targets() {
     assert_eq!(next_focus(4, Some(3), false), Some(0));
     assert_eq!(next_focus(4, Some(4), true), Some(3));
 }
+
+/// Roving focus for tabs, toolbars and menus. Skip disabled and hidden entries.
+pub fn next_enabled(
+    len: usize,
+    current: Option<usize>,
+    back: bool,
+    mut enabled: impl FnMut(usize) -> bool,
+) -> Option<usize> {
+    let mut at = current;
+    for _ in 0..len {
+        let i = next_focus(len, at, back)?;
+        if enabled(i) {
+            return Some(i);
+        }
+        at = Some(i);
+    }
+    None
+}
+#[test]
+fn skip_unavailable_targets() {
+    assert_eq!(next_enabled(5, Some(0), true, |i| i == 2), Some(2));
+    assert_eq!(next_enabled(5, None, false, |_| false), None);
+}
