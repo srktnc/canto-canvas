@@ -517,3 +517,39 @@ fn constrain_panel_after_resize() {
     assert_eq!(d.floating[0].bounds, [400., 0., 100., 400.]);
     assert!(!d.constrain_float(2, r, r, [999., 90.]));
 }
+
+impl DockWindows {
+    /// Move a group into one tab stack, preserving the caller's order.
+    /// Passing no anchor starts an empty destination window.
+    pub fn transfer_group(
+        &mut self,
+        source: usize,
+        destination: usize,
+        tabs: &[usize],
+        anchor: Option<(usize, Placement)>,
+    ) -> bool {
+        if tabs.is_empty() || source == destination {
+            return false;
+        }
+        let mut next = self.clone();
+        let mut at = anchor;
+        for &id in tabs {
+            if !next.transfer(source, destination, id, at) {
+                return false;
+            }
+            at = Some((id, Placement::After));
+        }
+        *self = next;
+        true
+    }
+}
+#[test]
+fn group_transfer_is_all_or_nothing() {
+    let mut d = DockWindows::new(8);
+    let before = d.clone();
+    assert!(!d.transfer_group(0, 2, &[1, 2, 1], None));
+    assert_eq!(d, before);
+    assert!(d.transfer_group(0, 2, &[5, 2, 0], None));
+    assert!(matches!(&d.layout(2).unwrap().root,Node::Stack{tabs,..} if tabs==&[5,2,0]));
+    assert_eq!(DockWindows::from_json(&d.to_json(), 8).unwrap(), d);
+}

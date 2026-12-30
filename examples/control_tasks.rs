@@ -128,4 +128,10 @@ fn main() {
             [32.; 2]
         ));
     });
+    let windows = DockWindows::new(50);
+    sample("transfer_group", || {
+        let mut next = windows.clone();
+        assert!(next.transfer_group(0, 1, &[3, 4, 5, 6], None));
+        black_box(next);
+    });
 }
