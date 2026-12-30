@@ -35,9 +35,21 @@ impl<'a> OutlineFace<'a> {
         (px.is_finite() && px > 0. && px <= 4096.).then_some(px / self.0.units_per_em() as f32)
     }
     pub fn shape(&self, text: &str, px: f32) -> Option<ShapedRun> {
+        self.shape_direction(text, px, None)
+    }
+    /// Optional direction for a logical slice whose direction is resolved by
+    /// the surrounding paragraph, including numbers and neutral punctuation.
+    pub fn shape_direction(&self, text: &str, px: f32, rtl: Option<bool>) -> Option<ShapedRun> {
         let scale = self.scale(px)?;
         let mut input = UnicodeBuffer::new();
         input.push_str(text);
+        if let Some(rtl) = rtl {
+            input.set_direction(if rtl {
+                rustybuzz::Direction::RightToLeft
+            } else {
+                rustybuzz::Direction::LeftToRight
+            });
+        }
         input.guess_segment_properties();
         let result = rustybuzz::shape(&self.0, &[], input);
         let mut x = 0.;

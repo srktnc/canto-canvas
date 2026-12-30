@@ -32,4 +32,13 @@ fn main() {
     measure("mask", || {
         black_box(face.coverage(glyph, 18.).unwrap());
     });
+    let faces = [
+        OutlineFace::parse(canto_canvas::paint::SERIF_FONT, 0).unwrap(),
+        OutlineFace::parse(SANS_FONT, 0).unwrap(),
+    ];
+    measure("fallback", || {
+        black_box(
+            canto_canvas::text::shape_paragraph(&faces, "Latin π e\u{301} אבג", 18.).unwrap(),
+        );
+    });
 }

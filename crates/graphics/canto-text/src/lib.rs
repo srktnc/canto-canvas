@@ -179,3 +179,57 @@ fn mixed_direction_offsets() {
 }
 
 pub use canto_vector::outline::{Coverage, OutlineFace, Placement, ShapedRun};
+
+/// Font runs in visual order. Glyph clusters remain relative to each logical slice.
+#[derive(Debug)]
+pub struct FaceRun {
+    pub face: usize,
+    pub source: Range<usize>,
+    pub rtl: bool,
+    pub run: ShapedRun,
+}
+/// Keep graphemes intact during font fallback for a single paragraph.
+/// If every face lacks a cluster, use the primary face's missing-glyph marker.
+pub fn shape_paragraph(faces: &[OutlineFace<'_>], text: &str, px: f32) -> Option<Vec<FaceRun>> {
+    if faces.is_empty() || !px.is_finite() || px <= 0. || px > 4096. || text.contains(['\r', '\n'])
+    {
+        return None;
+    }
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    let bidi = unicode_bidi::ParagraphBidiInfo::new(text, None);
+    let levels = bidi.reordered_levels(0..text.len());
+    let mut groups: Vec<(usize, Range<usize>, unicode_bidi::Level)> = Vec::new();
+    for (offset, g) in text.grapheme_indices(true) {
+        let face = faces
+            .iter()
+            .position(|f| {
+                g.chars()
+                    .all(|c| matches!(c, '\u{200d}' | '\u{fe0e}' | '\u{fe0f}') || f.supports(c))
+            })
+            .unwrap_or(0);
+        if let Some((prev, range, level)) = groups.last_mut()
+            && *prev == face
+            && *level == levels[offset]
+        {
+            range.end += g.len();
+        } else {
+            groups.push((face, offset..offset + g.len(), levels[offset]));
+        }
+    }
+    let logical: Vec<_> = groups.iter().map(|(_, _, level)| *level).collect();
+    unicode_bidi::ParagraphBidiInfo::reorder_visual(&logical)
+        .into_iter()
+        .map(|i| {
+            let (face, source, level) = &groups[i];
+            let rtl = level.is_rtl();
+            Some(FaceRun {
+                face: *face,
+                source: source.clone(),
+                rtl,
+                run: faces[*face].shape_direction(&text[source.clone()], px, Some(rtl))?,
+            })
+        })
+        .collect()
+}
