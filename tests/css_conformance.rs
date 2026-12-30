@@ -161,3 +161,16 @@ fn filtered_sibling_positions_track_membership_and_specificity() {
         assert!(Ui::parse(xml, &format!("A:{bad}{{width:10px}}")).is_err());
     }
 }
+
+#[test]
+fn chromium_geometry() {
+    let cases: Vec<(String, [f32; 4])> =
+        serde_json::from_str(include_str!("../comparisons/css/geometry.json")).unwrap();
+    assert_eq!(cases.len(), 10);
+    for (css, expected) in cases {
+        let mut ui = Ui::parse("<Root><A/><B id='b'/></Root>", &css).unwrap();
+        ui.try_layout(240., 120.).unwrap();
+        let r = ui.get("b").unwrap().bounds;
+        assert_eq!([r.x, r.y, r.w, r.h], expected, "{css}");
+    }
+}

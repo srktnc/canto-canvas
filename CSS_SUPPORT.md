@@ -147,3 +147,12 @@ Run `cargo test --test css_coverage -- --nocapture` for the count. Run `cargo te
 | Shapes and responsive queries | `render_vector_paths_clips_and_corners` (ignored, needs GPU), `logical_side_reverses_horizontally`, `theme_overrides_and_context_lengths`, `query_lists_supports_and_ranges` |
 | Image borders and markers | `parse_image_edges_and_fit_small_destinations`, `nine_slice_frame_and_path_marker_pixels` (ignored, needs GPU) |
 | GPU preview | `cargo run --example visual -- target/color-studies.png` |
+
+### Browser reference cases
+
+[Chromium geometry](comparisons/css/geometry.json) records the B element's
+x, y, width and height at 240 × 120 CSS pixels. The ten cases align initial
+display, sizing and flex defaults explicitly. Regenerate with
+`python3 comparisons/css/chromium.py /path/to/chrome` and run
+`cargo test --locked -p canto-canvas --test css_conformance chromium_geometry`.
+The test consumes checked-in measurements and does not launch a browser.
