@@ -174,3 +174,5 @@ Hold Shift while dragging the resize handle to preserve the starting aspect rati
 Drag a layer name onto another row in the flat layer list to take its stack position. The outlined row shows the destination. Dropping outside the list or pressing Escape cancels the drag. Group membership is preserved.
 
 Alt+Up expands selection to the nearest containing group. Alt+Down descends toward the original primary layer. Navigation expands the corresponding branch without adding history entries.
+
+F4 samples the primary layer’s appearance. F5 applies it to the entire selection as one undoable edit. Text, image and shape layers require a matching source kind. Position, content, links and animation keys stay intact.

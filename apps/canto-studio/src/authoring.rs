@@ -138,3 +138,64 @@ fn probe_289_hierarchy() {
         s.hierarchy_step(false);
     });
 }
+
+impl Studio {
+    pub fn copy_style(&mut self) {
+        self.copied_style = Some(self.project.layers[self.selected].clone());
+        self.message = "Copied appearance · F5 to apply".into();
+    }
+    pub fn paste_style(&mut self) {
+        let Some(style) = &self.copied_style else {
+            self.message = "F4 copies a layer's appearance".into();
+            return;
+        };
+        let compatible = |l: &Layer| {
+            l.asset.is_some() == style.asset.is_some() && l.text.is_some() == style.text.is_some()
+        };
+        if self
+            .selection
+            .iter()
+            .any(|&i| !compatible(&self.project.layers[i]))
+        {
+            self.message = "Select layers of the same kind as the source".into();
+            return;
+        }
+        if self
+            .selection
+            .iter()
+            .all(|&i| self.project.layers[i].matches_appearance(style))
+        {
+            return;
+        }
+        self.checkpoint();
+        for &i in &self.selection {
+            self.project.layers[i].copy_appearance(self.copied_style.as_ref().unwrap());
+        }
+        self.rebuild();
+        self.message = "Applied appearance".into();
+    }
+}
+
+#[test]
+fn probe_290_style() {
+    let mut s = Studio::new();
+    s.copy_style();
+    s.select(5);
+    s.paste_style();
+    assert!(s.undo.is_empty());
+    s.select(1);
+    s.toggle(2);
+    let old = s.project.source();
+    s.paste_style();
+    for i in [1, 2] {
+        assert!(s.project.layers[i].matches_appearance(&s.project.layers[0]));
+    }
+    s.restore(true);
+    assert_eq!(old, s.project.source());
+    let mut target = s.project.layers[1].clone();
+    measure(290, "apply_appearance_128", || {
+        for _ in 0..128 {
+            target.copy_appearance(std::hint::black_box(&s.project.layers[0]))
+        }
+    });
+}

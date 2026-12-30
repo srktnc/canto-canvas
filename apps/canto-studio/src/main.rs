@@ -133,6 +133,7 @@ struct Studio {
     preview: bool,
     board_index: usize,
     inspector: usize,
+    copied_style: Option<Layer>,
     library: bool,
     collapsed: std::collections::BTreeSet<u32>,
     snap: bool,
@@ -189,6 +190,7 @@ impl Studio {
             preview: false,
             board_index: 0,
             inspector: 0,
+            copied_style: None,
             library: false,
             collapsed: Default::default(),
             snap: true,
@@ -1096,6 +1098,8 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Named(NamedKey::F4) if !s.preview && !event.repeat => s.copy_style(),
+                    Key::Named(NamedKey::F5) if !s.preview && !event.repeat => s.paste_style(),
                     Key::Character("l" | "L") if !s.preview && !event.repeat => {
                         if s.mods.shift_key() {
                             s.unlink()
