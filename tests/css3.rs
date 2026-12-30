@@ -17,3 +17,18 @@ fn custom_property_aliases_use_declaring_scope() {
     ui.try_layout(240., 120.).unwrap();
     assert_eq!(ui.get("b").unwrap().bounds.w, 27.);
 }
+
+#[test]
+fn place_shorthands_preserve_safe_and_unsafe_axes() {
+    let ui = sample(
+        "Root{display:grid;grid:60px 60px / 240px;place-items:safe center unsafe end} B{width:32px;height:12px}",
+    );
+    let b = ui.get("b").unwrap().bounds;
+    assert_eq!((b.x, b.y), (208., 84.));
+    let ui = sample(
+        "Root{display:grid;grid:60px 60px / 240px} B{place-self:safe center;width:32px;height:12px}",
+    );
+    let b = ui.get("b").unwrap().bounds;
+    assert_eq!((b.x, b.y), (104., 84.));
+    assert!(Ui::parse("<Root/>", "Root{place-items:safe}").is_err());
+}

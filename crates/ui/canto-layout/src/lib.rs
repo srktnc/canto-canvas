@@ -129,6 +129,22 @@ fn pair<T: Copy>(s: &str, decode: fn(&str) -> Result<T, String>) -> Result<(T, T
     Ok((first, second))
 }
 
+// A place axis can consist of a safety modifier and an alignment keyword.
+fn place<T: Copy>(s: &str, decode: fn(&str) -> Result<T, String>) -> Result<(T, T), String> {
+    let s = s.trim();
+    let mut spans = s.split_whitespace();
+    let head = spans.next().ok_or("empty alignment")?;
+    if matches!(head, "safe" | "unsafe" | "first" | "last") {
+        spans.next().ok_or("missing alignment keyword")?;
+    }
+    let Some(second) = spans.next() else {
+        let both = decode(s)?;
+        return Ok((both, both));
+    };
+    let index = second.as_ptr() as usize - s.as_ptr() as usize;
+    Ok((decode(s[..index].trim_end())?, decode(&s[index..])?))
+}
+
 fn overflow(s: &str) -> Result<Overflow, String> {
     // Taffy Scroll with zero reserved gutter has the sizing behavior of auto.
     if s == "auto" {
@@ -503,13 +519,13 @@ pub fn apply(l: &mut Style, flow: &mut Flow, key: &str, v: &str) -> Result<bool,
         "flex" => (l.flex_grow, l.flex_shrink, l.flex_basis) = flex_values(v)?,
         "align-items" => l.align_items = parse(v)?,
         "justify-items" => l.justify_items = parse(v)?,
-        "place-items" => (l.align_items, l.justify_items) = pair(v, parse)?,
+        "place-items" => (l.align_items, l.justify_items) = place(v, parse)?,
         "align-content" => l.align_content = parse(v)?,
         "justify-content" => l.justify_content = parse(v)?,
-        "place-content" => (l.align_content, l.justify_content) = pair(v, parse)?,
+        "place-content" => (l.align_content, l.justify_content) = place(v, parse)?,
         "align-self" => l.align_self = self_alignment(v)?,
         "justify-self" => l.justify_self = self_alignment(v)?,
-        "place-self" => (l.align_self, l.justify_self) = pair(v, self_alignment)?,
+        "place-self" => (l.align_self, l.justify_self) = place(v, self_alignment)?,
         "grid" | "grid-template" => {
             let v = if v == "none" { "none / none" } else { v };
             let (rows, cols) = v.split_once('/').ok_or("expected grid rows / columns")?;
