@@ -8,6 +8,7 @@ mod view;
 
 #[derive(Default)]
 struct Model {
+    components: std::collections::BTreeSet<String>,
     states: std::collections::BTreeSet<String>,
     types: BTreeMap<String, String>,
     bindings: Bindings,
@@ -57,6 +58,32 @@ fn render(
             return Err("RJX expects a native view element".into());
         }
         tag if TAGS.contains(&tag) => tag,
+        custom if model.components.contains(custom) => {
+            if node.children().any(|child| {
+                child.is_element() || !child.text().unwrap_or_default().trim().is_empty()
+            }) || !directive.is_empty()
+            {
+                return Err(
+                    "wrap composed components in an ordinary element for branches or loops".into(),
+                );
+            }
+            write!(out, "<Include src=\"{custom}.ui\"").unwrap();
+            for attr in node.attributes() {
+                let field = attr.name();
+                canto_parser::identifier(field)?;
+                let value = attr.value();
+                canto_parser::identifier(value)?;
+                if field == "prefix" {
+                    write!(out, " prefix=\"{value}\"").unwrap();
+                } else if !model.types.contains_key(value) {
+                    return Err(format!("unknown component input {value}"));
+                } else {
+                    write!(out, " prop-{field}=\"{value}\"").unwrap();
+                }
+            }
+            out.push_str("/>");
+            return Ok(());
+        }
         unknown => return Err(format!("unsupported RJX element {unknown:?}")),
     };
     write!(out, "<{tag}{directive}").unwrap();
@@ -76,7 +103,16 @@ pub fn lower(source: &str) -> Result<String, String> {
     parse(source).map(|(xml, _)| xml)
 }
 fn parse(source: &str) -> Result<(String, Model), String> {
-    let mut model = Model::default();
+    parse_with(source, Default::default())
+}
+fn parse_with(
+    source: &str,
+    components: std::collections::BTreeSet<String>,
+) -> Result<(String, Model), String> {
+    let mut model = Model {
+        components,
+        ..Default::default()
+    };
     let header = source
         .trim()
         .strip_prefix("component")
@@ -306,4 +342,53 @@ fn keyed_loops_use_native_identity() {
     let xml = lower(src).unwrap();
     assert!(xml.contains("each=\"item in items\" key=\"item\""));
     assert!(lower(&src.replace("key={item}", "")).is_err());
+}
+
+/// Compile explicitly supplied components, keyed by component name. No disk reads.
+pub fn compile_components<B: Backend>(
+    entry: &str,
+    sources: &BTreeMap<String, String>,
+) -> Result<Generated, String> {
+    if !sources.contains_key(entry) {
+        return Err(format!("missing component {entry}"));
+    }
+    let names: std::collections::BTreeSet<_> = sources.keys().cloned().collect();
+    let mut files = BTreeMap::new();
+    let mut bindings = Bindings::default();
+    for (name, source) in sources {
+        let (xml, model) = parse_with(source, names.clone())?;
+        if source
+            .trim()
+            .strip_prefix("component")
+            .and_then(|s| s.split_once('{'))
+            .map(|(n, _)| n.trim())
+            != Some(name.as_str())
+        {
+            return Err(format!("component name does not match {name}"));
+        }
+        if name == entry {
+            bindings = model.bindings;
+        } else if !model.bindings.expressions.is_empty()
+            || !model.bindings.predicates.is_empty()
+            || !model.bindings.defaults.is_empty()
+        {
+            return Err("child components require direct property bindings".into());
+        }
+        files.insert(std::path::PathBuf::from(format!("{name}.ui")), xml);
+    }
+    let (template, xml) = canto_compiler::expand_sources::<B>(
+        std::path::Path::new(&format!("{entry}.ui")),
+        String::new(),
+        files,
+    )?;
+    template.generate_with::<B>(xml, &bindings)
+}
+#[test]
+fn component_inputs_are_bound_and_prefixed() {
+    let (xml, _) = parse_with(
+        "component A{prop label:String; view {<Card title={label} prefix='first'/>}}",
+        ["Card".to_string()].into_iter().collect(),
+    )
+    .unwrap();
+    assert!(xml.contains("<Include src=\"Card.ui\" prop-title=\"label\" prefix=\"first\"/>"));
 }

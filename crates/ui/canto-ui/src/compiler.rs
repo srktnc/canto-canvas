@@ -261,3 +261,28 @@ fn rjx_props_events_and_scoped_css_use_the_regular_backend() {
     assert!(result.css.contains("data-canto"));
     assert!(compile_rjx("component Card {view { <span>{missing}</span> }}").is_err());
 }
+
+/// Lower an explicit in-memory library of RJX components with scoped styles.
+pub fn compile_rjx_components(
+    entry: &str,
+    sources: &BTreeMap<String, String>,
+) -> Result<Generated, String> {
+    canto_rjx::compile_components::<Sheet>(entry, sources)
+}
+#[test]
+fn rjx_components_bind_typed_inputs() {
+    let sources = BTreeMap::from([
+        (
+            "Page".into(),
+            "component Page{prop title:String;view{<div><Card label={title} prefix='top'/></div>}}"
+                .into(),
+        ),
+        (
+            "Card".into(),
+            "component Card{prop label:String;view{<span id='value'>{label}</span>}}".into(),
+        ),
+    ]);
+    let generated = compile_rjx_components("Page", &sources).unwrap();
+    assert!(generated.rust.contains("props.title"));
+    assert!(generated.template.contains("top-value"));
+}
