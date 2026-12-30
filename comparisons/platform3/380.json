@@ -1,0 +1,13 @@
+{
+  "revision": "423dc5e288aeff1d9a41c59b01f41445d2aeccb7",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+  "features": "default including shadcn",
+  "build_cache": "shared dependency cache, fresh source archive",
+  "target": "aarch64-linux-android",
+  "example": "orbit_android",
+  "operation": "check",
+  "physical_device_run": false,
+  "success": true,
+  "wall_seconds": 3.797,
+  "apk_built": false
+}
