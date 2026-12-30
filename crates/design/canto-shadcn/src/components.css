@@ -44,3 +44,12 @@ Button:focus-visible, .input:focus { box-shadow: 0 0 0 3px var(--ring); }
 #dialog { width: 420px; box-shadow: 0 12px 36px #00000026; }
 #detail { margin-top: 12px; height: 24px; color: var(--muted-foreground); }
 .actions { margin-top: 28px; justify-content: flex-end; gap: 10px; }
+.badge { padding: 2px 10px; border-radius: 100px; background: var(--secondary); font-size: var(--caption); }
+.badge.success { color: var(--success); }
+.alert { padding: 16px; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.alert.error { color: var(--error); border-color: var(--error); }
+.tabs { flex-direction: row; gap: 4px; padding: 4px; background: var(--secondary); border-radius: var(--radius); }
+.tabs .tab { height: 28px; padding: 0 12px; background: transparent; color: var(--muted-foreground); }
+.tabs .tab[aria-selected="true"] { background: var(--card); color: var(--foreground); box-shadow: var(--shadow); }
+.tabs .tab:focus { border: 1px solid var(--ring); }
+.separator { height: 1px; background: var(--border); }

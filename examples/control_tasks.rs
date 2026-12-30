@@ -20,4 +20,10 @@ fn main() {
             Some(900)
         )
     });
+    let sheet = canto_canvas::shadcn::stylesheet("");
+    sample("tabs", || {
+        let mut u=canto_canvas::ui::Ui::parse(r#"<Window><Row class="tabs" role="tablist"><Button class="tab" role="tab" aria-selected="true" id="a">One</Button></Row><Box class="separator"/><Text class="badge success">Saved</Text><Text class="alert error">Error</Text></Window>"#,&sheet).unwrap();
+        u.try_layout(360., 260.).unwrap();
+        assert_eq!(u.get("a").unwrap().bounds.h, 28.);
+    });
 }
