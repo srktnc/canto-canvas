@@ -5,6 +5,10 @@ use std::time::Duration;
 use wgpu::*;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let adapter = pollster::block_on(Instance::default().request_adapter(&Default::default()))?;
+    let csv = std::env::args().any(|s| s == "--csv");
+    if csv {
+        println!("frame,cpu_submit_ns,completion_wait_ns,box_pass_ms,uploaded_bytes,reused");
+    }
     let raw = std::env::args().any(|s| s == "--timestamps");
     let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
         required_features: if raw {
@@ -62,10 +66,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         canvas.frame(&gpu, &target, 1., |c, _| {
             ui.draw_at(c, Duration::from_secs_f64(i as f64 / 60.), |_, _| {})
         });
+        let encoded = tick.elapsed();
+        let mut pass_time = None;
         assert_eq!(canvas.batch_stats().draws, 1);
         gpu.device.poll(PollType::wait_indefinitely())?;
+        let elapsed = tick.elapsed();
         if i >= 20 {
-            frames.push(tick.elapsed().as_secs_f64() * 1000.);
+            frames.push(elapsed.as_secs_f64() * 1000.);
         }
         if raw {
             let mut cmd = gpu.device.create_command_encoder(&Default::default());
@@ -88,8 +95,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         / 1e6,
                 );
             }
+            if i >= 20 && end > start {
+                pass_time = times.last().copied();
+            }
             drop(bytes);
             staging.unmap();
+        }
+        if csv {
+            if i >= 20 {
+                println!(
+                    "{},{},{},{},{},{}",
+                    i - 19,
+                    encoded.as_nanos(),
+                    (elapsed - encoded).as_nanos(),
+                    pass_time.map(|time| time.to_string()).unwrap_or_default(),
+                    canvas.instance_upload_bytes(),
+                    canvas.batch_stats().reused
+                );
+            }
+            continue;
         }
         if i == 19 || i == 139 {
             let c = gpu.device.get_internal_counters().hal;
@@ -110,6 +134,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 canvas.batch_stats().reused
             );
         }
+    }
+    if csv {
+        return Ok(());
     }
     frames.sort_by(f64::total_cmp);
     println!(
