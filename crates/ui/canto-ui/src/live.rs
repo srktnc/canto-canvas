@@ -70,6 +70,8 @@ impl LiveView {
 /// Poll explicit RJX and optional CSS paths. Failed builds and failed installs
 /// leave the last accepted revision in place. The host controls activation.
 pub struct LiveRjx {
+    library: Option<(String, std::collections::BTreeMap<String, PathBuf>)>,
+    accepted_library: std::collections::BTreeMap<String, String>,
     source: PathBuf,
     css: Option<PathBuf>,
     accepted: Option<(String, String)>,
@@ -78,11 +80,24 @@ pub struct LiveRjx {
 impl LiveRjx {
     pub fn new(path: impl Into<PathBuf>, css: Option<PathBuf>) -> Self {
         Self {
+            library: None,
+            accepted_library: Default::default(),
             source: path.into(),
             css,
             accepted: None,
             next: Instant::now(),
         }
+    }
+    /// Subscribe to an explicit set of named components. A change in any
+    /// component triggers one installation for the composed root.
+    pub fn library(
+        entry: &str,
+        mut files: std::collections::BTreeMap<String, PathBuf>,
+    ) -> Result<Self, String> {
+        let path = files.remove(entry).ok_or("missing RJX entry")?;
+        let mut live = Self::new(path, None);
+        live.library = Some((entry.into(), files));
+        Ok(live)
     }
     pub fn deadline(&self) -> Instant {
         self.next
@@ -101,11 +116,25 @@ impl LiveRjx {
             read(&self.source)?,
             self.css.as_ref().map(read).transpose()?.unwrap_or_default(),
         );
-        if self.accepted.as_ref() == Some(&input) {
+        let mut sources = std::collections::BTreeMap::new();
+        if let Some((_, files)) = &self.library {
+            for (name, path) in files {
+                sources.insert(name.clone(), read(path)?);
+            }
+        }
+        if self.accepted.as_ref() == Some(&input) && self.accepted_library == sources {
             return Ok(false);
         }
-        let generated = crate::compiler::compile_rjx_styled(&input.0, &input.1)?;
+        let generated = if let Some((entry, _)) = &self.library {
+            sources.insert(entry.clone(), input.0.clone());
+            let compiled = crate::compiler::compile_rjx_components(entry, &sources)?;
+            sources.remove(entry);
+            compiled
+        } else {
+            crate::compiler::compile_rjx_styled(&input.0, &input.1)?
+        };
         install(generated)?;
+        self.accepted_library = sources;
         self.accepted = Some(input);
         Ok(true)
     }
@@ -208,4 +237,40 @@ mod tests {
         fs::remove_file(css).unwrap();
         fs::remove_dir(dir).unwrap();
     }
+}
+
+#[test]
+fn changed_child_reloads_only_after_valid_install() {
+    let dir = std::env::temp_dir().join(format!("canto-rjx-library-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let parent = dir.join("Main.rjx");
+    let child = dir.join("Card.rjx");
+    fs::write(&parent, "component Main{view{<Window><Card/></Window>}}").unwrap();
+    let src = "component Card{view{<span>Ready</span>}}";
+    fs::write(&child, src).unwrap();
+    let mut live = LiveRjx::library(
+        "Main",
+        [("Main".into(), parent), ("Card".into(), child.clone())].into(),
+    )
+    .unwrap();
+    assert!(
+        live.poll(live.deadline(), |g| {
+            assert!(g.template.contains("Ready"));
+            Ok(())
+        })
+        .unwrap()
+    );
+    fs::write(&child, "component Card{").unwrap();
+    assert!(live.poll(live.deadline(), |_| panic!()).is_err());
+    fs::write(&child, src.replace("Ready", "Changed")).unwrap();
+    assert!(live.poll(live.deadline(), |_| Err("busy".into())).is_err());
+    assert!(
+        live.poll(live.deadline(), |g| {
+            assert!(g.template.contains("Changed"));
+            Ok(())
+        })
+        .unwrap()
+    );
+    assert!(!live.poll(live.deadline(), |_| panic!()).unwrap());
+    fs::remove_dir_all(dir).unwrap();
 }
