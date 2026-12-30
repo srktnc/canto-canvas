@@ -1257,8 +1257,7 @@ fn main() {
                 || Ok(Project::default()),
                 |file| Project::read(Path::new(file)),
             )
-            .and_then(apply)
-            .and_then(|project| project.describe());
+            .and_then(|project| project.describe(patch.as_deref().map(Path::new)));
         match result {
             Ok(text) => println!("{text}"),
             Err(e) => {
