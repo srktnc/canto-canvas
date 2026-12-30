@@ -1,5 +1,6 @@
 //! A small WGSL graph workspace. Only fixed operations contribute source code.
 use super::*;
+use canto_canvas::shadcn::DARK;
 use canto_canvas::{
     shader::{Shader, ShaderParams},
     ui::Pointer,
@@ -233,17 +234,17 @@ impl Scene for Material {
             )
             .unwrap();
         self.canvas.frame(gpu,target,scale,|c,r|{
-            c.rect(r,0.,&Paint::color(Color::hex("121120")));
+            c.rect(r,0.,&Paint::color(Color::hex(DARK.background)));
             let title=Rect::new(32.,16.,r.w-64.,44.);
             c.text(title,"Material graph",c.font(Color::white(),24.,680.,false),Align::Left);
-            c.text(title,&self.status,c.font(Color::hex("8ee5cb"),14.,500.,false),Align::Right);
+            c.text(title,&self.status,c.font(Color::hex(DARK.success),14.,500.,false),Align::Right);
             let y=r.h*0.50;
             let preview=Rect::new(32.,76.,r.w-64.,y-88.);
             c.rect(preview,16.,&Paint::image(c.image("preview").unwrap(),preview.x,preview.y,preview.w,preview.h,0.,1.));
             self.area=Rect::new(32.,y,r.w-64.,r.h-y-52.);
-            c.rect(self.area,16.,&Paint::color(Color::hex("1c1a2f")));
+            c.rect(self.area,16.,&Paint::color(Color::hex(DARK.card)));
             self.graph.draw(c,self.area);
-            c.text(Rect::new(32.,r.h-48.,r.w-64.,40.),"1 Ripple   2 Embers   3 Iris   4 Invert   5 Mono   6 Posterize    ·    Del remove    ·    S save   O open   R reset   E WGSL",c.font(Color::hex("b7b4d0"),13.,450.,false),Align::Left);
+            c.text(Rect::new(32.,r.h-48.,r.w-64.,40.),"1 Ripple   2 Embers   3 Iris   4 Invert   5 Mono   6 Posterize    ·    Del remove    ·    S save   O open   R reset   E WGSL",c.font(Color::hex(DARK.muted),13.,450.,false),Align::Left);
         })
     }
     fn event(&mut self, w: &Window, event: WindowEvent) {

@@ -15,7 +15,7 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [dependencies]
-canto-canvas.workspace = true
+canto-canvas = {workspace=true,features=["shadcn"]}
 cssparser.workspace = true
 roxmltree.workspace = true
 serde.workspace = true

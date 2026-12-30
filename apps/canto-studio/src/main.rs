@@ -1120,6 +1120,7 @@ impl Scene for App {
                             d.reveal(&id);
                         }
                     }
+                    Key::Character("t" | "T") if !s.preview && !event.repeat => s.theme_selection(),
                     Key::Named(NamedKey::F4) if !s.preview && !event.repeat => s.copy_style(),
                     Key::Named(NamedKey::F5) if !s.preview && !event.repeat => s.paste_style(),
                     Key::Character("l" | "L") if !s.preview && !event.repeat => {

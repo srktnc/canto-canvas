@@ -1,12 +1,13 @@
 use super::*;
 use canto_canvas::paint::Path;
-const MUTED: &str = "a2a2b3";
-const TEXT: &str = "f2f1f7";
-const ACCENT: &str = "c5afff";
+use canto_canvas::shadcn::DARK;
+const MUTED: &str = DARK.muted;
+const TEXT: &str = DARK.foreground;
+const ACCENT: &str = DARK.primary;
 const LEFT: f32 = 211.;
 const RIGHT: f32 = 244.;
-const PANEL: &str = "17171e";
-const LINE: &str = "303039";
+const PANEL: &str = DARK.card;
+const LINE: &str = DARK.border;
 
 fn fill(c: &mut Canvas, r: Rect, radius: f32, ink: &str) {
     c.rect(r, radius, &Paint::color(Color::hex(ink)))
@@ -52,18 +53,18 @@ impl Studio {
             r,
             7.,
             if prime {
-                if hot { "e3d7ff" } else { ACCENT }
+                if hot { DARK.ring } else { ACCENT }
             } else if hot {
-                "3c394b"
+                DARK.hover
             } else {
-                "262630"
+                DARK.secondary
             },
         );
         c.text(
             r,
             name,
             c.font(
-                Color::hex(if prime { "1d152b" } else { TEXT }),
+                Color::hex(if prime { DARK.on_primary } else { TEXT }),
                 12.,
                 580.,
                 false,
@@ -78,7 +79,7 @@ impl Studio {
             self.paint_source(c, r);
             return;
         }
-        fill(c, r, 0., "101016");
+        fill(c, r, 0., DARK.background);
         let w = r.w;
         let h = r.h;
         let bottom = h - 134.;
@@ -97,7 +98,7 @@ impl Studio {
                 grid.rect(x as f32, y as f32, 1.4, 1.4)
             }
         }
-        c.vg.fill_path(&grid, &Paint::color(Color::hex("343443")));
+        c.vg.fill_path(&grid, &Paint::color(Color::hex(DARK.border)));
         let (cx, cy) = area.center();
         let (vw, vh) = self.board_size();
         let scale = ((area.w - 88.) / vw)
@@ -155,9 +156,9 @@ impl Studio {
                     c,
                     selection,
                     if idx == self.selected {
-                        "f5edff"
+                        DARK.ring
                     } else {
-                        "b292fd"
+                        DARK.primary
                     },
                 );
                 if idx != self.selected {
@@ -165,8 +166,8 @@ impl Studio {
                 }
                 for x in [selection.x, selection.x + selection.w] {
                     for y in [selection.y, selection.y + selection.h] {
-                        fill(c, Rect::new(x - 4., y - 4., 8., 8.), 1., "8060df");
-                        fill(c, Rect::new(x - 3., y - 3., 6., 6.), 1., "ffffff");
+                        fill(c, Rect::new(x - 4., y - 4., 8., 8.), 1., DARK.primary);
+                        fill(c, Rect::new(x - 3., y - 3., 6., 6.), 1., DARK.foreground);
                     }
                 }
                 if self.inspector == 1
@@ -175,12 +176,16 @@ impl Studio {
                     for (i, [u, v]) in points.iter().enumerate() {
                         let x = selection.x + selection.w * u / 100.;
                         let y = selection.y + selection.h * v / 100.;
-                        c.dot(x, y, 6., Color::hex("211937"));
+                        c.dot(x, y, 6., Color::hex(DARK.on_primary));
                         c.dot(
                             x,
                             y,
                             4.,
-                            Color::hex(if i == self.node { "ffac72" } else { "dcceff" }),
+                            Color::hex(if i == self.node {
+                                DARK.danger
+                            } else {
+                                DARK.primary
+                            }),
                         );
                         self.targets
                             .push((Rect::new(x - 8., y - 8., 16., 16.), Tool::Node(i)));
@@ -199,11 +204,11 @@ impl Studio {
             }
         }
         if let Some((ghost, _)) = self.drop_preview() {
-            fill(c, ghost, 6., "65dac633");
-            outline(c, ghost, "65dac6");
+            fill(c, ghost, 6., &format!("{}33", DARK.success));
+            outline(c, ghost, DARK.success);
         }
         if let Some(rect) = self.marquee() {
-            fill(c, rect, 1., "ac99ff30");
+            fill(c, rect, 1., &format!("{}30", DARK.ring));
             outline(c, rect, ACCENT);
         }
         if self.dragged && self.drag.is_some_and(|d| matches!(d.tool, Tool::Move)) {
@@ -212,7 +217,7 @@ impl Studio {
                     c,
                     Rect::new(b.x + g * scale, area.y, 1., area.h),
                     0.,
-                    "5ff5d8",
+                    DARK.success,
                 );
             }
             if let Some(g) = self.guides[1] {
@@ -220,7 +225,7 @@ impl Studio {
                     c,
                     Rect::new(area.x, b.y + g * scale, area.w, 1.),
                     0.,
-                    "5ff5d8",
+                    DARK.success,
                 );
             }
         }
@@ -233,7 +238,7 @@ impl Studio {
                 Tool::Snap,
             );
             let zbar = Rect::new(cx - 69., bottom - 47., 138., 38.);
-            fill(c, zbar, 10., "191922");
+            fill(c, zbar, 10., DARK.card);
             self.button(
                 c,
                 Rect::new(zbar.x + 4., zbar.y + 4., 30., 30.),
@@ -370,15 +375,15 @@ impl Studio {
                 let line = Rect::new(8., y - 2., LEFT - 17., 34.);
                 self.targets.push((line, Tool::Select(i)));
                 if self.selection.contains(&i) {
-                    fill(c, line, 7., "362d51")
+                    fill(c, line, 7., DARK.hover)
                 } else if inside(line, self.pointer) {
-                    fill(c, line, 7., "24242e");
+                    fill(c, line, 7., DARK.secondary);
                     if self.drag.is_some_and(|d| matches!(d.tool, Tool::Select(_))) {
                         outline(c, line, ACCENT);
                     }
                 }
                 let color = if l.hidden {
-                    "757585"
+                    DARK.muted
                 } else if self.selection.contains(&i) {
                     ACCENT
                 } else {
@@ -390,7 +395,7 @@ impl Studio {
                     let ink = if l.color.starts_with('#') {
                         &l.color
                     } else {
-                        "ffbd76"
+                        DARK.danger
                     };
                     fill(
                         c,
@@ -402,7 +407,7 @@ impl Studio {
                 let mut tx = 46.;
                 if let Some(&group) = l.groups.last() {
                     let chip = Rect::new(41., y + 4., 38., 23.);
-                    fill(c, chip, 5., "443765");
+                    fill(c, chip, 5., DARK.hover);
                     label(c, 46., y + 15., 10., &format!("G{group}"), ACCENT);
                     self.targets.push((chip, Tool::PickGroup(group)));
                     tx = 85.;
@@ -522,9 +527,9 @@ impl Studio {
                     r,
                     6.,
                     if inside(r, self.pointer) {
-                        "45395a"
+                        DARK.hover
                     } else {
-                        "272732"
+                        DARK.secondary
                     },
                 );
                 let horizontal = j < 3;
@@ -577,9 +582,9 @@ impl Studio {
                     a,
                     6.,
                     if inside(a, self.pointer) {
-                        "353443"
+                        DARK.border
                     } else {
-                        "24242e"
+                        DARK.secondary
                     },
                 );
                 label(c, a.x + 11., a.y + 17., 12., key, MUTED);
@@ -599,7 +604,7 @@ impl Studio {
                 );
                 if i < 4 {
                     let unit = Rect::new(a.x + 70., a.y + 4., 25., 26.);
-                    fill(c, unit, 4., "353344");
+                    fill(c, unit, 4., DARK.border);
                     label(
                         c,
                         unit.x + 6.,
@@ -675,7 +680,7 @@ impl Studio {
                 );
             } else if layer.text.is_some() {
                 let a = Rect::new(x, 436., 204., 44.);
-                fill(c, a, 6., "24242e");
+                fill(c, a, 6., DARK.secondary);
                 self.editor.draw(c, a)
             } else {
                 label(
@@ -708,7 +713,7 @@ impl Studio {
                 Tool::Delete,
             );
         }
-        fill(c, Rect::new(0., bottom, w, 134.), 0., "191922");
+        fill(c, Rect::new(0., bottom, w, 134.), 0., DARK.card);
         fill(c, Rect::new(0., bottom, w, 1.), 0., LINE);
         self.button(
             c,
@@ -760,7 +765,12 @@ impl Studio {
         self.timeline = Rect::new(LEFT + 24., bottom + 14., right - LEFT - 53., 90.);
         let t = self.timeline;
         self.targets.push((t, Tool::Seek));
-        fill(c, Rect::new(t.x, bottom + 64., t.w, 28.), 6., "302a45");
+        fill(
+            c,
+            Rect::new(t.x, bottom + 64., t.w, 28.),
+            6.,
+            DARK.secondary,
+        );
         for i in 0..=30 {
             let x = t.x + t.w * i as f32 / 30.;
             let length = if i % 5 == 0 {
@@ -780,21 +790,26 @@ impl Studio {
                 c,
                 Rect::new(x, bottom + 55. - length, 1., length),
                 0.,
-                "666576",
+                DARK.muted,
             );
         }
         for k in layer.keys.keys() {
             let x = t.x + t.w * (*k as f32 / END as f32);
             let hit = Rect::new(x - 10., bottom + 64., 20., 28.);
             if inside(hit, self.pointer) {
-                c.dot(x, bottom + 78., 10., Color::hex("54486c"));
+                c.dot(x, bottom + 78., 10., Color::hex(DARK.hover));
             }
             diamond(c, x, bottom + 78.);
             self.targets.push((hit, Tool::KeyAt(*k)));
         }
         let tick = t.x + t.w * self.time as f32 / END as f32;
-        fill(c, Rect::new(tick - 1., bottom + 37., 2., 66.), 1., "ff916c");
-        c.dot(tick, bottom + 37., 4., Color::hex("ff916c"));
+        fill(
+            c,
+            Rect::new(tick - 1., bottom + 37., 2., 66.),
+            1.,
+            DARK.danger,
+        );
+        c.dot(tick, bottom + 37., 4., Color::hex(DARK.danger));
         label(
             c,
             17.,
@@ -817,7 +832,7 @@ impl Studio {
 impl Studio {
     fn paint_source(&mut self, c: &mut Canvas, r: Rect) {
         let split = (r.w * 0.49).round();
-        fill(c, r, 0., "111118");
+        fill(c, r, 0., DARK.background);
         fill(c, Rect::new(0., 0., r.w, 62.), 0., PANEL);
         fill(c, Rect::new(0., 61., r.w, 1.), 0., LINE);
         c.text(
@@ -838,8 +853,8 @@ impl Studio {
         if valid {
             self.button(c, apply, "Apply", Tool::Apply);
         } else {
-            fill(c, apply, 7., "262630");
-            label(c, apply.x + 34., 31., 12., "Apply", "747485");
+            fill(c, apply, 7., DARK.secondary);
+            label(c, apply.x + 34., 31., 12., "Apply", DARK.muted);
         }
         self.button(c, Rect::new(20., 84., 102., 33.), "view.ui", Tool::Tab(0));
         self.button(
@@ -875,7 +890,7 @@ impl Studio {
             .as_deref()
             .or(draft.review.as_deref())
             .unwrap_or("View and styles are valid");
-        let ink = if valid { "75dbb4" } else { "ff9e83" };
+        let ink = if valid { DARK.success } else { DARK.danger };
         c.dot(26., r.h - 35., 4., Color::hex(ink));
         label(
             c,
@@ -886,7 +901,7 @@ impl Studio {
             ink,
         );
         let area = Rect::new(split, 133., r.w - split - 20., r.h - 201.);
-        fill(c, area, 10., "0c0c14");
+        fill(c, area, 10., DARK.background);
         let (cx, cy) = area.center();
         let z = ((area.w - 56.) / width).min((area.h - 90.) / height);
         let left = cx - width * z / 2.;
@@ -1025,9 +1040,9 @@ impl Studio {
                     let x = 18. + depth as f32 * 7.;
                     let r = Rect::new(10., y, 184., 30.);
                     if self.selection.contains(&index) {
-                        fill(c, r, 6., "362d51")
+                        fill(c, r, 6., DARK.hover)
                     } else if inside(r, self.pointer) {
-                        fill(c, r, 6., "262630")
+                        fill(c, r, 6., DARK.secondary)
                     }
                     let name = layer.name.chars().take(20 - depth).collect::<String>();
                     label(
@@ -1064,7 +1079,7 @@ impl Studio {
         }
         let r = Rect::new(x + 8., y + 7., 108., 74.);
         self.curve = r;
-        fill(c, r.inset(-7.), 8., "282634");
+        fill(c, r.inset(-7.), 8., DARK.secondary);
         let local = layer.segments.get(&self.time).copied();
         let [a, b, u, v] = local.or(layer.easing).unwrap_or(LINEAR);
         let (x1, y1) = (r.x + r.w * a, r.y + r.h * (1. - b));
@@ -1086,7 +1101,7 @@ impl Studio {
                 u,
                 v,
                 5.,
-                Color::hex(if i == 0 { "ffac72" } else { "75dbb4" }),
+                Color::hex(if i == 0 { DARK.danger } else { DARK.success }),
             );
             self.targets
                 .push((Rect::new(u - 10., v - 10., 20., 20.), Tool::Curve(i)));
@@ -1326,7 +1341,7 @@ impl Studio {
         };
         label(c, x, 293., 12., hint, MUTED);
         let field = Rect::new(x, 312., 204., 42.);
-        fill(c, field, 6., "24242e");
+        fill(c, field, 6., DARK.secondary);
         self.binding_name.draw(c, field);
         self.button(
             c,

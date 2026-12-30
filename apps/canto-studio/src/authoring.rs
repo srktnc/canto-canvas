@@ -268,3 +268,56 @@ fn probe_294_boards() {
         studio.project.overflow(&mut ui).unwrap()
     });
 }
+
+impl Studio {
+    /// Apply one semantic role to the selection and any linked instances.
+    pub fn theme_selection(&mut self) {
+        let t = canto_canvas::shadcn::DARK;
+        let roles = [
+            t.primary,
+            t.secondary,
+            t.success,
+            t.danger,
+            t.background,
+            t.card,
+        ];
+        let color = &self.project.layers[self.selected].color;
+        let index = roles
+            .iter()
+            .position(|role| color.trim_start_matches('#') == *role)
+            .map_or(0, |i| (i + 1) % roles.len());
+        let links: Vec<_> = self
+            .selection
+            .iter()
+            .filter_map(|i| self.project.layers[*i].link)
+            .collect();
+        self.checkpoint();
+        for (i, layer) in self.project.layers.iter_mut().enumerate() {
+            if self.selection.contains(&i) || layer.link.is_some_and(|id| links.contains(&id)) {
+                layer.color = format!("#{}", roles[index]);
+            }
+        }
+        self.rebuild();
+        self.message = format!(
+            "shadcn · {}  /  T next role",
+            [
+                "Primary",
+                "Secondary",
+                "Success",
+                "Danger",
+                "Background",
+                "Card"
+            ][index]
+        );
+    }
+}
+#[test]
+fn probe_367_theme() {
+    let mut s = Studio::new();
+    let before = s.project.source();
+    s.theme_selection();
+    assert_ne!(s.project.source(), before);
+    s.restore(true);
+    assert_eq!(s.project.source(), before);
+    measure(367, "apply_theme_selection", || s.theme_selection());
+}
