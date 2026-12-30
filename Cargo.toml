@@ -270,3 +270,7 @@ crate-type = ["cdylib"]
 [[example]]
 name = "control_tasks"
 required-features = ["widgets", "shadcn", "editor"]
+
+[[example]]
+name = "shadcn"
+required-features = ["shadcn"]

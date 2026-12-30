@@ -289,6 +289,9 @@ impl Ui {
             },
             parent,
         )?;
+        if matches!(el.attribute("checked"), Some("true" | "checked" | "")) {
+            self.elements[index].checked = true;
+        }
         // Generate siblings without changing structural matches in the XML.
         let generated = |ui: &mut Self, tag: &str, (rules, text)| {
             ui.append_compiled(
