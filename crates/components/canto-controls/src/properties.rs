@@ -234,3 +234,31 @@ fn grouped_property_validation_and_history() {
     assert!(history.redo());
     assert!(!field.apply_to(&mut history, &[0, 2], set).unwrap());
 }
+
+impl PropertyValue {
+    /// Uniform value or None for a mixed selection. Stale and empty selections
+    /// are errors so the host cannot mistake missing data for an editable mix.
+    pub fn consensus<T>(
+        objects: &[T],
+        selection: &[usize],
+        read: impl Fn(&T) -> Self,
+    ) -> Result<Option<Self>, String> {
+        let (first, rest) = selection.split_first().ok_or("empty selection")?;
+        let get = |i: usize| objects.get(i).map(&read).ok_or("stale selection");
+        let value = get(*first)?;
+        let mut same = true;
+        for &i in rest {
+            same &= get(i)? == value;
+        }
+        Ok(same.then_some(value))
+    }
+}
+#[test]
+fn mixed_inspector_rejects_stale_entries() {
+    let check = |indices: &[usize]| {
+        PropertyValue::consensus(&[1, 2, 1], indices, |i| PropertyValue::Integer(*i))
+    };
+    assert_eq!(check(&[0, 2]).unwrap(), Some(PropertyValue::Integer(1)));
+    assert_eq!(check(&[0, 1]).unwrap(), None);
+    assert!(check(&[0, 1, 3]).is_err());
+}

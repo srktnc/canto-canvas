@@ -97,4 +97,15 @@ fn main() {
         assert!(graph.insert_on_wire(2, 3));
         graph.disconnect(3);
     });
+    let objects = vec![1; 1000];
+    let selection: Vec<_> = (0..objects.len()).collect();
+    sample("inspector", || {
+        assert!(
+            PropertyValue::consensus(black_box(&objects), &selection, |v| PropertyValue::Integer(
+                *v
+            ))
+            .unwrap()
+            .is_some()
+        );
+    });
 }
