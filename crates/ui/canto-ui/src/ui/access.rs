@@ -89,6 +89,23 @@ impl Ui {
                 el.value,
                 el.tag == "Button",
             );
+            if matches!(
+                role,
+                Role::Tab | Role::TreeItem | Role::GridCell | Role::Row
+            ) && let Some(selected) = self
+                .attribute(i, "aria-selected")
+                .and_then(|s| s.parse::<bool>().ok())
+            {
+                node.set_selected(selected);
+            }
+            if matches!(role, Role::Heading | Role::TreeItem)
+                && let Some(level) = self
+                    .attribute(i, "aria-level")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|n| *n > 0)
+            {
+                node.set_level(level);
+            }
             node.set_children(
                 el.children
                     .iter()
@@ -219,4 +236,15 @@ fn semantics_and_assistive_actions_share_event_routing() {
     assert_eq!(ui.accessibility_tree(1.).focus, NodeId(2));
     events.accessibility_action(&mut ui, req(2, Request::Click));
     assert_eq!(ui.get("status").unwrap().text, "saved");
+}
+
+#[test]
+fn selected_tree_items_report_semantics() {
+    let mut ui=Ui::parse("<Window><Box role='tree'><Button id='child' role='treeitem' aria-level='2' aria-selected='true'>Child</Button></Box></Window>","").unwrap();
+    ui.layout(320., 200.);
+    let tree = ui.accessibility_tree(1.);
+    let item = &tree.nodes[2].1;
+    assert_eq!(item.role(), Role::TreeItem);
+    assert_eq!(item.level(), Some(2));
+    assert_eq!(item.is_selected(), Some(true));
 }
