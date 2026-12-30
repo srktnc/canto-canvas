@@ -6,7 +6,7 @@ pub mod text;
 pub use cascade::LayoutStats;
 mod cache;
 mod software;
-pub use cache::{Damage, SurfaceCache, SurfacePool, layout_previews};
+pub use cache::{Damage, SurfaceCache, SurfacePool, layout_documents, layout_previews};
 #[cfg(feature = "desktop")]
 mod access;
 mod compiled;

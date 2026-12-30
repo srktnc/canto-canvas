@@ -380,3 +380,48 @@ fn cached_effects_skip_identical_frames_but_keep_external_images_live() {
         assert!(pixels[(8 * 64 + if t == 0 { 8 } else { 40 }) * 4] > 200);
     }
 }
+
+/// Prepare independent UI documents in parallel. Each job owns its Taffy
+/// tree and sends only geometry to the caller. A single tree stays serial.
+pub fn layout_documents(jobs: &[(&str, &str, [f32; 2])]) -> Result<Vec<Vec<Rect>>, String> {
+    let perform = |chunk: &[(&str, &str, [f32; 2])]| {
+        chunk
+            .iter()
+            .map(|&(xml, css, [w, h])| {
+                if !w.is_finite() || !h.is_finite() || w <= 0. || h <= 0. {
+                    return Err("invalid document size".to_owned());
+                }
+                let mut ui = Ui::parse(xml, css)?;
+                ui.try_layout(w, h)?;
+                Ok(ui.elements.iter().map(|e| e.bounds).collect())
+            })
+            .collect::<Result<Vec<Vec<Rect>>, String>>()
+    };
+    if cfg!(target_arch = "wasm32") || jobs.len() < 2 {
+        return perform(jobs);
+    }
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(4);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = jobs
+            .chunks(jobs.len().div_ceil(workers))
+            .map(|chunk| scope.spawn(move || perform(chunk)))
+            .collect();
+        let mut output = Vec::with_capacity(jobs.len());
+        for worker in workers {
+            output.extend(worker.join().map_err(|_| "layout worker failed")??);
+        }
+        Ok(output)
+    })
+}
+#[test]
+fn independent_documents_keep_input_order() {
+    let jobs = [
+        ("<A/>", "", [10., 20.]),
+        ("<B><C/></B>", "C{width:32px}", [90., 50.]),
+    ];
+    let out = layout_documents(&jobs).unwrap();
+    assert_eq!((out[0][0].w, out[1][1].w), (10., 32.));
+    assert!(layout_documents(&[jobs[0], ("<Broken>", "", [10., 20.])]).is_err());
+}
