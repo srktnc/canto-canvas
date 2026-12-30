@@ -102,14 +102,27 @@ impl DisplayList {
                     })
                     .then(|| NEXT.fetch_add(1, Ordering::Relaxed))
             });
-            // Reserve the non-index slot so UI tree revisions cannot alias a list.
-            if let Some(id) = *key
-                && c.retained_group((id, usize::MAX), self.items.len(), [0., 0.], |c, hit| {
-                    hit || self.items.iter().all(|op| push_fill(c, op))
-                })
-            {
-                // The caller may issue vector commands immediately after replay.
-                c.finish_replays();
+            if let Some(id) = *key {
+                // Remember only the last transient run. Other box submissions
+                // invalidate this key before changing or evicting its storage.
+                let f = c.frame.as_ref().unwrap();
+                let signature = (
+                    id,
+                    f.target.width(),
+                    f.target.height(),
+                    f.scale.to_bits(),
+                    f.target.format(),
+                );
+                if c.last_fill == Some(signature) {
+                    c.draw_group(self.items.len(), [0., 0.], true);
+                } else {
+                    for op in &self.items {
+                        let pushed = push_fill(c, op);
+                        debug_assert!(pushed);
+                    }
+                    c.submit_boxes();
+                    c.last_fill = Some(signature);
+                }
                 return Ok(());
             }
         }

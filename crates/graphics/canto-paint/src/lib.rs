@@ -67,6 +67,7 @@ pub struct Canvas {
     device: wgpu::Device,
     queue: wgpu::Queue,
     boxes: boxes::Boxes,
+    last_fill: Option<(u64, u32, u32, u32, wgpu::TextureFormat)>,
     stats: BatchStats,
     upload_bytes: u64,
     box_submissions: usize,
@@ -112,6 +113,7 @@ impl Canvas {
             device: device.clone(),
             queue: queue.clone(),
             boxes: Default::default(),
+            last_fill: None,
             stats: Default::default(),
             upload_bytes: 0,
             box_submissions: 0,
@@ -384,6 +386,7 @@ impl Canvas {
             self.boxes.clear();
             return false;
         }
+        self.last_fill = None;
         self.boxes.select(None);
         self.flush_group(self.boxes.len(), [0., 0.], false);
         true
@@ -413,6 +416,7 @@ impl Canvas {
             2. * position[0] * f.scale / w as f32,
             -2. * position[1] * f.scale / h as f32,
         ];
+        self.last_fill = None;
         let reused = self.boxes.select(Some(id));
         if !build(self, reused) {
             self.boxes.abandon();
@@ -461,6 +465,9 @@ impl Canvas {
             self.upload_bytes += self.boxes.last_upload_bytes();
             return;
         }
+        self.draw_group(count, offset, reused);
+    }
+    fn draw_group(&mut self, count: usize, offset: [f32; 2], reused: bool) {
         self.finish_replays();
         let target = &self.frame.as_ref().unwrap().target;
         self.stats.instances += count;

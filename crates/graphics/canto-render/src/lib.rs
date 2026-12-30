@@ -296,7 +296,7 @@ impl Boxes {
         offset: [f32; 2],
         (reuse, clear): (bool, bool),
     ) -> (usize, wgpu::CommandBuffer) {
-        let (uploaded, bundle) = self.prepare(device, queue, target, offset, reuse);
+        let (uploaded, bundle) = self.prepare(device, queue, target, offset, reuse, false);
         (
             uploaded,
             self.encode(device, target, scissor, clear, bundle.as_slice()),
@@ -312,7 +312,7 @@ impl Boxes {
         target: &Texture,
         offset: [f32; 2],
     ) -> (usize, wgpu::RenderBundle) {
-        let (uploaded, bundle) = self.prepare(device, queue, target, offset, true);
+        let (uploaded, bundle) = self.prepare(device, queue, target, offset, true, true);
         (uploaded, bundle.unwrap())
     }
     fn prepare(
@@ -322,6 +322,7 @@ impl Boxes {
         target: &Texture,
         offset: [f32; 2],
         reuse: bool,
+        bundle: bool,
     ) -> (usize, Option<wgpu::RenderBundle>) {
         let n = if reuse {
             self.pipeline.as_ref().unwrap().count
@@ -450,7 +451,7 @@ impl Boxes {
         }
         // A retained run uses the same buffer and pipeline even when its
         // parent moves. Record once per instance count, never per frame.
-        if reuse && p.bundle.as_ref().is_none_or(|(count, _)| *count != n) {
+        if bundle && p.bundle.as_ref().is_none_or(|(count, _)| *count != n) {
             let mut b = device.create_render_bundle_encoder(&wgpu::RenderBundleEncoderDescriptor {
                 label: Some("Canto retained run"),
                 color_formats: &[Some(p.format)],
@@ -478,7 +479,7 @@ impl Boxes {
         self.data.clear();
         (
             uploaded,
-            reuse.then(|| p.bundle.as_ref().unwrap().1.clone()),
+            bundle.then(|| p.bundle.as_ref().unwrap().1.clone()),
         )
     }
 
