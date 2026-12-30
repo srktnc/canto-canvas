@@ -268,31 +268,6 @@ pub fn compile_styled<B: Backend>(source: &str, css: &str) -> Result<Generated, 
     template.generate_with::<B>(expanded, &model.bindings)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn maps_aliases_and_preserves_escaped_values() {
-        let markup = lower(include_str!("../Welcome.rjx")).unwrap();
-        assert!(markup.contains("<Box class=\"card\">"));
-        assert!(markup.contains("<Text>{title}</Text>"));
-        assert!(markup.contains("<Style>"));
-        let escaped = lower("component A { view { <span>A &amp; B</span> }}").unwrap();
-        assert!(escaped.contains("A &amp; B"));
-    }
-    #[test]
-    fn rejects_unimplemented_syntax_and_extra_roots() {
-        for bad in [
-            "component A {state a:i32;view{<span/>}}",
-            "component A{view{<Foo/>}}",
-            "component A{view{<div/><span/>}}",
-            "component A{view{<button @click={save}/>}}",
-        ] {
-            assert!(lower(bad).is_err());
-        }
-    }
-}
-
 #[test]
 fn state_has_typed_initial_value() {
     let (_,model)=parse("component A { prop active:bool = false; state count:i32 = 4; view {<span>{count}</span>} }").unwrap();
@@ -461,4 +436,29 @@ fn counter_handlers_are_typed_and_props_are_read_only() {
     assert_eq!(model.bindings.handlers["RjxClick1"], "props.count += 1;");
     assert_eq!(model.bindings.handlers["RjxClick2"], "props.count = 0;");
     assert!(lower("component A{prop n:i32;view{<button @click={n += 1}/>}}").is_err());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn maps_aliases_and_preserves_escaped_values() {
+        let markup = lower(include_str!("../Welcome.rjx")).unwrap();
+        assert!(markup.contains("<Box class=\"card\">"));
+        assert!(markup.contains("<Text>{title}</Text>"));
+        assert!(markup.contains("<Style>"));
+        let escaped = lower("component A { view { <span>A &amp; B</span> }}").unwrap();
+        assert!(escaped.contains("A &amp; B"));
+    }
+    #[test]
+    fn rejects_unimplemented_syntax_and_extra_roots() {
+        for bad in [
+            "component A {state a:i32;view{<span/>}}",
+            "component A{view{<Foo/>}}",
+            "component A{view{<div/><span/>}}",
+            "component A{view{<button @click={save}/>}}",
+        ] {
+            assert!(lower(bad).is_err());
+        }
+    }
 }

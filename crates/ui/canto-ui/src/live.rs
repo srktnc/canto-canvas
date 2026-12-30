@@ -67,6 +67,76 @@ impl LiveView {
     }
 }
 
+/// Poll explicit RJX and optional CSS paths. Failed builds and failed installs
+/// leave the last accepted revision in place. The host controls activation.
+pub struct LiveRjx {
+    source: PathBuf,
+    css: Option<PathBuf>,
+    accepted: Option<(String, String)>,
+    next: Instant,
+}
+impl LiveRjx {
+    pub fn new(path: impl Into<PathBuf>, css: Option<PathBuf>) -> Self {
+        Self {
+            source: path.into(),
+            css,
+            accepted: None,
+            next: Instant::now(),
+        }
+    }
+    pub fn deadline(&self) -> Instant {
+        self.next
+    }
+    pub fn poll(
+        &mut self,
+        now: Instant,
+        install: impl FnOnce(crate::compiler::Generated) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        if now < self.next {
+            return Ok(false);
+        }
+        self.next = now + Duration::from_millis(300);
+        let read = |p: &PathBuf| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
+        let input = (
+            read(&self.source)?,
+            self.css.as_ref().map(read).transpose()?.unwrap_or_default(),
+        );
+        if self.accepted.as_ref() == Some(&input) {
+            return Ok(false);
+        }
+        let generated = crate::compiler::compile_rjx_styled(&input.0, &input.1)?;
+        install(generated)?;
+        self.accepted = Some(input);
+        Ok(true)
+    }
+}
+#[test]
+fn rjx_reload_retries_after_invalid_source_or_host_rejection() {
+    let dir = std::env::temp_dir().join(format!("canto-rjx-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("app.rjx");
+    let css = dir.join("app.css");
+    fs::write(&css, "").unwrap();
+    let mut live = LiveRjx::new(&path, Some(css.clone()));
+    let src = "component App {view {<span>Hi</span>}}";
+    fs::write(&path, src).unwrap();
+    assert!(live.poll(live.deadline(), |_| Ok(())).unwrap());
+    fs::write(&path, "component App {").unwrap();
+    assert!(live.poll(live.deadline(), |_| panic!()).is_err());
+    fs::write(&path, src).unwrap();
+    assert!(!live.poll(live.deadline(), |_| panic!()).unwrap());
+    fs::write(&css, "Text { color: red }").unwrap();
+    assert!(live.poll(live.deadline(), |_| Err("busy".into())).is_err());
+    assert!(
+        live.poll(live.deadline(), |g| {
+            assert!(g.css.contains("red"));
+            Ok(())
+        })
+        .unwrap()
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,74 +208,4 @@ mod tests {
         fs::remove_file(css).unwrap();
         fs::remove_dir(dir).unwrap();
     }
-}
-
-/// Poll explicit RJX and optional CSS paths. Failed builds and failed installs
-/// leave the last accepted revision in place. The host controls activation.
-pub struct LiveRjx {
-    source: PathBuf,
-    css: Option<PathBuf>,
-    accepted: Option<(String, String)>,
-    next: Instant,
-}
-impl LiveRjx {
-    pub fn new(path: impl Into<PathBuf>, css: Option<PathBuf>) -> Self {
-        Self {
-            source: path.into(),
-            css,
-            accepted: None,
-            next: Instant::now(),
-        }
-    }
-    pub fn deadline(&self) -> Instant {
-        self.next
-    }
-    pub fn poll(
-        &mut self,
-        now: Instant,
-        install: impl FnOnce(crate::compiler::Generated) -> Result<(), String>,
-    ) -> Result<bool, String> {
-        if now < self.next {
-            return Ok(false);
-        }
-        self.next = now + Duration::from_millis(300);
-        let read = |p: &PathBuf| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
-        let input = (
-            read(&self.source)?,
-            self.css.as_ref().map(read).transpose()?.unwrap_or_default(),
-        );
-        if self.accepted.as_ref() == Some(&input) {
-            return Ok(false);
-        }
-        let generated = crate::compiler::compile_rjx_styled(&input.0, &input.1)?;
-        install(generated)?;
-        self.accepted = Some(input);
-        Ok(true)
-    }
-}
-#[test]
-fn rjx_reload_retries_after_invalid_source_or_host_rejection() {
-    let dir = std::env::temp_dir().join(format!("canto-rjx-{}", std::process::id()));
-    fs::create_dir(&dir).unwrap();
-    let path = dir.join("app.rjx");
-    let css = dir.join("app.css");
-    fs::write(&css, "").unwrap();
-    let mut live = LiveRjx::new(&path, Some(css.clone()));
-    let src = "component App {view {<span>Hi</span>}}";
-    fs::write(&path, src).unwrap();
-    assert!(live.poll(live.deadline(), |_| Ok(())).unwrap());
-    fs::write(&path, "component App {").unwrap();
-    assert!(live.poll(live.deadline(), |_| panic!()).is_err());
-    fs::write(&path, src).unwrap();
-    assert!(!live.poll(live.deadline(), |_| panic!()).unwrap());
-    fs::write(&css, "Text { color: red }").unwrap();
-    assert!(live.poll(live.deadline(), |_| Err("busy".into())).is_err());
-    assert!(
-        live.poll(live.deadline(), |g| {
-            assert!(g.css.contains("red"));
-            Ok(())
-        })
-        .unwrap()
-    );
-    fs::remove_dir_all(dir).unwrap();
 }

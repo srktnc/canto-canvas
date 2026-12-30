@@ -3,7 +3,9 @@ use super::Model;
 impl Model {
     pub(super) fn expression(&self, value: &str) -> Result<String, String> {
         let field = value.strip_prefix("self.").unwrap_or(value);
-        if let Some((name, method)) = field.split_once('.') {
+        if let Some((name, method)) = field.split_once('.')
+            && method.ends_with("()")
+        {
             let ty = self
                 .types
                 .get(name)

@@ -224,48 +224,6 @@ pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn framed_round_trip() {
-        let mut data = vec![];
-        for request in [
-            json!({"id":1,"method":"initialize"}),
-            json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.ui","text":"<Text>é{missing}</Text>"}}}),
-            json!({"id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///style.css"}}}),
-            json!({"id":3,"method":"shutdown"}),
-            json!({"method":"exit"}),
-        ] {
-            send(&mut data, request).unwrap()
-        }
-        let mut out = vec![];
-        run(data.as_slice(), &mut out).unwrap();
-        let mut response = out.as_slice();
-        let mut read = || receive(&mut response).unwrap().unwrap();
-        assert_eq!(read()["id"], 1);
-        assert!(
-            read()["params"]["diagnostics"][0]["message"]
-                .as_str()
-                .unwrap()
-                .contains("missing")
-        );
-        assert!(
-            read()["result"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|p| p["label"] == "layout-transition")
-        );
-        assert_eq!(read()["id"], 3);
-        assert!(response.is_empty());
-    }
-    #[test]
-    fn rejects_invalid_content_length() {
-        assert!(run("Content-Length: 9876543210\r\n\r\n".as_bytes(), vec![]).is_err());
-    }
-}
-
 #[test]
 fn prop_locations_use_utf16_and_completion_uses_context() {
     let text = "<Component props='gain:f32'><Prop name='title' type='String'/><Text>💡{gain}</Text></Component>";
@@ -323,4 +281,46 @@ fn rjx_buffers_use_the_frontend_and_offer_state_completions() {
             .iter()
             .any(|item| item["label"] == "n")
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn framed_round_trip() {
+        let mut data = vec![];
+        for request in [
+            json!({"id":1,"method":"initialize"}),
+            json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.ui","text":"<Text>é{missing}</Text>"}}}),
+            json!({"id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///style.css"}}}),
+            json!({"id":3,"method":"shutdown"}),
+            json!({"method":"exit"}),
+        ] {
+            send(&mut data, request).unwrap()
+        }
+        let mut out = vec![];
+        run(data.as_slice(), &mut out).unwrap();
+        let mut response = out.as_slice();
+        let mut read = || receive(&mut response).unwrap().unwrap();
+        assert_eq!(read()["id"], 1);
+        assert!(
+            read()["params"]["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("missing")
+        );
+        assert!(
+            read()["result"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["label"] == "layout-transition")
+        );
+        assert_eq!(read()["id"], 3);
+        assert!(response.is_empty());
+    }
+    #[test]
+    fn rejects_invalid_content_length() {
+        assert!(run("Content-Length: 9876543210\r\n\r\n".as_bytes(), vec![]).is_err());
+    }
 }
