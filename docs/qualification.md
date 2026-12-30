@@ -41,3 +41,27 @@ returning to Mute audio without stopping on Unavailable.
 
 The automated AccessKit action and keyboard replay passed at 1×, 1.25× and
 2×. No spoken output has been verified.
+
+## Resilience and API (223–224)
+
+Run `cargo test -p canto-canvas --release --locked --test endurance -- --include-ignored`
+for deterministic edits, docking, CSS mutation and differential layout.
+12,427 of 20,000 generated inputs reached initial layout. After class changes,
+the retained and fresh views agreed on acceptance and geometry. Repeated input
+combinations are possible. For process and GPU counts see the
+[editor cycle report](../comparisons/qualification/README.md).
+
+The [import fixture](../tests/rc2_imports.rs) was derived by traversing named
+public module entries and explicit re-exports in macOS all-feature rustdoc
+JSON for tag v1.0.0-rc.2. All 93 imports resolve. The facade retains audio,
+code, desktop and profiling and adds optional terminal and gamepad support.
+The workspace graph has 26 publishable libraries and four private members.
+C ABI v1 and v2 signatures in bindings/canto.h are unchanged from 41b376c.
+The bridge's three tests passed. Sessions agreed in C11, C++17, C#, Node
+and Python. LuaJIT was absent.
+
+Before freezing the API, review method signatures, trait implementations,
+feature combinations, target-specific exports and behavior. The import
+fixture cannot detect changes inside those items. In particular, development
+consumers constructing FrameSample exhaustively must account for the new
+fields, for example with struct update syntax and Default::default().
