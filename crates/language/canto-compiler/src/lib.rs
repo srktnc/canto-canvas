@@ -109,6 +109,7 @@ pub struct Template {
     props: BTreeMap<String, String>,
     dependencies: Vec<PathBuf>,
     imports: Vec<PathBuf>,
+    sources: Option<BTreeMap<PathBuf, String>>,
     css: String,
     next_scope: usize,
     dark: Option<bool>,
@@ -187,9 +188,19 @@ impl Template {
         Ok(())
     }
     fn file<B: Backend>(&mut self, path: &Path, slots: &mut Slots) -> Result<String, String> {
-        let path = path
-            .canonicalize()
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let path = if self.sources.is_some() {
+            if self.dependencies.len() >= 64
+                || path
+                    .components()
+                    .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            {
+                return Err("invalid or excessive project include".into());
+            }
+            path.to_owned()
+        } else {
+            path.canonicalize()
+                .map_err(|e| format!("{}: {e}", path.display()))?
+        };
         if self.imports.contains(&path) {
             return Err(format!("cyclic include {}", path.display()));
         }
@@ -198,7 +209,13 @@ impl Template {
         }
         self.imports.push(path.clone());
         self.dependencies.push(path.clone());
-        let src = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let src = match &self.sources {
+            Some(files) => files
+                .get(&path)
+                .ok_or_else(|| format!("unapproved project source {}", path.display()))?
+                .clone(),
+            None => fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+        };
         let result = self
             .component::<B>(&src, slots)
             .map_err(|e| format!("{}: {e}", path.display()));
@@ -851,6 +868,21 @@ pub fn compile_with_style<B: Backend>(view: &Path, css: String) -> Result<Genera
     };
     let xml = doc.file::<B>(view, &mut Slots::default())?;
     doc.generate::<B>(xml)
+}
+/// Resolve includes exclusively against an explicit in-memory file set.
+/// Paths are relative to the collection root. Absolute and parent paths are rejected.
+pub fn expand_sources<B: Backend>(
+    entry: &Path,
+    css: String,
+    sources: BTreeMap<PathBuf, String>,
+) -> Result<(Template, String), String> {
+    let mut doc = Template {
+        css,
+        sources: Some(sources),
+        ..Default::default()
+    };
+    let xml = doc.file::<B>(entry, &mut Slots::default())?;
+    Ok((doc, xml))
 }
 pub fn expand_file<B: Backend>(view: &Path, style: &Path) -> Result<(Template, String), String> {
     let css = fs::read_to_string(style).map_err(|e| format!("{}: {e}", style.display()))?;

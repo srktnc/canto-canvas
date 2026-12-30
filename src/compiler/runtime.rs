@@ -49,6 +49,36 @@ impl Program {
         let (doc, xml) = canto_compiler::expand::<Sheet>(source, css)?;
         Self::build(doc, xml)
     }
+    /// Parse an explicitly supplied set of UI files without filesystem access.
+    pub fn from_sources(
+        entry: &Path,
+        css: String,
+        sources: BTreeMap<PathBuf, String>,
+    ) -> Result<Self, String> {
+        let (doc, xml) = canto_compiler::expand_sources::<Sheet>(entry, css, sources)?;
+        Self::build(doc, xml)
+    }
+    /// Check loop cardinality in the expanded template before allocating a preview.
+    pub fn check_preview_budget(&self, data: &Value, limit: usize) -> Result<(), String> {
+        self.validate(data)?;
+        let doc = Document::parse(&self.xml).map_err(|e| e.to_string())?;
+        let mut total = 0usize;
+        for n in doc.descendants().filter(|n| n.is_element()) {
+            let mut count = 1usize;
+            for expr in n.ancestors().filter_map(|node| node.attribute("each")) {
+                let (_, list) = expr.split_once(" in ").ok_or("invalid loop")?;
+                count = count.saturating_mul(data[list].as_array().ok_or("invalid list")?.len());
+                if count > limit {
+                    return Err("expanded list exceeds session limits".into());
+                }
+            }
+            total = total.saturating_add(count);
+            if total > limit {
+                return Err("expanded view exceeds session limits".into());
+            }
+        }
+        Ok(())
+    }
     pub fn load(view: &Path, css: &Path) -> Result<Self, String> {
         let (doc, xml) = canto_compiler::expand_file::<Sheet>(view, css)?;
         Self::build(doc, xml)

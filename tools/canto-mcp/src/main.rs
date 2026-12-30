@@ -1,5 +1,6 @@
 //! Local MCP over stdio. A view lives only in this process. No command,
 //! compiler include, filesystem path or URL is accepted from the client.
+mod project;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use canto_canvas::{
     compiler::{Program, schema},
@@ -13,18 +14,19 @@ use std::io::{self, BufRead, Read, Write};
 const MAX_LINE: u64 = 256 * 1024;
 #[derive(Default)]
 struct Session {
+    project: Option<Program>,
     view: Option<Ui>,
     revision: u64,
     size: Option<(u32, u32)>,
     component: Option<(Program, Value)>,
 }
-fn tools() -> Value {
+fn tools(project: bool) -> Value {
     let sizes = json!({"width":{"type":"integer","minimum":1,"maximum":8192},"height":{"type":"integer","minimum":1,"maximum":8192}});
     let mut input = sizes.clone();
     input["ui"] = json!({"type":"string"});
     input["css"] = json!({"type":"string"});
     input["props"] = json!({"type":"object"});
-    json!({"tools":[
+    let mut catalog = json!({"tools":[
         {"name":"canto_recipe","description":"Get a packaged project example with props and replay steps.","inputSchema":{"type":"object","required":["name"],"properties":{"name":{"enum":canto_canvas::compiler::recipes::NAMES}},"additionalProperties":false}},
         {"name":"canto_schema","description":"List Canto elements, control bindings and CSS names.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"canto_validate","description":"Validate inline UI, CSS and optional component props without replacing the current view.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
@@ -33,7 +35,13 @@ fn tools() -> Value {
         {"name":"canto_set_view","description":"Replace this session's in-memory XML and CSS after validation. Returns a layout summary.","inputSchema":{"type":"object","properties":input,"required":["ui","css"],"additionalProperties":false}},
         {"name":"canto_layout","description":"Measure the current view at a logical viewport size.","inputSchema":{"type":"object","properties":sizes,"additionalProperties":false}},
         {"name":"canto_inspect","description":"Get resolved declarations for an element by ID.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}
-    ]})
+    ]});
+    if project {
+        let mut fields = sizes;
+        fields["props"] = json!({"type":"object"});
+        catalog["tools"].as_array_mut().unwrap().push(json!({"name":"canto_validate_project","description":"Validate the project snapshot approved by the launcher. No filesystem access.","inputSchema":{"type":"object","properties":fields,"additionalProperties":false}}));
+    }
+    catalog
 }
 impl Session {
     fn call(&mut self, p: &Value) -> Result<Value, String> {
@@ -58,6 +66,23 @@ impl Session {
         let (width, height) = self.size.unwrap_or((800, 600));
         let (w, h) = (size("width", width as u64)?, size("height", height as u64)?);
         match p["name"].as_str() {
+            Some("canto_validate_project") => {
+                let program = self.project.as_ref().ok_or("no project approved")?;
+                if let Some(fields) = args.as_object()
+                    && fields
+                        .keys()
+                        .any(|key| !matches!(key.as_str(), "width" | "height" | "props"))
+                {
+                    return Err("unexpected project argument".into());
+                }
+                let props = args.get("props").cloned().unwrap_or_else(|| json!({}));
+                program.check_preview_budget(&props, 1024)?;
+                let mut preview = program.render(&props, None)?;
+                preview.try_layout(w, h)?;
+                return Ok(
+                    json!({"valid":true,"nodes":preview.elements().len(),"schema":program.props_schema(),"width":w,"height":h,"revision":self.revision}),
+                );
+            }
             Some("canto_interact") => {
                 let ui = self.view.as_mut().ok_or("set a view first")?;
                 let model = self
@@ -106,33 +131,15 @@ impl Session {
                 if doc.descendants().any(|n| n.has_tag_name("Include")) {
                     return Err("only inline templates are supported".into());
                 }
-                let component = if doc.root_element().has_tag_name("Component")
-                    || !args["props"].is_null()
-                {
-                    let data = args.get("props").cloned().unwrap_or_else(|| json!({}));
-                    let program = Program::parse(xml, css)?;
-                    program.validate(&data)?;
-                    // Bound repetition before allocating the expanded tree.
-                    let mut total = 0usize;
-                    for n in doc.descendants().filter(|n| n.is_element()) {
-                        let mut count = 1usize;
-                        for expr in n.ancestors().filter_map(|a| a.attribute("each")) {
-                            let (_, list) = expr.split_once(" in ").ok_or("invalid loop")?;
-                            count = count
-                                .saturating_mul(data[list].as_array().ok_or("invalid list")?.len());
-                            if count > 1024 {
-                                return Err("expanded list exceeds session limits".into());
-                            }
-                        }
-                        total = total.saturating_add(count);
-                    }
-                    if total > 1024 {
-                        return Err("expanded view exceeds session limits".into());
-                    }
-                    Some((program, data))
-                } else {
-                    None
-                };
+                let component =
+                    if doc.root_element().has_tag_name("Component") || !args["props"].is_null() {
+                        let data = args.get("props").cloned().unwrap_or_else(|| json!({}));
+                        let program = Program::parse(xml, css)?;
+                        program.check_preview_budget(&data, 1024)?;
+                        Some((program, data))
+                    } else {
+                        None
+                    };
                 let mut candidate = match &component {
                     Some((program, data)) => program.render(data, None)?,
                     None => Ui::parse(xml, css)?,
@@ -183,7 +190,7 @@ impl Session {
                 json!({"protocolVersion":"2025-06-18","serverInfo":{"name":"canto-mcp","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}})
             }
             Some("ping") => json!({}),
-            Some("tools/list") => tools(),
+            Some("tools/list") => tools(self.project.is_some()),
             Some("tools/call") => match self.call(&v["params"]) {
                 Ok(image) if v["params"]["name"] == "canto_snapshot" => {
                     json!({"content":[image],"isError":false})
@@ -205,7 +212,16 @@ impl Session {
 fn main() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
-    let mut session = Session::default();
+    let mut session = Session {
+        project: project::load(
+            &std::env::args_os()
+                .skip(1)
+                .map(std::path::PathBuf::from)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(io::Error::other)?,
+        ..Default::default()
+    };
     loop {
         let mut line = Vec::new();
         let n = input
