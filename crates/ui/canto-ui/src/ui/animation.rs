@@ -117,7 +117,14 @@ impl Playback {
         self.cancelled = false;
         self.has_frame = false;
     }
-    pub fn sample(&mut self, index: usize, el: &mut Element, elapsed: f64, running: &mut bool) {
+    pub fn sample(
+        &mut self,
+        index: usize,
+        el: &mut Element,
+        elapsed: f64,
+        root_scroll: [f32; 3],
+        running: &mut bool,
+    ) {
         if self.cancelled || el.style.animation.names().next().is_none() {
             return;
         }
@@ -137,7 +144,7 @@ impl Playback {
         let local = elapsed - track.offset;
         el.style.animation.sample(
             local,
-            el.progress,
+            [el.progress, el.scroll_progress([0.; 3]), root_scroll],
             self.reduced,
             &mut el.visual,
             running,

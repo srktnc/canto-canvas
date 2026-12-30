@@ -73,6 +73,17 @@ impl Element {
     pub fn parent_index(&self) -> Option<usize> {
         self.parent
     }
+    fn scroll_progress(&self, mut progress: [f32; 3]) -> [f32; 3] {
+        if self.limit.0 > 0. && self.style.layout.overflow.x == taffy::Overflow::Scroll {
+            progress[1] = self.scroll.0 / self.limit.0;
+            progress[0] = progress[1];
+        }
+        if self.limit.1 > 0. && self.style.layout.overflow.y == taffy::Overflow::Scroll {
+            progress[2] = self.scroll.1 / self.limit.1;
+            progress[0] = progress[2];
+        }
+        progress
+    }
     fn batch_box(&self) -> Option<crate::paint::SolidBox> {
         if !self.children.is_empty()
             || self.motion.as_ref().and_then(Motion::paint).is_some()
@@ -777,15 +788,7 @@ impl Ui {
                     }
                 }
                 m.translate(dx, dy);
-                el.progress = p.progress;
-                if p.limit.0 > 0. && p.style.layout.overflow.x == taffy::Overflow::Scroll {
-                    el.progress[1] = p.scroll.0 / p.limit.0;
-                    el.progress[0] = el.progress[1];
-                }
-                if p.limit.1 > 0. && p.style.layout.overflow.y == taffy::Overflow::Scroll {
-                    el.progress[2] = p.scroll.1 / p.limit.1;
-                    el.progress[0] = el.progress[2];
-                }
+                el.progress = p.scroll_progress(p.progress);
             }
             el.dirty = false;
             el.local_matrix = m;
@@ -1037,6 +1040,7 @@ impl Ui {
                 self.update_transforms();
             }
         }
+        let root_scroll = self.elements[0].scroll_progress([0.; 3]);
         for (at, &i) in self.active.iter().enumerate() {
             if let Some(j) = self.playback.source(at, i) {
                 let next = self.elements[j].visual;
@@ -1071,7 +1075,8 @@ impl Ui {
                 motion.paint_at(s, now, &mut self.running);
                 motion.size_at(el.bounds, s, now, &mut el.visual, &mut self.running);
             }
-            self.playback.sample(i, el, elapsed, &mut self.running);
+            self.playback
+                .sample(i, el, elapsed, root_scroll, &mut self.running);
             el.style.path.apply(&mut el.visual);
             if !self.playback.reduced {
                 el.layout_motion.apply(

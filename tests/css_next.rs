@@ -123,3 +123,18 @@ fn blended_backgrounds_accept_distinct_repeatable_geometry() {
         .is_err()
     );
 }
+
+#[test]
+fn self_and_root_scroll_sources_drive_live_geometry() {
+    for source in ["self y", "block root"] {
+        let css = format!(
+            "Root{{overflow:auto;animation:slide 1s linear forwards;animation-timeline:scroll({source})}} B{{height:200px}} @keyframes slide{{from{{transform:translateX(0px)}}to{{transform:translateX(40px)}}}}"
+        );
+        let mut ui = Ui::parse("<Root><B/></Root>", &css).unwrap();
+        ui.try_layout(200., 100.).unwrap();
+        assert!(ui.scroll(50., 50., 0., 50.));
+        ui.advance_animations(std::time::Duration::ZERO);
+        assert_eq!(ui.inspect_at(10., 30.), None);
+        assert_eq!(ui.inspect_at(25., 30.), Some(1));
+    }
+}
