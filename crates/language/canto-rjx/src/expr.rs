@@ -20,16 +20,10 @@ impl Model {
             {
                 return Err(format!("use a field of {name}"));
             }
-            if let Some((object, member)) = name.split_once('.')
-                && let Some(record) = self.types.get(object).and_then(|ty| self.records.get(ty))
-            {
-                if !record.contains_key(member) {
-                    return Err(format!("unknown member {name}"));
-                }
-                self.bindings
-                    .expressions
-                    .insert(name.into(), format!("props.{name}"));
-            } else if name.contains(['(', ')', '+', '*', '-', '=', '<', '>'])
+            if name
+                .split_once('.')
+                .is_some_and(|(k, _)| self.types.contains_key(k))
+                || name.contains(['(', ')', '+', '*', '-', '=', '<', '>'])
                 || name.starts_with("self.")
             {
                 let rust = self.expression(name)?;

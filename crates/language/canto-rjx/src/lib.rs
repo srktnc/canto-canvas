@@ -81,7 +81,9 @@ fn render(
                 canto_parser::identifier(value)?;
                 if field == "prefix" {
                     write!(out, " prefix=\"{value}\"").unwrap();
-                } else if !model.types.contains_key(value) {
+                } else if !model.types.contains_key(value)
+                    || model.bindings.expressions.contains_key(value)
+                {
                     return Err(format!("unknown component input {value}"));
                 } else {
                     write!(out, " prop-{field}=\"{value}\"").unwrap();
@@ -192,6 +194,31 @@ fn parse_with(
         if model.types.insert(key.into(), kind.into()).is_some() {
             return Err(format!("duplicate field {key}"));
         }
+        rest = remaining.trim_start();
+    }
+    while let Some(item) = rest.strip_prefix("computed ") {
+        let (declaration, remaining) = item.split_once(';').ok_or("computed needs a semicolon")?;
+        let (key, expression) = declaration
+            .split_once('=')
+            .ok_or("expected computed name = expression")?;
+        let key = key.trim();
+        canto_parser::identifier(key)?;
+        if model.types.contains_key(key) {
+            return Err(format!("duplicate field {key}"));
+        }
+        let (rust, ty) = ast::Expr::parse(expression, 0)?.lower(&model, None)?;
+        let local = format!("rjx_computed_{key}");
+        let init = if ty == "String" {
+            format!("({rust}).to_owned()")
+        } else {
+            rust
+        };
+        writeln!(model.bindings.derived, "let {local} = {init};").unwrap();
+        model.bindings.expressions.insert(key.into(), local.clone());
+        if ty == "bool" {
+            model.bindings.predicates.insert(key.into(), local);
+        }
+        model.types.insert(key.into(), ty);
         rest = remaining.trim_start();
     }
     while let Some(method) = rest.strip_prefix("fn ") {
@@ -340,10 +367,16 @@ fn children(
             }
             let positive = format!(" if=\"{name}\"");
             let negative = format!(" if=\"!{name}\"");
+            let access = model
+                .bindings
+                .predicates
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| format!("props.{name}"));
             model
                 .bindings
                 .predicates
-                .insert(format!("!{name}"), format!("!props.{name}"));
+                .insert(format!("!{name}"), format!("!{access}"));
             let (yes, no) = if name == condition {
                 (positive, negative)
             } else {
@@ -460,4 +493,14 @@ mod tests {
             assert!(lower(bad).is_err());
         }
     }
+}
+
+#[test]
+fn ordered_computations_are_immutable_and_typed() {
+    let source = "component A{state n:i32=1; computed total=(n+2)*3; computed show=total>3; view{<div>if show {<span>{total}</span>}</div>}}";
+    let (_, m) = parse(source).unwrap();
+    assert!(m.bindings.derived.contains("rjx_computed_total > 3"));
+    assert_eq!(m.bindings.predicates["!show"], "!rjx_computed_show");
+    assert!(lower(&source.replace("n+2", "total+2")).is_err());
+    assert!(m.assign("total=3").is_err());
 }

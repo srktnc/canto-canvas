@@ -77,9 +77,23 @@ impl<'a> Expr<'a> {
             Self::Leaf(v) => {
                 let field = v.strip_prefix("self.").unwrap_or(v);
                 if let Some(ty) = model.types.get(field) {
+                    if let Some(local) = model.bindings.expressions.get(field) {
+                        return Ok((local.clone(), ty.clone()));
+                    }
+                    if model.records.contains_key(ty) {
+                        return Err(format!("expected a member of {field}"));
+                    }
                     if ty.starts_with("Vec<") {
                         return Err(format!("use a loop for {field}"));
                     }
+                    return Ok((format!("props.{field}"), ty.clone()));
+                }
+                if let Some((name, member)) = field.split_once('.')
+                    && let Some(record) = model.types.get(name).and_then(|ty| model.records.get(ty))
+                {
+                    let ty = record
+                        .get(member)
+                        .ok_or_else(|| format!("unknown member {field}"))?;
                     return Ok((format!("props.{field}"), ty.clone()));
                 }
                 if let Some((name, method)) = field.split_once('.')
@@ -95,7 +109,13 @@ impl<'a> Expr<'a> {
                         ("String" | "Vec<String>", "is_empty()") => "bool",
                         _ => return Err(format!("unsupported method {method} on {ty}")),
                     };
-                    return Ok((format!("props.{name}.{method}"), ret.into()));
+                    let owner = model
+                        .bindings
+                        .expressions
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| format!("props.{name}"));
+                    return Ok((format!("{owner}.{method}"), ret.into()));
                 }
                 let ty = expected.unwrap_or(if matches!(*v, "true" | "false") {
                     "bool"
@@ -110,6 +130,7 @@ impl<'a> Expr<'a> {
                 let (left, ty) = a.lower(model, hint)?;
                 let (right, other) = b.lower(model, Some(&ty))?;
                 if ty != other
+                    || (!matches!(*op, "==" | "!=") && model.enums.contains(&ty))
                     || (arithmetic && !matches!(ty.as_str(), "i32" | "u32" | "f32" | "usize"))
                 {
                     return Err(format!("incompatible operands {ty} {op} {other}"));

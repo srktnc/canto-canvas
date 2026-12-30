@@ -17,6 +17,7 @@ fn row_type(name: &str) -> String {
 /// Trusted Rust fragments supplied by a typed language frontend.
 #[derive(Default)]
 pub struct Bindings {
+    pub derived: String,
     pub declarations: String,
     pub field_types: BTreeMap<String, String>,
     pub predicates: BTreeMap<String, String>,
@@ -408,6 +409,7 @@ pub fn generate_with<B: Backend>(
     if styled {
         code.body.push_str("let mut inline = Vec::new();\n")
     }
+    code.body.push_str(&bindings.derived);
     code.emit(doc.root_element(), 0)?;
     let derive = if bindings.defaults.is_empty() {
         "Default, Clone, PartialEq"
