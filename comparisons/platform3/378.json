@@ -1,0 +1,13 @@
+{
+  "revision": "423dc5e288aeff1d9a41c59b01f41445d2aeccb7",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+  "host": "macOS 27.2.1 arm64",
+  "concurrent_builds": true,
+  "target": "x86_64-unknown-linux-gnu",
+  "command": "cargo -Zbuild-std=std,panic_abort check --locked --offline -p canto-canvas --features desktop --example window_probe --example rhi_probe --target x86_64-unknown-linux-gnu",
+  "check_seconds": 7.841,
+  "check_ok": true,
+  "cache": "reused dependencies",
+  "backend": "vulkan",
+  "native_runtime_tested": false
+}
