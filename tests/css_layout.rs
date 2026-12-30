@@ -228,3 +228,13 @@ fn explicit_subgrid_items_enlarge_parent_intrinsic_tracks() {
         assert_eq!(bounds(&ui, 3).0, width as f32);
     }
 }
+
+#[test]
+fn table_caption_spans_and_collapsed_spacing() {
+    let mut ui=Ui::parse("<Root><Table><Caption/><Row><Cell rowspan='2'/><Cell colspan='2'/></Row><Row><Cell/><Cell/></Row></Table></Root>","Table{display:table;border-spacing:8px;border-collapse:collapse}Caption{display:table-caption;height:14px}Row{display:table-row}Cell{display:table-cell;height:20px}").unwrap();
+    ui.try_layout(240., 100.).unwrap();
+    assert_eq!(bounds(&ui, 2), (0., 0., 240., 14.));
+    assert_eq!(bounds(&ui, 4), (0., 14., 80., 40.));
+    assert_eq!(bounds(&ui, 5), (80., 14., 160., 20.));
+    assert_eq!(bounds(&ui, 7), (80., 34., 80., 20.));
+}

@@ -12,7 +12,7 @@ const STANDARD: &[(&str, &str)] = &[
     ),
     (
         "table",
-        "table-layout:fixed; border-spacing:4px 8px;",
+        "table-layout:fixed; border-spacing:4px 8px; border-collapse:collapse;",
     ),
     (
         "multi-column flow",
@@ -332,7 +332,7 @@ fn property_smoke_catalog() {
     );
     assert_eq!(
         (standard.len(), draft.len(), extensions.len()),
-        (343, 42, 1)
+        (344, 42, 1)
     );
 }
 

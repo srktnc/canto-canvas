@@ -568,11 +568,29 @@ impl Ui {
                 let el = &self.elements[index];
                 let container = el.node;
                 if el.style.flow.table.is_table() {
-                    crate::layout::arrange_table(
+                    let mut spans = std::collections::HashMap::new();
+                    for &row in &el.children {
+                        for &cell in &self.elements[row].children {
+                            let span = |key| {
+                                self.attribute(cell, key)
+                                    .and_then(|s| s.parse::<usize>().ok())
+                                    .unwrap_or(1)
+                            };
+                            let pair = (span("colspan"), span("rowspan"));
+                            if pair != (1, 1) {
+                                spans.insert(cell, pair);
+                            }
+                        }
+                    }
+                    crate::layout::arrange_spans(
                         &mut self.tree,
                         container,
                         el.style.flow.table,
                         &mut restore,
+                        |i| {
+                            let (cols, rows) = spans.get(&i).copied().unwrap_or((1, 1));
+                            (self.elements[i].style.flow.table.is_caption(), cols, rows)
+                        },
                     );
                 } else if el.style.layout.display == Display::Block {
                     let block = crate::layout::ColumnLayout::prepare(

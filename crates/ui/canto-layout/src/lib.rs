@@ -1,7 +1,7 @@
 //! CSS layout properties. Context-dependent units are resolved before this step.
 use std::str::FromStr;
 mod table;
-pub use table::{Table, arrange_table};
+pub use table::{Table, arrange_spans, arrange_table};
 mod columns;
 pub use columns::{ColumnLayout, Columns};
 mod subgrid;
@@ -416,6 +416,7 @@ pub fn apply(l: &mut Style, flow: &mut Flow, key: &str, v: &str) -> Result<bool,
     match key {
         "display" => flow.table.display(l, v)?,
         "table-layout" => flow.table.layout(v)?,
+        "border-collapse" => flow.table.collapse(v)?,
         "border-spacing" => flow.table.spacing(v)?,
         "box-sizing" => l.box_sizing = parse(v)?,
         "direction" => l.direction = parse(v)?,

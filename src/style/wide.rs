@@ -89,6 +89,7 @@ pub(super) fn resolve(value: String, key: &str, parent: Option<&Style>) -> Resul
         "direction" => "ltr",
         "opacity" => "1",
         "display" => "flex",
+        "border-collapse" => "separate",
         "table-layout" => "auto",
         "border-spacing" => "0",
         "box-sizing" => "border-box",
