@@ -664,6 +664,19 @@ dependencies = [
 [[package]]
 name = "canto-core"
 version = "1.0.0-rc.2"
+dependencies = [
+ "canto-math",
+ "canto-reactive",
+ "canto-virtual-list",
+]
+
+[[package]]
+name = "canto-math"
+version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-reactive"
+version = "1.0.0-rc.2"
 
 [[package]]
 name = "canto-render"
@@ -671,6 +684,10 @@ version = "1.0.0-rc.2"
 dependencies = [
  "wgpu",
 ]
+
+[[package]]
+name = "canto-virtual-list"
+version = "1.0.0-rc.2"
 
 [[package]]
 name = "cc"

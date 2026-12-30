@@ -1,7 +1,4 @@
-//! Shared Canto primitives with no window or graphics dependencies.
-pub mod reactive;
-pub mod virtual_list;
-
+//! Geometry shared between rendering and layout.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Rect {
     pub x: f32,

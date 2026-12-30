@@ -177,7 +177,7 @@ For an offscreen UI with CSS animation, `ui::SurfaceCache::render` tracks the pr
 
 ## Shared primitives
 
-The [canto-core](crates/canto-core/src/lib.rs) workspace member contains reactive state, virtual scrolling and rectangle geometry without window or GPU dependencies. The original `canto_canvas::reactive`, `canto_canvas::virtual_list` and `canto_canvas::paint::Rect` paths remain available. Use `cargo test -p canto-core` to test the core in isolation.
+The [canto-core](crates/foundation/canto-core/src/lib.rs) workspace member contains reactive state, virtual scrolling and rectangle geometry without window or GPU dependencies. The original `canto_canvas::reactive`, `canto_canvas::virtual_list` and `canto_canvas::paint::Rect` paths remain available. Use `cargo test -p canto-core -p canto-reactive -p canto-virtual-list` to test the core in isolation.
 
 ## Verify and measure
 

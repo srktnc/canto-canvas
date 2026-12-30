@@ -1,5 +1,8 @@
 [workspace]
-members = ["crates/canto-core","crates/canto-render"]
+members = [
+    "crates/foundation/canto-virtual-list",
+    "crates/foundation/canto-reactive",
+    "crates/foundation/canto-math","crates/foundation/canto-core","crates/canto-render"]
 exclude = ["comparisons/egui", "integrations", "bindings"]
 resolver = "3"
 
@@ -10,12 +13,14 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-virtual-list = { path = "crates/foundation/canto-virtual-list", version = "=1.0.0-rc.2" }
+canto-reactive = { path = "crates/foundation/canto-reactive", version = "=1.0.0-rc.2" }
+canto-math = { path = "crates/foundation/canto-math", version = "=1.0.0-rc.2" }
 accesskit = { version="0.25.2" }
 accesskit_winit = { version="0.34.3" }
 arboard = { version="3.7", default-features=false }
 base64 = "0.22.1"
-canto-canvas = { path = ".", version = "=1.0.0-rc.2" }
-canto-core = { path = "crates/canto-core", version = "=1.0.0-rc.2" }
+canto-core = { path = "crates/foundation/canto-core", version = "=1.0.0-rc.2" }
 canto-render = { path = "crates/canto-render", version = "=1.0.0-rc.2" }
 color = "0.3"
 cssparser = "0.38"

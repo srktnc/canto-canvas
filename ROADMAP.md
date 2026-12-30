@@ -46,7 +46,7 @@ One local run per build on an Apple M4 Max using Metal, 1280 × 800, 20 warmups 
 
 | Phase | Implemented | Remaining scope |
 | --- | --- | --- |
-| 39. Modules | [canto-core](crates/canto-core/src/lib.rs) isolates geometry, signals, memoization and virtual scrolling. The canvas re-exports existing paths. | Separate further subsystems where independent consumers justify it. |
+| 39. Modules | [canto-core](crates/foundation/canto-core/src/lib.rs) isolates geometry, signals, memoization and virtual scrolling. The canvas re-exports existing paths. | Separate further subsystems where independent consumers justify it. |
 | 40. Host integration | [A host-owned wgpu device and overlay](docs/embedding.md) with physical input conversion and deterministic frame time | See the newer host examples below. Native Vulkan handles require a separate interop design. |
 | 41. Rendering | Paint-only animations skip subtree matrix updates. A pixel test checks preservation of the underlying scene on both drawing paths. | Render threading, broader damage tracking and measured frame budgets. |
 | 42. Reactivity | `Computed::with` borrows cached results, including non-Clone values. Repeated identical text preserves cached layout. | Incremental layout for changed content and frame scheduling across views. |
