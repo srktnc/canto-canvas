@@ -1,7 +1,6 @@
 //! Build-time .ui compiler. Generated functions construct the retained tree
 //! directly and use precomputed selector matches. No XML parser runs at mount.
 pub mod diagnostic;
-pub mod recipes;
 mod runtime;
 pub mod schema;
 use crate::{

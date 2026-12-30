@@ -1,7 +1,7 @@
 //! A single-window application built from a view and a style sheet.
 //!
 //! ```no_run
-//! use canto_canvas::prelude::*;
+//! use canto_ui::prelude::*;
 //!
 //! fn main() -> Result<(), String> {
 //!     App::new().title("Tasks").size(1200, 800)
@@ -414,7 +414,8 @@ mod tests {
     }
     #[test]
     fn file_view_reacts_to_activation_without_gpu() {
-        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/portable");
+        let base =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/portable");
         let count = signal(4);
         let writer = count.clone();
         let mut c = App::new()

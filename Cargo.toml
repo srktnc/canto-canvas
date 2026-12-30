@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/ui/canto-ui",
     "crates/ui/canto-accessibility",
     "crates/ui/canto-style",
     "crates/ui/canto-tree",
@@ -70,6 +71,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-ui = { path = "crates/ui/canto-ui", version = "=1.0.0-rc.2" }
 canto-accessibility = { path = "crates/ui/canto-accessibility", version = "=1.0.0-rc.2" }
 canto-style = { path = "crates/ui/canto-style", version = "=1.0.0-rc.2" }
 canto-tree = { path = "crates/ui/canto-tree", version = "=1.0.0-rc.2" }
@@ -188,78 +190,34 @@ categories = ["gui", "graphics"]
 exclude = ["/integrations", "/bindings", "/comparisons", "/.github", "/.vscode", "/editors"]
 
 [features]
-shadcn = ["dep:canto-shadcn"]
-gamepad = ["canto-input/gamepad"]
-terminal = ["dep:canto-terminal","canto-controls/terminal"]
-audio = ["dep:canto-audio","dep:rfd"]
-code = ["canto-syntax/code"]
-profiling = ["wgpu/counters","canto-paint/profiling"]
-desktop = ["dep:canto-accessibility", "dep:canto-desktop", "canto-window/desktop", "dep:accesskit", "dep:rfd"]
-
-[target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
-canto-terminal = { workspace = true, optional = true }
-arboard.workspace = true
-
-[target.'cfg(target_arch="wasm32")'.dependencies]
-wasm-bindgen.workspace = true
-wasm-bindgen-futures.workspace = true
-web-sys.workspace = true
-web-time.workspace = true
-
-[target.'cfg(target_os="android")'.dependencies]
-winit = { workspace = true, features = ["android-native-activity"] }
+shadcn = ["canto-ui/shadcn"]
+gamepad = ["canto-ui/gamepad"]
+terminal = ["canto-ui/terminal"]
+audio = ["canto-ui/audio", "dep:rfd"]
+code = ["canto-ui/code"]
+profiling = ["canto-ui/profiling"]
+desktop = ["canto-ui/desktop","dep:accesskit","dep:rfd"]
 
 [dependencies]
-canto-accessibility = { workspace = true, optional = true }
-canto-style.workspace = true
-canto-tree.workspace = true
-canto-shadcn = { workspace = true, optional = true }
-canto-icons.workspace = true
-canto-controls.workspace = true
-canto-editor-view.workspace = true
-canto-rjx.workspace = true
-canto-syntax.workspace = true
-canto-editor.workspace = true
-canto-compiler.workspace = true
-canto-window.workspace = true
-canto-desktop = { workspace = true, optional = true }
-canto-input.workspace = true
-canto-theme.workspace = true
-canto-events.workspace = true
-canto-runtime.workspace = true
-canto-text.workspace = true
-canto-animation.workspace = true
-canto-layout.workspace = true
-canto-css.workspace = true
-canto-compositor.workspace = true
-canto-shader.workspace = true
-canto-paint.workspace = true
-canto-gpu.workspace = true
-canto-render.workspace = true
-canto-core.workspace = true
-canto-audio = { workspace = true, optional = true }
+canto-ui.workspace = true
 serde_json.workspace = true
-serde.workspace = true
-
-unicode-bidi.workspace = true
-unicode-properties.workspace = true
-rustybuzz.workspace = true
-rfd = { workspace = true, optional = true }
-accesskit = { workspace = true, optional = true }
-kurbo.workspace = true
-resvg.workspace = true
-unicode-segmentation.workspace = true
-imgref.workspace = true
-image.workspace = true
-rgb.workspace = true
-cssparser.workspace = true
-taffy.workspace = true
-roxmltree.workspace = true
-png.workspace = true
-femtovg = { workspace = true, features = ["wgpu"] }
 wgpu.workspace = true
 winit.workspace = true
+accesskit = { workspace = true, optional = true }
+rfd = { workspace = true, optional = true }
+
+[dev-dependencies]
+canto-paint.workspace = true
+canto-render.workspace = true
+femtovg = { workspace = true, features = ["wgpu"] }
+png.workspace = true
 pollster.workspace = true
+unicode-segmentation.workspace = true
+
+[target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dev-dependencies]
+arboard.workspace = true
+[target.'cfg(target_arch="wasm32")'.dev-dependencies]
+web-sys.workspace = true
 
 [profile.dev]
 debug = 0
@@ -298,6 +256,3 @@ required-features = ["audio"]
 name = "orbit_android"
 path = "examples/portable/android.rs"
 crate-type = ["cdylib"]
-
-[target.'cfg(target_os="macos")'.dependencies]
-memmap2.workspace = true

@@ -1,0 +1,76 @@
+[package]
+name = "canto-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native Canto tree, layout, style, application and drawing adapters"
+
+[features]
+shadcn = ["dep:canto-shadcn"]
+gamepad = ["canto-input/gamepad"]
+terminal = ["dep:canto-terminal","canto-controls/terminal"]
+audio = ["dep:canto-audio"]
+code = ["canto-syntax/code"]
+profiling = ["wgpu/counters","canto-paint/profiling"]
+desktop = ["dep:canto-accessibility", "dep:canto-desktop", "canto-window/desktop", "dep:accesskit"]
+
+[target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
+canto-terminal = { workspace = true, optional = true }
+arboard.workspace = true
+
+[target.'cfg(target_arch="wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+web-time.workspace = true
+
+[target.'cfg(target_os="android")'.dependencies]
+winit = { workspace = true, features = ["android-native-activity"] }
+
+[dependencies]
+canto-accessibility = { workspace = true, optional = true }
+canto-style.workspace = true
+canto-tree.workspace = true
+canto-shadcn = { workspace = true, optional = true }
+canto-icons.workspace = true
+canto-controls.workspace = true
+canto-editor-view.workspace = true
+canto-rjx.workspace = true
+canto-syntax.workspace = true
+canto-editor.workspace = true
+canto-compiler.workspace = true
+canto-window.workspace = true
+canto-desktop = { workspace = true, optional = true }
+canto-input.workspace = true
+canto-theme.workspace = true
+canto-events.workspace = true
+canto-runtime.workspace = true
+canto-text.workspace = true
+canto-animation.workspace = true
+canto-layout.workspace = true
+canto-css.workspace = true
+canto-compositor.workspace = true
+canto-shader.workspace = true
+canto-paint.workspace = true
+canto-gpu.workspace = true
+canto-render.workspace = true
+canto-core.workspace = true
+canto-audio = { workspace = true, optional = true }
+serde_json.workspace = true
+serde.workspace = true
+
+unicode-bidi.workspace = true
+rustybuzz.workspace = true
+accesskit = { workspace = true, optional = true }
+kurbo.workspace = true
+resvg.workspace = true
+unicode-segmentation.workspace = true
+cssparser.workspace = true
+taffy.workspace = true
+roxmltree.workspace = true
+png.workspace = true
+femtovg = { workspace = true, features = ["wgpu"] }
+wgpu.workspace = true
+winit.workspace = true
+
+[dev-dependencies]
+image.workspace = true
