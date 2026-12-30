@@ -119,29 +119,63 @@ impl ImageBorder {
             }
             "border-image" => {
                 *self = Self::default();
-                let mut fields = parts(v)?;
-                if fields
-                    .first()
-                    .is_some_and(|s| s.starts_with("url(") || *s == "none")
-                {
-                    self.set("border-image-source", fields.remove(0))?;
+                // Source, repeat and the slice/width/outset group may appear
+                // in any order. Consume each group once without splitting URLs.
+                let fields = parts(v)?;
+                let (mut source, mut repeat, mut slices) = (false, false, false);
+                let mut rest = fields.as_slice();
+                let mut sizes = String::new();
+                let image = |s: &str| s.starts_with("url(") || s == "none";
+                if rest.is_empty() {
+                    return Err("missing border image".into());
                 }
-                let split = fields
-                    .iter()
-                    .position(|s| Repeat::parse(s).is_ok())
-                    .unwrap_or(fields.len());
-                if split < fields.len() {
-                    self.set("border-image-repeat", &fields[split..].join(" "))?;
+                while let Some((&field, tail)) = rest.split_first() {
+                    if image(field) {
+                        if source {
+                            return Err("duplicate border image source".into());
+                        }
+                        source = true;
+                        self.set("border-image-source", field)?;
+                        rest = tail;
+                    } else if Repeat::parse(field).is_ok() {
+                        if repeat {
+                            return Err("duplicate border image repeat".into());
+                        }
+                        repeat = true;
+                        let n = if tail.first().is_some_and(|x| Repeat::parse(x).is_ok()) {
+                            2
+                        } else {
+                            1
+                        };
+                        self.set("border-image-repeat", &rest[..n].join(" "))?;
+                        rest = &rest[n..];
+                    } else {
+                        if slices {
+                            return Err("split border image dimensions".into());
+                        }
+                        slices = true;
+                        let n = rest
+                            .iter()
+                            .position(|s| image(s) || Repeat::parse(s).is_ok())
+                            .unwrap_or(rest.len());
+                        sizes = rest[..n].join(" ");
+                        rest = &rest[n..];
+                    }
                 }
-                let sizes = fields[..split].join(" ");
                 if !sizes.is_empty() {
                     let mut groups = sizes.split('/').map(str::trim);
                     self.set("border-image-slice", groups.next().unwrap())?;
-                    if let Some(w) = groups.next().filter(|s| !s.is_empty()) {
-                        self.set("border-image-width", w)?;
-                    }
-                    if let Some(o) = groups.next() {
-                        self.set("border-image-outset", o)?;
+                    if let Some(width) = groups.next() {
+                        let outset = groups.next();
+                        if width.is_empty() && outset.is_none() {
+                            return Err("missing border image width".into());
+                        }
+                        if !width.is_empty() {
+                            self.set("border-image-width", width)?;
+                        }
+                        if let Some(o) = outset {
+                            self.set("border-image-outset", o)?;
+                        }
                     }
                     if groups.next().is_some() {
                         return Err("too many border-image groups".into());

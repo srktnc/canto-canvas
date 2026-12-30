@@ -61,3 +61,20 @@ fn emergency_breaks_preserve_intrinsic_word_size() {
     assert_eq!(width("break-word"), width("normal"));
     assert!(width("anywhere") < width("break-word"));
 }
+
+#[test]
+fn border_images_accept_independent_ordered_groups() {
+    for value in [
+        "round space 4 fill / 6px / 1 url(frame)",
+        "4 // 1 url(frame) round",
+        "stretch url(frame) 4",
+    ] {
+        sample(&format!("B{{border-image:{value}}}"));
+    }
+    for value in ["round 4 round", "url(a) url(b)", "4 url(a) 8", "4 /"] {
+        assert!(
+            Ui::parse("<B/>", &format!("B{{border-image:{value}}}")).is_err(),
+            "{value}"
+        );
+    }
+}
