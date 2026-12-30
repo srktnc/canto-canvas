@@ -1,7 +1,8 @@
 use super::{Action, Ui, events::Events};
+#[cfg(test)]
+use accesskit::Live;
 use accesskit::{
-    Action as Request, ActionData, ActionRequest, Live, Node, NodeId, Rect, Role, TreeId, TreeInfo,
-    TreeUpdate,
+    Action as Request, ActionData, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
 };
 
 impl Ui {
@@ -26,55 +27,17 @@ impl Ui {
                 skip = el.subtree_end;
                 continue;
             }
+
             let role = if i == 0 {
                 Role::Window
             } else {
-                match (el.tag.as_str(), self.attribute(i, "role")) {
-                    ("Button", Some("checkbox")) => Role::CheckBox,
-                    ("Button", Some("switch")) => Role::Switch,
-                    ("Button", Some("radio")) => Role::RadioButton,
-                    ("Button", Some("link")) => Role::Link,
-                    ("Button", Some("tab")) => Role::Tab,
-                    ("Button", _) => Role::Button,
-                    ("Slider", _) => Role::Slider,
-                    (_, Some("group")) => Role::Group,
-                    (_, Some("list")) => Role::List,
-                    (_, Some("listitem")) => Role::ListItem,
-                    (_, Some("dialog")) => Role::Dialog,
-                    (_, Some("heading")) => Role::Heading,
-                    (_, Some("status")) => Role::Status,
-                    (_, Some("alert")) => Role::Alert,
-                    (_, Some("navigation")) => Role::Navigation,
-                    (_, Some("tablist")) => Role::TabList,
-                    (_, Some("tabpanel")) => Role::TabPanel,
-                    ("Text", _) => Role::Label,
-                    ("Image" | "Viewport3D", _) => Role::Image,
-                    _ => Role::GenericContainer,
-                }
+                canto_accessibility::role(&el.tag, self.attribute(i, "role"))
             };
             let mut node = Node::new(role);
-            let r = el.bounds;
             let m = self.world(i);
-            let mut bounds = Rect {
-                x0: f64::INFINITY,
-                y0: f64::INFINITY,
-                x1: f64::NEG_INFINITY,
-                y1: f64::NEG_INFINITY,
-            };
-            for (x, y) in [
-                (r.x, r.y),
-                (r.x + r.w, r.y),
-                (r.x, r.y + r.h),
-                (r.x + r.w, r.y + r.h),
-            ] {
-                let (x, y) = m.transform_point(x, y);
-                let (x, y) = (x as f64 * scale, y as f64 * scale);
-                bounds.x0 = bounds.x0.min(x);
-                bounds.y0 = bounds.y0.min(y);
-                bounds.x1 = bounds.x1.max(x);
-                bounds.y1 = bounds.y1.max(y);
-            }
-            node.set_bounds(bounds);
+            node.set_bounds(canto_accessibility::bounds(el.bounds, scale, |x, y| {
+                m.transform_point(x, y)
+            }));
             let refs = |attr: &str| {
                 self.attribute(i, attr)
                     .unwrap_or("")
@@ -113,46 +76,19 @@ impl Ui {
             {
                 node.set_expanded(expanded)
             }
-            match self.attribute(i, "aria-live") {
-                Some("polite") => node.set_live(Live::Polite),
-                Some("assertive") => node.set_live(Live::Assertive),
-                None if role == Role::Status => node.set_live(Live::Polite),
-                None if role == Role::Alert => node.set_live(Live::Assertive),
-                _ => (),
-            }
-            if matches!(role, Role::CheckBox | Role::RadioButton | Role::Switch) {
-                node.set_toggled(el.checked.into());
-            }
-            if role == Role::Tab {
-                node.set_selected(el.checked);
-            }
             let enabled = self.interactive(i);
             if enabled && self.focus == Some(i) {
                 focus = id(i);
             }
-            if !enabled {
-                node.set_disabled();
-            }
-            if role == Role::Slider {
-                node.set_numeric_value(el.value as f64);
-                node.set_min_numeric_value(0.);
-                node.set_max_numeric_value(1.);
-                node.set_numeric_value_step(0.05);
-                if enabled {
-                    for op in [
-                        Request::Focus,
-                        Request::Increment,
-                        Request::Decrement,
-                        Request::SetValue,
-                    ] {
-                        node.add_action(op)
-                    }
-                }
-            }
-            if el.tag == "Button" && enabled {
-                node.add_action(Request::Click);
-                node.add_action(Request::Focus);
-            }
+
+            canto_accessibility::configure(
+                &mut node,
+                self.attribute(i, "aria-live"),
+                el.checked,
+                enabled,
+                el.value,
+                el.tag == "Button",
+            );
             node.set_children(
                 el.children
                     .iter()

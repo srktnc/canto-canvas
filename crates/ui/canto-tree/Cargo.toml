@@ -1,0 +1,10 @@
+[package]
+name = "canto-tree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Ordered child bounds and hit testing for retained Canto trees"
+
+[dependencies]
+canto-math.workspace = true

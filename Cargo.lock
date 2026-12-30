@@ -634,6 +634,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-accessibility"
+version = "1.0.0-rc.2"
+dependencies = [
+ "accesskit",
+ "canto-math",
+]
+
+[[package]]
 name = "canto-animation"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -671,6 +679,7 @@ version = "1.0.0-rc.2"
 dependencies = [
  "accesskit",
  "arboard",
+ "canto-accessibility",
  "canto-animation",
  "canto-audio",
  "canto-compiler",
@@ -692,12 +701,13 @@ dependencies = [
  "canto-runtime",
  "canto-shadcn",
  "canto-shader",
+ "canto-style",
  "canto-syntax",
  "canto-terminal",
  "canto-text",
  "canto-theme",
+ "canto-tree",
  "canto-window",
- "color",
  "cssparser",
  "femtovg",
  "image",
@@ -1101,6 +1111,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-style"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-css",
+ "color",
+]
+
+[[package]]
 name = "canto-syntax"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -1141,6 +1159,13 @@ dependencies = [
 [[package]]
 name = "canto-tokens"
 version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-tree"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-math",
+]
 
 [[package]]
 name = "canto-tree-view"

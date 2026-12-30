@@ -3,45 +3,14 @@
 use super::{Element, Ui};
 use std::{cell::RefCell, collections::HashMap};
 
-const BLOCK: usize = 8;
 const MIN_CHILDREN: usize = 64;
 
 #[derive(Default)]
 pub(super) struct Picking(RefCell<HashMap<usize, Option<Tree>>>);
 
-#[derive(Clone, Copy)]
-struct Bounds {
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
-}
-impl Bounds {
-    const ALL: Self = Self {
-        left: f32::NEG_INFINITY,
-        top: f32::NEG_INFINITY,
-        right: f32::INFINITY,
-        bottom: f32::INFINITY,
-    };
-    const EMPTY: Self = Self {
-        left: f32::INFINITY,
-        top: f32::INFINITY,
-        right: f32::NEG_INFINITY,
-        bottom: f32::NEG_INFINITY,
-    };
-    fn union(self, b: Self) -> Self {
-        Self {
-            left: self.left.min(b.left),
-            top: self.top.min(b.top),
-            right: self.right.max(b.right),
-            bottom: self.bottom.max(b.bottom),
-        }
-    }
-}
-
 struct Tree {
     reference: usize,
-    bounds: Vec<Bounds>,
+    index: canto_tree::Tree,
 }
 impl Tree {
     fn build(ui: &Ui, parent: usize) -> Option<Self> {
@@ -55,15 +24,11 @@ impl Tree {
         let end = ui.active.partition_point(|&j| j < el.subtree_end);
         let has_active = end > start;
         let scrolling = el.limit != (0., 0.);
-        let base = children.len().div_ceil(BLOCK).next_power_of_two();
-        let mut bounds = vec![Bounds::EMPTY; 2 * base];
         let mut reference: Option<usize> = None;
-        let mut indexed = 0;
         let mut last_style = None;
         let mut moves = false;
-        for (k, &j) in children.iter().enumerate() {
+        let index = canto_tree::Tree::build(children, |j| {
             let child = &ui.elements[j];
-            let node = &mut bounds[base + k / BLOCK];
             // Keep exceptional leaves in the exact traversal. All indexed
             // leaves share one local matrix and follow parent scrolling.
             let s = &child.style;
@@ -87,57 +52,15 @@ impl Tree {
                 )
                 || reference.is_some_and(|r| ui.elements[r].local_matrix != child.local_matrix)
             {
-                *node = Bounds::ALL;
-                continue;
+                return None;
             }
             reference.get_or_insert(j);
-            let r = child.bounds;
-            *node = node.union(Bounds {
-                left: r.x,
-                top: r.y,
-                right: r.x + r.w,
-                bottom: r.y + r.h,
-            });
-            indexed += 1;
-        }
-        if indexed < children.len() / 2 {
-            return None;
-        }
-        for k in (1..base).rev() {
-            bounds[k] = bounds[2 * k].union(bounds[2 * k + 1]);
-        }
+            Some(child.bounds)
+        })?;
         Some(Self {
             reference: reference?,
-            bounds,
+            index,
         })
-    }
-
-    fn find(
-        &self,
-        k: usize,
-        x: f32,
-        y: f32,
-        children: &[usize],
-        hit: &impl Fn(usize) -> Option<usize>,
-    ) -> Option<usize> {
-        let b = self.bounds[k];
-        if x < b.left || y < b.top || x >= b.right || y >= b.bottom {
-            return None;
-        }
-        let base = self.bounds.len() / 2;
-        if k < base {
-            return self
-                .find(k * 2 + 1, x, y, children, hit)
-                .or_else(|| self.find(k * 2, x, y, children, hit));
-        }
-        let start = (k - base) * BLOCK;
-        children
-            .get(start..)?
-            .iter()
-            .take(BLOCK)
-            .rev()
-            .copied()
-            .find_map(hit)
     }
 }
 
@@ -171,7 +94,7 @@ impl Ui {
                 && a.is_finite()
                 && b.is_finite()
             {
-                return tree.find(1, a, b, children, &hit);
+                return tree.index.hit(a, b, children, hit);
             }
         }
         children.iter().rev().copied().find_map(hit)

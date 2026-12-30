@@ -1,0 +1,11 @@
+[package]
+name = "canto-accessibility"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AccessKit role mapping, action semantics and transformed device bounds"
+
+[dependencies]
+accesskit.workspace = true
+canto-math.workspace = true

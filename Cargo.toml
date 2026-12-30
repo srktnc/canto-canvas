@@ -1,5 +1,8 @@
 [workspace]
 members = [
+    "crates/ui/canto-accessibility",
+    "crates/ui/canto-style",
+    "crates/ui/canto-tree",
     "crates/design/canto-shadcn",
     "crates/design/canto-icons",
     "crates/design/canto-tokens",
@@ -67,6 +70,9 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-accessibility = { path = "crates/ui/canto-accessibility", version = "=1.0.0-rc.2" }
+canto-style = { path = "crates/ui/canto-style", version = "=1.0.0-rc.2" }
+canto-tree = { path = "crates/ui/canto-tree", version = "=1.0.0-rc.2" }
 canto-shadcn = { path = "crates/design/canto-shadcn", version = "=1.0.0-rc.2" }
 canto-icons = { path = "crates/design/canto-icons", version = "=1.0.0-rc.2" }
 canto-tokens = { path = "crates/design/canto-tokens", version = "=1.0.0-rc.2" }
@@ -188,7 +194,7 @@ terminal = ["dep:canto-terminal","canto-controls/terminal"]
 audio = ["dep:canto-audio","dep:rfd"]
 code = ["canto-syntax/code"]
 profiling = ["wgpu/counters","canto-paint/profiling"]
-desktop = ["dep:canto-desktop", "canto-window/desktop", "dep:accesskit", "dep:rfd"]
+desktop = ["dep:canto-accessibility", "dep:canto-desktop", "canto-window/desktop", "dep:accesskit", "dep:rfd"]
 
 [target.'cfg(not(any(target_arch="wasm32",target_os="ios",target_os="android")))'.dependencies]
 canto-terminal = { workspace = true, optional = true }
@@ -204,6 +210,9 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-accessibility = { workspace = true, optional = true }
+canto-style.workspace = true
+canto-tree.workspace = true
 canto-shadcn = { workspace = true, optional = true }
 canto-icons.workspace = true
 canto-controls.workspace = true
@@ -244,7 +253,6 @@ imgref.workspace = true
 image.workspace = true
 rgb.workspace = true
 cssparser.workspace = true
-color.workspace = true
 taffy.workspace = true
 roxmltree.workspace = true
 png.workspace = true
