@@ -9,7 +9,7 @@ Button:hover { background: #ffffff38; }
 #pin { width: 64px; text-align: center; font-size: 12px; font-weight: 650; background: #242334cf; }
 #pin:checked { background: #614c9ee6; }
 #close { background: #1716258a; }
-#close:hover { background: var(--cn-danger); }
+#close:hover { background: var(--cn-danger, #fda4af); }
 #cross { flex-grow: 1; }
 .legend { margin-top: 17px; height: 25px; justify-content: space-between; }
 .legend Text { width: 100px; }

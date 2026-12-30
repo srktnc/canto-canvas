@@ -100,6 +100,22 @@ impl MeshGradient {
     }
 }
 
+/// Construct an immediate panel host with the same colors as the CSS controls.
+#[cfg(all(feature = "shadcn", feature = "widgets"))]
+pub fn themed_widgets(tokens: canto_shadcn::Tokens) -> crate::widgets::Widgets {
+    let mut widgets = crate::widgets::Widgets::default();
+    widgets.theme = crate::widgets::Theme {
+        ink: Color::hex(tokens.foreground),
+        muted: Color::hex(tokens.muted),
+        panel: Color::hex(tokens.card),
+        surface: Color::hex(tokens.secondary),
+        hover: Color::hex(tokens.hover),
+        accent: Color::hex(tokens.primary),
+        dark: Color::hex(tokens.on_primary),
+    };
+    widgets
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,20 +132,4 @@ mod tests {
         assert!(validate("bad@@example.org", &[Rule::Email]).is_err());
         assert!(validate("NaN", &[Rule::Range { min: 0., max: 20. }]).is_err());
     }
-}
-
-/// Construct an immediate panel host with the same colors as the CSS controls.
-#[cfg(all(feature = "shadcn", feature = "widgets"))]
-pub fn themed_widgets(tokens: canto_shadcn::Tokens) -> crate::widgets::Widgets {
-    let mut widgets = crate::widgets::Widgets::default();
-    widgets.theme = crate::widgets::Theme {
-        ink: Color::hex(tokens.foreground),
-        muted: Color::hex(tokens.muted),
-        panel: Color::hex(tokens.card),
-        surface: Color::hex(tokens.secondary),
-        hover: Color::hex(tokens.hover),
-        accent: Color::hex(tokens.primary),
-        dark: Color::hex(tokens.on_primary),
-    };
-    widgets
 }

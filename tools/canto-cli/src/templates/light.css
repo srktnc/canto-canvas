@@ -1,2 +1,2 @@
 .card { box-shadow: 0 10px 36px #1717170c; }
-#mute:checked { background: var(--cn-danger); color: white; }
+#mute:checked { background: var(--cn-danger, #be123c); color: white; }

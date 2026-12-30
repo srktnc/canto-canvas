@@ -2,7 +2,7 @@ Window {
     align-items: center;
     justify-content: center;
     background: linear-gradient(125deg, #315953, #152f38);
-    color: var(--cn-fg);
+    color: var(--cn-fg, #0a0a0a);
 }
 Row { flex-direction: row; align-items: center; gap: 12px; }
 .eyebrow { flex-grow: 1; letter-spacing: 2px; font-size: 13px; font-weight: 650; }
@@ -13,11 +13,11 @@ Button {
     padding: 0 14px;
     height: 40px;
     border-radius: 10px;
-    background: var(--cn-secondary);
+    background: var(--cn-secondary, #f1f1f1);
     font-size: 15px;
     transition: background-color 160ms ease;
 }
-Button:hover { background: var(--cn-hover); }
-#read { background: var(--cn-primary); color: var(--cn-on-primary); }
-#read:hover { background: var(--cn-success); }
+Button:hover { background: var(--cn-hover, #ebebeb); }
+#read { background: var(--cn-primary, #171717); color: var(--cn-on-primary, #fafafa); }
+#read:hover { background: var(--cn-success, #137343); }
 #bookmark:checked { background: #f7c66d; }
