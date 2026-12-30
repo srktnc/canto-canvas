@@ -1,0 +1,29 @@
+component Inbox {
+    struct Message { id: String, subject: String }
+    enum Mode { All, Starred }
+    prop mode: Mode;
+    resource messages: Vec<Message>;
+    state gain: f32 = 0.25;
+    state enabled: bool = false;
+    state count: i32 = 0;
+    computed total = (count + 2) * 3;
+    computed show = total > 3;
+    fn on_mount(&mut self) { count += 1; }
+    fn on_unmount(&mut self) { count -= 1; }
+
+    view {
+        <Window>
+            <span id="mode">{mode}</span>
+            <Slider id="gain" bind:value={gain}/>
+            <button id="enabled" bind:checked={enabled}>Notify</button>
+            if show { <span id="total">{total}</span> }
+            if messages_loading { <span id="busy">Loading</span> }
+            <span id="error">{messages_error}</span>
+            <ul>
+                for entry in &messages {
+                    <li key={entry.id}><span>{entry.subject}</span></li>
+                }
+            </ul>
+        </Window>
+    }
+}

@@ -5,6 +5,7 @@ use canto_compiler::{Backend, Generated, vocabulary::TAGS};
 use std::{collections::BTreeMap, fmt::Write};
 mod ast;
 mod expr;
+mod resource;
 mod types;
 mod view;
 
@@ -214,9 +215,10 @@ fn parse_with(
     }
     let mut out = String::from("<Component>");
     let mut rest = model.declarations(body)?;
+    let mut resources = Vec::new();
     while let Some((keyword, next)) = rest
         .split_once(char::is_whitespace)
-        .filter(|(k, _)| matches!(*k, "prop" | "state"))
+        .filter(|(k, _)| matches!(*k, "prop" | "state" | "resource"))
     {
         let (field, remaining) = next.split_once(';').ok_or("expected prop name: type;")?;
         let (key, kind) = field.split_once(':').ok_or("expected prop name: type;")?;
@@ -225,6 +227,16 @@ fn parse_with(
         let (kind, init) = kind
             .split_once('=')
             .map_or((kind.trim(), None), |(ty, s)| (ty.trim(), Some(s.trim())));
+        if keyword == "resource" {
+            resources.push((key.to_owned(), kind.to_owned()));
+            for (suffix, ty) in [("loading", "bool"), ("error", "String")] {
+                let field = format!("{key}_{suffix}");
+                model.emit_field(&field, ty, &mut out)?;
+                if model.types.insert(field.clone(), ty.into()).is_some() {
+                    return Err(format!("duplicate field {field}"));
+                }
+            }
+        }
         if keyword == "state" {
             if init.is_none() {
                 return Err(format!("state {key} needs an initializer"));
@@ -243,6 +255,7 @@ fn parse_with(
         }
         rest = remaining.trim_start();
     }
+    model.resource_adapter(&resources);
     while let Some(item) = rest.strip_prefix("computed ") {
         let (declaration, remaining) = item.split_once(';').ok_or("computed needs a semicolon")?;
         let (key, expression) = declaration
@@ -308,8 +321,7 @@ impl Lifecycle {{
         {unmount}
         self.mounted=false; true
     }}
-}}
-"#
+}}"#
         )
         .unwrap();
     }
