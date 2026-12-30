@@ -64,3 +64,11 @@ fn anchors_inside_logical_selectors() {
     assert_eq!(ui.elements()[2].bounds.h, 33.);
     assert!(Ui::parse("<Root/>", ":where(&){width:5px}").is_err());
 }
+
+#[test]
+fn layer_rollback_clears_related_shorthand_slots() {
+    let mut ui=Ui::parse("<Root><A/><B/></Root>","@layer base,override; @layer base{Root{flex-direction:row;gap:4px}A{width:20px}B{flex:1}} @layer override{ Root{grid-column-gap:45px;gap:revert-layer}B{flex-grow:0;flex-basis:50px;flex:revert-layer}}").unwrap();
+    ui.try_layout(240., 120.).unwrap();
+    let b = ui.elements()[2].bounds;
+    assert_eq!((b.x, b.w), (24., 216.));
+}

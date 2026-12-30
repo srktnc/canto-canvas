@@ -36,7 +36,35 @@ fn edges(key: &str) -> Option<[&'static str; 4]> {
 }
 
 pub fn resets(key: &str, other: &str) -> bool {
+    let canonical = |s| match s {
+        "grid-gap" => "gap",
+        "grid-row-gap" => "row-gap",
+        "grid-column-gap" => "column-gap",
+        v => v,
+    };
+    let (key, other) = (canonical(key), canonical(other));
     key == other
+        || matches!(
+            (key, other),
+            ("gap", "row-gap" | "column-gap")
+                | ("flex", "flex-grow" | "flex-shrink" | "flex-basis")
+                | ("flex-flow", "flex-direction" | "flex-wrap")
+                | ("overflow", "overflow-x" | "overflow-y")
+                | ("grid-column", "grid-column-start" | "grid-column-end")
+                | ("grid-row", "grid-row-start" | "grid-row-end")
+                | (
+                    "grid-area",
+                    "grid-column"
+                        | "grid-row"
+                        | "grid-column-start"
+                        | "grid-column-end"
+                        | "grid-row-start"
+                        | "grid-row-end"
+                )
+                | ("place-content", "align-content" | "justify-content")
+                | ("place-items", "align-items" | "justify-items")
+                | ("place-self", "align-self" | "justify-self")
+        )
         || edges(key).is_some_and(|names| names.contains(&other))
         || (key == "all" && other != "direction" && !other.starts_with("--"))
 }
