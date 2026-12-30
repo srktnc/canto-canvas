@@ -533,8 +533,15 @@ fn focus_interpolation_repaints_cached_text_border_and_shadow() {
             .render(&gpu, &mut c, ui, [128, 80], 1., Duration::from_millis(ms))
             .unwrap();
         let pixels = crate::snapshot::read_rgba(&gpu, cache.texture().unwrap()).unwrap();
-        let channels: [u8; 3] =
-            std::array::from_fn(|i| pixels.chunks_exact(4).map(|p| p[i]).max().unwrap());
+        let channels: [u8; 3] = std::array::from_fn(|i| {
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[i])
+                .max()
+                .unwrap()
+        });
         (d, channels)
     };
     assert_eq!(capture(&mut ui, 0).1, [0; 3]);
