@@ -94,11 +94,14 @@ impl Canvas {
 #[ignore = "requires a GPU"]
 fn lru_tracks_actual_reads_and_preserves_pinned_names() {
     use canto_gpu::Gpu;
-    use resvg::tiny_skia::Pixmap;
     let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
     let mut c = Canvas::new(&gpu);
-    let small = DecodedImage(Pixmap::new(4, 4).unwrap());
-    let large = DecodedImage(Pixmap::new(8, 8).unwrap());
+    let small =
+        DecodedImage::decode(br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#)
+            .unwrap();
+    let large =
+        DecodedImage::decode(br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#)
+            .unwrap();
     c.set_image_budget(128).unwrap();
     small.install(&mut c, "fixed").unwrap();
     assert!(c.cache_image("fixed", &small).is_err());

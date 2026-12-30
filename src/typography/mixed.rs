@@ -90,30 +90,21 @@ impl MixedLine {
 
     pub(crate) fn map(&self, text: &str) -> LineMap {
         let mut x = 0.;
-        let mut stops = Vec::new();
+        let mut map = LineMap::default();
         for piece in &self.pieces {
             let range = piece.range.clone();
             if let Some(metrics) = &piece.metrics {
-                for mut cell in LineMap::directional(&text[range.clone()], metrics, piece.rtl).stops
-                {
-                    cell.start += range.start;
-                    cell.end += range.start;
-                    cell.left += x;
-                    cell.right += x;
-                    stops.push(cell);
-                }
+                map.append_run(
+                    LineMap::directional(&text[range.clone()], metrics, piece.rtl),
+                    range.start,
+                    x,
+                );
             } else {
-                stops.push(Cell {
-                    start: range.start,
-                    end: range.end,
-                    left: x,
-                    right: x + piece.width,
-                    rtl: piece.rtl,
-                });
+                map.append_object(range, x, piece.width, piece.rtl);
             }
             x += piece.width;
         }
-        LineMap { stops }
+        map
     }
 
     pub(crate) fn draw(

@@ -13,19 +13,15 @@ canto-render.workspace = true
 wgpu.workspace = true
 femtovg.workspace = true
 resvg.workspace = true
-image.workspace = true
+canto-image.workspace = true
 rgb.workspace = true
 imgref.workspace = true
 rustybuzz.workspace = true
 unicode-properties.workspace = true
-zune-jpeg.workspace = true
+canto-text.workspace = true
 
 [features]
 profiling = ["wgpu/counters", "canto-render/profiling"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 memmap2.workspace = true
-
-[dev-dependencies]
-jpeg-encoder.workspace = true
-png.workspace = true

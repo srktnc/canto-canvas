@@ -1,0 +1,14 @@
+[package]
+name = "canto-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Glyph outlines and bidi-aware selection geometry for Canto"
+
+[dependencies]
+unicode-segmentation.workspace = true
+unicode-bidi.workspace = true
+rustybuzz.workspace = true
+resvg.workspace = true
+femtovg = { version = "0.29.1", default-features = false, features = ["textlayout"] }

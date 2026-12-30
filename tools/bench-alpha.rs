@@ -1,5 +1,5 @@
 //! Isolated RGBA premultiplication benchmark. Build with rustc --edition 2024 -O.
-#[path = "../crates/graphics/canto-paint/src/assets/alpha.rs"]
+#[path = "../crates/graphics/canto-image/src/alpha.rs"]
 mod alpha;
 use std::{hint::black_box, time::Instant};
 

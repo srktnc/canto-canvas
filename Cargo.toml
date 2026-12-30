@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/graphics/canto-image",
+    "crates/graphics/canto-text",
     "crates/ui/canto-animation",
     "crates/ui/canto-layout",
     "crates/ui/canto-css",
@@ -20,6 +22,8 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-image = { path = "crates/graphics/canto-image", version = "=1.0.0-rc.2" }
+canto-text = { path = "crates/graphics/canto-text", version = "=1.0.0-rc.2" }
 canto-animation = { path = "crates/ui/canto-animation", version = "=1.0.0-rc.2" }
 canto-layout = { path = "crates/ui/canto-layout", version = "=1.0.0-rc.2" }
 canto-css = { path = "crates/ui/canto-css", version = "=1.0.0-rc.2" }
@@ -119,6 +123,7 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-text.workspace = true
 canto-animation.workspace = true
 canto-layout.workspace = true
 canto-css.workspace = true
@@ -140,7 +145,6 @@ serde.workspace = true
 
 unicode-bidi.workspace = true
 unicode-properties.workspace = true
-zune-jpeg.workspace = true
 rustybuzz.workspace = true
 rfd = { workspace = true, optional = true }
 notify-rust = { workspace = true, optional = true }
@@ -208,4 +212,3 @@ crate-type = ["cdylib"]
 memmap2.workspace = true
 
 [dev-dependencies]
-jpeg-encoder.workspace = true

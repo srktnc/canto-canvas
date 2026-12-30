@@ -1,8 +1,7 @@
 //! Immediate and retained 2D painting with wgpu and FemtoVG.
 pub mod assets;
 mod display;
-mod glyph;
-pub use glyph::Glyph;
+pub use canto_text::Glyph;
 pub mod emoji;
 mod viewport;
 pub use viewport::{create_viewport, viewport};
@@ -13,28 +12,7 @@ pub use display::DisplayList;
 pub use display::blit;
 mod atlas;
 pub use atlas::Atlas;
-fn decode(data: &[u8]) -> Result<resvg::tiny_skia::Pixmap, String> {
-    use resvg::{tiny_skia, usvg};
-    if data.len() > 64 * 1024 * 1024 {
-        return Err("encoded image exceeds budget".into());
-    }
-    let pixels = if let Ok(format) = image::guess_format(data) {
-        assets::raster(data, format)?
-    } else {
-        let tree = usvg::Tree::from_data(data, &Default::default(), &Default::default())
-            .map_err(|e| e.to_string())?;
-        let size = tree.size().to_int_size();
-        if u64::from(size.width()) * u64::from(size.height()) > 16_777_216 {
-            return Err("SVG exceeds texture budget".into());
-        }
-        let mut map =
-            tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("invalid SVG size")?;
-        resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
-        map
-    };
-
-    Ok(pixels)
-}
+use canto_image::decode;
 mod boxes;
 #[doc(hidden)]
 pub use boxes::SolidBox;

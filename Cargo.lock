@@ -635,6 +635,7 @@ dependencies = [
  "canto-paint",
  "canto-render",
  "canto-shader",
+ "canto-text",
  "color",
  "cssparser",
  "femtovg",
@@ -642,7 +643,6 @@ dependencies = [
  "global-hotkey",
  "image",
  "imgref",
- "jpeg-encoder",
  "kurbo",
  "memmap2",
  "mouse_position",
@@ -674,7 +674,6 @@ dependencies = [
  "wgpu",
  "window-vibrancy",
  "winit",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -714,6 +713,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-image"
+version = "1.0.0-rc.2"
+dependencies = [
+ "image",
+ "jpeg-encoder",
+ "png",
+ "resvg",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "canto-layout"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -731,19 +741,17 @@ version = "1.0.0-rc.2"
 dependencies = [
  "canto-core",
  "canto-gpu",
+ "canto-image",
  "canto-render",
+ "canto-text",
  "femtovg",
- "image",
  "imgref",
- "jpeg-encoder",
  "memmap2",
- "png",
  "resvg",
  "rgb",
  "rustybuzz",
  "unicode-properties",
  "wgpu",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -766,6 +774,17 @@ dependencies = [
  "femtovg",
  "pollster 0.4.0",
  "wgpu",
+]
+
+[[package]]
+name = "canto-text"
+version = "1.0.0-rc.2"
+dependencies = [
+ "femtovg",
+ "resvg",
+ "rustybuzz",
+ "unicode-bidi",
+ "unicode-segmentation",
 ]
 
 [[package]]
