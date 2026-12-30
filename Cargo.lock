@@ -805,6 +805,7 @@ dependencies = [
 name = "canto-image"
 version = "1.0.0-rc.2"
 dependencies = [
+ "canto-vector",
  "image",
  "jpeg-encoder",
  "png",
@@ -931,9 +932,8 @@ dependencies = [
 name = "canto-text"
 version = "1.0.0-rc.2"
 dependencies = [
+ "canto-vector",
  "femtovg",
- "resvg",
- "rustybuzz",
  "unicode-bidi",
  "unicode-segmentation",
 ]
@@ -941,6 +941,14 @@ dependencies = [
 [[package]]
 name = "canto-theme"
 version = "1.0.0-rc.2"
+
+[[package]]
+name = "canto-vector"
+version = "1.0.0-rc.2"
+dependencies = [
+ "resvg",
+ "rustybuzz",
+]
 
 [[package]]
 name = "canto-virtual-list"

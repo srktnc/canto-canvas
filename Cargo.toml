@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/graphics/canto-vector",
     "crates/graphics/canto-atlas",
     "crates/graphics/canto-rhi",
     "crates/extensions/canto-3d",
@@ -43,6 +44,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-vector = { path = "crates/graphics/canto-vector", version = "=1.0.0-rc.2" }
 canto-atlas = { path = "crates/graphics/canto-atlas", version = "=1.0.0-rc.2" }
 canto-rhi = { path = "crates/graphics/canto-rhi", version = "=1.0.0-rc.2" }
 accesskit = { version="0.25.2" }

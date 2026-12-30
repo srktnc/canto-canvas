@@ -9,6 +9,5 @@ description = "Glyph outlines and bidi-aware selection geometry for Canto"
 [dependencies]
 unicode-segmentation.workspace = true
 unicode-bidi.workspace = true
-rustybuzz.workspace = true
-resvg.workspace = true
+canto-vector = { workspace = true, features = ["glyph"] }
 femtovg.workspace = true
