@@ -20,6 +20,9 @@ enum Prepared {
 }
 
 struct LabelRun {
+    prefix: usize,
+    face: femtovg::FontId,
+    owner: std::sync::Weak<()>,
     scale: f32,
     size: f32,
     color: Color,
@@ -112,25 +115,36 @@ impl DisplayList {
         }) {
             return Prepared::Fills(NEXT.fetch_add(1, Ordering::Relaxed));
         }
-        let Op::Label(_, _, size, color, _) = self.items[0] else {
+        let prefix = self
+            .items
+            .iter()
+            .take_while(|op| matches!(op, Op::Fill(..)))
+            .count();
+        let labels = &self.items[prefix..];
+        let Some(Op::Label(_, _, size, color, _)) = labels.first() else {
             return Prepared::General;
         };
         let scale = c.frame.as_ref().unwrap().scale;
-        // Only combine plain atlas text with one paint and one known face.
-        // Limit retained storage and leave mixed lists in their original order.
-        if c.sans != c.builtin_sans
+        let (size, color) = (*size, *color);
+        // Cache only a leading fill group followed by uniformly painted labels.
+        // A custom fixed face has no axis coordinates. IDs are canvas-local.
+        if labels.len() < 16
             || size * scale > 90.
-            || !self
-                .items
+            || !labels
                 .iter()
                 .all(|op| matches!(op,Op::Label(_,_,s,ink,_) if *s==size && *ink==color))
+            || (c.sans != c.builtin_sans
+                && !c
+                    .vg
+                    .font_variation_axes(c.sans)
+                    .is_ok_and(|axes| axes.is_empty()))
         {
             return Prepared::General;
         }
         let mut paint = c.font(color, size, 500., false);
         paint.set_text_baseline(super::Baseline::Middle);
         let mut glyphs = Vec::new();
-        for item in &self.items {
+        for item in labels {
             let Op::Label(r, value, _, _, align) = item else {
                 unreachable!()
             };
@@ -162,12 +176,18 @@ impl DisplayList {
         use rustybuzz::ttf_parser::{Face, Tag};
         let mut face = Face::parse(super::SANS_FONT, 0).expect("bundled sans");
         face.set_variation(Tag::from_bytes(b"wght"), 500.);
-        let coords = face
-            .variation_coordinates()
-            .iter()
-            .map(|v| v.get())
-            .collect();
+        let coords = if c.sans == c.builtin_sans {
+            face.variation_coordinates()
+                .iter()
+                .map(|v| v.get())
+                .collect()
+        } else {
+            Vec::new()
+        };
         Prepared::Labels(Arc::new(LabelRun {
+            prefix,
+            face: c.sans,
+            owner: Arc::downgrade(&c.identity),
             scale,
             size,
             color,
@@ -181,9 +201,13 @@ impl DisplayList {
         if self.items.len() >= 16 && c.can_batch() && c.boxes.is_empty() {
             let prepared = self.prepared.get_or_init(|| self.prepare(c));
             if let Prepared::Labels(run) = prepared
-                && c.sans == c.builtin_sans
+                && c.sans == run.face
+                && run.owner.ptr_eq(&Arc::downgrade(&c.identity))
                 && run.scale == c.frame.as_ref().unwrap().scale
             {
+                if run.prefix > 0 {
+                    Self::paint_items(&self.items[..run.prefix], c);
+                }
                 let paint = c.font(run.color, run.size, 500., false);
                 c.vg.fill_glyph_run(c.sans, &run.coords, run.glyphs.iter().cloned(), &paint)
                     .expect("text rendering");
@@ -232,10 +256,13 @@ impl DisplayList {
     }
     #[doc(hidden)]
     pub fn paint(&self, c: &mut Canvas) {
+        Self::paint_items(&self.items, c);
+    }
+    fn paint_items(mut items: &[Op], c: &mut Canvas) {
         // Only enable at the frame root. Recursive clips mark the vector
         // context touched. Never cross a label, image or clip in one draw.
         let batch = c.can_batch();
-        let mut items = self.items.as_slice();
+
         while let Some((item, tail)) = items.split_first() {
             if batch && items.len() >= 16 && matches!(item, Op::Fill(..)) {
                 let count = items.iter().take_while(|op| push_fill(c, op)).count();
@@ -438,5 +465,42 @@ fn prepared_labels_match_vector_reference() {
         assert!(render(&local, scale + 0.25, true) == render(&local, scale + 0.25, false));
         local.fill(Rect::new(0., 0., 35., 25.), 0., Color::white());
         assert!(render(&local, scale, true) == render(&local, scale, false));
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn mixed_custom_face_stays_canvas_local() {
+    use canto_gpu::{Gpu, read_rgba};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut list = DisplayList::default();
+    for _ in 0..16 {
+        list.fill(Rect::new(0., 0., 200., 400.), 0., Color::hex("123456"));
+    }
+    for i in 0..16 {
+        list.label(
+            Rect::new(0., i as f32 * 24., 200., 24.),
+            "Test",
+            14.,
+            Color::white(),
+            Align::Center,
+        );
+    }
+    for font in [super::SERIF_FONT, super::SANS_FONT] {
+        let mut c = Canvas::new(&gpu);
+        let target = crate::viewport(&gpu, &mut c, "mixed", 200, 400).unwrap();
+        c.sans = c.cached_font(1, font).unwrap();
+        let mut render = |fast| {
+            c.frame(&gpu, &target, 1., |c, _| {
+                if fast {
+                    list.replay(c).unwrap()
+                } else {
+                    list.paint(c)
+                }
+            });
+            read_rgba(&gpu, &target).unwrap()
+        };
+        assert!(render(false) == render(true));
+        assert!(matches!(list.prepared.get(), Some(Prepared::Labels(_))));
     }
 }
