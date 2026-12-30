@@ -544,6 +544,46 @@ impl Tree {
         self.rebuild();
         true
     }
+    /// Move the visible selection as a group. Selected descendants travel
+    /// with their parent and all parent checks run before the first mutation.
+    pub fn move_selection_before(&mut self, target: u64) -> bool {
+        let Some(destination) = self.nodes.get(&target) else {
+            return false;
+        };
+        let to = destination.parent;
+        let selected = self.selection();
+        if selected.is_empty() {
+            return false;
+        }
+        let keys: HashSet<_> = selected.iter().map(|&(id, _)| id).collect();
+        let mut ancestor = Some(target);
+        while let Some(id) = ancestor {
+            if keys.contains(&id) {
+                return false;
+            }
+            ancestor = self.nodes[&id].parent;
+        }
+        let mut parents = HashSet::new();
+        let mut roots = Vec::new();
+        for &(id, _) in selected {
+            let parent = self.nodes[&id].parent;
+            if parent.is_none_or(|p| !keys.contains(&p)) {
+                roots.push(id);
+                parents.insert(parent);
+            }
+        }
+        for parent in parents {
+            self.siblings(parent).retain(|id| !keys.contains(id));
+        }
+        for id in &roots {
+            self.nodes.get_mut(id).unwrap().parent = to;
+        }
+        let list = self.siblings(to);
+        let index = list.iter().position(|&key| key == target).unwrap();
+        list.splice(index..index, roots);
+        self.rebuild();
+        true
+    }
     /// Draw visible rows, handle click and drag release, and return the ID
     /// of a branch requiring its first load.
     pub fn draw(&mut self, panel: &mut Panel<'_>, area: Rect) -> Option<u64> {
@@ -586,7 +626,11 @@ impl Tree {
             }
         }
         if let Some((source, target)) = dropped {
-            self.move_before(source, target);
+            if self.selection().len() > 1 && self.selection().iter().any(|&(id, _)| id == source) {
+                self.move_selection_before(target);
+            } else {
+                self.move_before(source, target);
+            }
         }
         if let Some(id) = clicked {
             self.select(id, panel.state.shift);
@@ -646,6 +690,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn move_selected_roots_preserves_children_and_rejects_cycles() {
+        let mut tree = Tree::new(vec![item(0, false), item(1, true), item(2, false)], 20.).unwrap();
+        assert!(tree.toggle(1));
+        tree.resolve(1, Some(vec![item(3, true)])).unwrap();
+        assert!(tree.toggle(3));
+        tree.resolve(3, Some(vec![item(4, false)])).unwrap();
+        tree.select(1, false);
+        tree.select(3, true);
+        let before = tree.visible().to_vec();
+        assert!(!tree.move_selection_before(4));
+        assert_eq!(tree.visible(), before);
+        tree.select(2, true);
+        assert!(tree.move_selection_before(0));
+        assert_eq!(tree.visible(), &[(1, 0), (3, 1), (4, 2), (2, 0), (0, 0)]);
+        tree.toggle(1);
+        assert_eq!(tree.visible(), &[(1, 0), (2, 0), (0, 0)]);
+    }
     #[test]
     fn lazy_batches_and_extended_selection_are_atomic() {
         let mut tree = Tree::new(vec![item(0, true), item(1, true)], 20.).unwrap();
