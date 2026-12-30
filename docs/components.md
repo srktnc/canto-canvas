@@ -207,3 +207,11 @@ canto interact target/installed-mixer/view.ui target/installed-mixer/view.css re
 ```
 
 Add and install both validate the component and refuse to overwrite an existing entry or destination. Installed folders contain view.ui, view.css, props.schema.json and canto.lock. A catalog entry contains source data only. No install hooks, URL fetches or dependency resolution. Includes must be flattened before adding. The local pin records the version, not an authenticity guarantee.
+
+### Watch a running preview
+
+Run `canto open view.ui view.css --watch --props data.json` to poll the UI,
+nested includes and stylesheet every 300 ms in the window event loop. The JSON
+file seeds the model once. Two-way bindings update that model as you interact.
+Invalid saves leave the working component mounted. Keep IDs and control types
+stable to retain focus and local state. Closing the preview stops polling.

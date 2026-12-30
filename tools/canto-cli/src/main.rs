@@ -28,7 +28,7 @@ const HELP: &str = "Canto Canvas
   canto registry install DIRECTORY name@1.0.0 NEW_FOLDER
   canto recipe [mixer|queue|settings|library]
   canto schema [VIEW.ui STYLE.css]
-  canto open VIEW.ui STYLE.css [--props data.json] [--size 960x640]
+  canto open VIEW.ui STYLE.css [--watch] [--props data.json] [--size 960x640]
   canto animate VIEW.ui STYLE.css NEW.png --frames 120 --fps 30 [--props data.json] [--size 960x640]
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
@@ -299,7 +299,11 @@ fn cli() -> Result<()> {
             let generated = compiler::compile_file(view, css)?;
             println!("Validated {} input files", generated.dependencies.len());
         }
-        ["open", view, css, options @ ..] => tools::View::load(view, css, options)?.open()?,
+        ["open", view, css, options @ ..] => {
+            let watch = options.first() == Some(&"--watch");
+            tools::View::load(view, css, &options[usize::from(watch)..])?
+                .open(watch.then_some((view, css)))?
+        }
         ["animate", view, css, out, options @ ..] => tools::animate(view, css, out, options)?,
         ["snapshot", view, css, out, options @ ..] => {
             tools::View::load(view, css, options)?.snapshot(out)?

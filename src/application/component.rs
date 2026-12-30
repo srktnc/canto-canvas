@@ -144,7 +144,7 @@ impl Component {
                 next.validate_replacement(&self.ui)?;
                 Ok(next)
             });
-            let mut next = match replacement {
+            let next = match replacement {
                 Ok(next) => next,
                 Err(error) => {
                     // Do not lose independent bindings queued in the same batch.
@@ -154,20 +154,7 @@ impl Component {
                     return Err(error);
                 }
             };
-            self.events.before_replace(&mut self.ui, &mut next);
-            let old = std::mem::replace(&mut self.ui, next);
-            let retained = self
-                .nodes
-                .iter()
-                .map(|(id, _)| id)
-                .filter(|id| old.same_node(&self.ui, id))
-                .cloned()
-                .collect::<Vec<_>>();
-            self.nodes
-                .reconcile(retained, |_, _| ())
-                .expect("unique element IDs");
-            self.events
-                .child_lifecycle(&mut self.ui, Some(&old), EventKind::Mount);
+            self.replace_view(next);
             changed = true;
         }
         let replaced = changed;
@@ -178,6 +165,22 @@ impl Component {
             self.events.lifecycle(&mut self.ui, EventKind::Update);
         }
         Ok(changed)
+    }
+    pub(crate) fn replace_view(&mut self, mut next: Ui) {
+        self.events.before_replace(&mut self.ui, &mut next);
+        let old = std::mem::replace(&mut self.ui, next);
+        let retained = self
+            .nodes
+            .iter()
+            .map(|(id, _)| id)
+            .filter(|id| old.same_node(&self.ui, id))
+            .cloned()
+            .collect::<Vec<_>>();
+        self.nodes
+            .reconcile(retained, |_, _| ())
+            .expect("unique element IDs");
+        self.events
+            .child_lifecycle(&mut self.ui, Some(&old), EventKind::Mount);
     }
     pub fn emit(&mut self, id: &str, name: &str, detail: impl Into<String>) -> bool {
         self.events.emit(&mut self.ui, id, name, detail)

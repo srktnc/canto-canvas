@@ -90,6 +90,19 @@ impl Program {
         data: &Value,
         ui: &mut Ui,
     ) -> Result<bool, String> {
+        let Some(next) = self.replacement(view, css, data, ui)? else {
+            return Ok(false);
+        };
+        *ui = next;
+        Ok(true)
+    }
+    fn replacement(
+        &mut self,
+        view: &Path,
+        css: &Path,
+        data: &Value,
+        ui: &Ui,
+    ) -> Result<Option<Ui>, String> {
         let (doc, xml) = canto_compiler::expand_file::<Sheet>(view, css)?;
         if doc.props() == &self.props
             && doc.rows() == &self.rows
@@ -97,14 +110,13 @@ impl Program {
             && self.css == doc.css()
             && self.dark == doc.dark()
         {
-            return Ok(false);
+            return Ok(None);
         }
         let next = Self::build(doc, xml)?;
         let mut replacement = next.render(data, Some(ui))?;
         replacement.validate_replacement(ui)?;
         *self = next;
-        *ui = replacement;
-        Ok(true)
+        Ok(Some(replacement))
     }
     pub fn props(&self) -> &BTreeMap<String, String> {
         &self.props
@@ -153,27 +165,47 @@ impl Program {
     /// Create a native app with automatic two-way bindings. Named actions
     /// remain available through App::on and App::on_click.
     pub fn app(self, model: crate::reactive::Signal<Value>) -> crate::app::App {
+        Self::bound(std::rc::Rc::new(std::cell::RefCell::new(self)), model)
+    }
+    /// Poll a local component, its nested includes and stylesheet while the preview is open.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn live_app(
+        self,
+        model: crate::reactive::Signal<Value>,
+        view: PathBuf,
+        style: PathBuf,
+    ) -> crate::app::App {
+        let program = std::rc::Rc::new(std::cell::RefCell::new(self));
+        let mut app = Self::bound(program.clone(), model.clone());
+        app.reload = Some(Box::new(move |ui| {
+            model.with(|data| program.borrow_mut().replacement(&view, &style, data, ui))
+        }));
+        app
+    }
+    fn bound(
+        program: std::rc::Rc<std::cell::RefCell<Self>>,
+        model: crate::reactive::Signal<Value>,
+    ) -> crate::app::App {
         use crate::ui::events::{EventKind, EventPhase};
-        let program = std::rc::Rc::new(self);
         let read = model.clone();
         let view = program.clone();
-        crate::app::App::reactive(move || read.get(), move |data, old| view.render(data, old)).on(
-            "",
-            EventPhase::Bubble,
-            move |event, ui| {
-                let action = match event.kind {
-                    EventKind::Click => Action::Click(event.target.clone()),
-                    EventKind::Slide(v) => Action::Slide(event.target.clone(), v),
-                    _ => return,
-                };
-                let mut data = model.get();
-                match program.dispatch(ui, &mut data, &action) {
-                    Ok(result) if result.changed => model.set(data),
-                    Err(e) => eprintln!("Canto binding: {e}"),
-                    _ => {}
-                }
-            },
+        crate::app::App::reactive(
+            move || read.get(),
+            move |data, old| view.borrow().render(data, old),
         )
+        .on("", EventPhase::Bubble, move |event, ui| {
+            let action = match event.kind {
+                EventKind::Click => Action::Click(event.target.clone()),
+                EventKind::Slide(v) => Action::Slide(event.target.clone(), v),
+                _ => return,
+            };
+            let mut data = model.get();
+            match program.borrow().dispatch(ui, &mut data, &action) {
+                Ok(result) if result.changed => model.set(data),
+                Err(e) => eprintln!("Canto binding: {e}"),
+                _ => {}
+            }
+        })
     }
     /// Track signals read by the supplied function. Apply queued writes with try_sync.
     pub fn mount(
@@ -466,4 +498,37 @@ impl<'a> Snapshot<'a> {
         }
         Ok(())
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn live_app_keeps_data_and_active_program_on_a_failed_save() {
+    let directory = std::env::temp_dir().join(format!("canto-watch-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let view = directory.join("view.ui");
+    let style = directory.join("view.css");
+    std::fs::write(&style, "").unwrap();
+    let initial = "<Component props='name:String'><Text id='t'>{name}</Text></Component>";
+    std::fs::write(&view, initial).unwrap();
+    let model = crate::reactive::signal(serde_json::json!({"name":"A"}));
+    let mut app =
+        Program::load(&view, &style)
+            .unwrap()
+            .live_app(model.clone(), view.clone(), style);
+    let mut poll = app.reload.take().unwrap();
+    let mut component = app.build().unwrap();
+    assert!(poll(&component.ui).unwrap().is_none());
+    std::fs::write(&view, "<Broken").unwrap();
+    assert!(poll(&component.ui).is_err());
+    model.set(serde_json::json!({"name":"B"}));
+    assert!(component.try_sync().unwrap());
+    assert_eq!(component.ui.get("t").unwrap().text, "B");
+    std::fs::write(&view, initial.replace("{name}", "Hello {name}")).unwrap();
+    let next = poll(&component.ui).unwrap().unwrap();
+    component.replace_view(next);
+    assert_eq!(component.ui.get("t").unwrap().text, "Hello B");
+    model.set(serde_json::json!({"name":"C"}));
+    assert!(component.try_sync().unwrap());
+    assert_eq!(component.ui.get("t").unwrap().text, "Hello C");
+    std::fs::remove_dir_all(directory).unwrap();
 }

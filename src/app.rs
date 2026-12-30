@@ -27,6 +27,8 @@ use winit::{
     window::Window,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+type Reload = Box<dyn FnMut(&Ui) -> Result<Option<Ui>, String>>;
 type Mount = Box<dyn FnOnce(Events) -> Result<Component, String>>;
 type Setup = Box<dyn FnOnce(&mut Component) -> Result<(), String>>;
 
@@ -39,6 +41,8 @@ pub struct App {
     style: Option<PathBuf>,
     events: Events,
     setup: Vec<Setup>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) reload: Option<Reload>,
 }
 impl Default for App {
     fn default() -> Self {
@@ -50,6 +54,8 @@ impl Default for App {
             style: None,
             events: Events::default(),
             setup: vec![],
+            #[cfg(not(target_arch = "wasm32"))]
+            reload: None,
         }
     }
 }
@@ -184,13 +190,23 @@ impl App {
         let attrs = Window::default_attributes()
             .with_title(&self.title)
             .with_inner_size(LogicalSize::new(self.size.0, self.size.1));
-        let mounted = RefCell::new(Some((self.build()?, init, draw)));
+        #[cfg(not(target_arch = "wasm32"))]
+        let (app, reload) = {
+            let mut app = self;
+            let reload = RefCell::new(app.reload.take());
+            (app, reload)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let app = self;
+        let mounted = RefCell::new(Some((app.build()?, init, draw)));
         window::try_run_windows(vec![attrs], move |gpu, _| {
             let (component, init, draw) = mounted.take().ok_or("application already mounted")?;
             let mut canvas = Canvas::new(gpu);
             init(gpu, &mut canvas)?;
             Ok(AppScene {
                 restore: restore.clone(),
+                #[cfg(not(target_arch = "wasm32"))]
+                reload: reload.take().map(|f| (std::time::Instant::now(), f, None)),
                 component,
                 canvas,
                 draw: Box::new(draw),
@@ -206,6 +222,8 @@ impl App {
 type Restore = std::rc::Rc<dyn Fn(&Gpu, &mut Canvas) -> Result<(), String>>;
 type Draw = Box<dyn FnMut(&mut Canvas, &crate::ui::Element)>;
 struct AppScene {
+    #[cfg(not(target_arch = "wasm32"))]
+    reload: Option<(std::time::Instant, Reload, Option<String>)>,
     restore: Option<Restore>,
     draw: Draw,
     component: Component,
@@ -217,6 +235,32 @@ struct AppScene {
     modifiers: ModifiersState,
 }
 impl Scene for AppScene {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wake(&mut self, window: &Window) -> Option<std::time::Instant> {
+        use std::time::{Duration, Instant};
+        let (next, reload, previous_error) = self.reload.as_mut()?;
+        let now = Instant::now();
+        if now >= *next {
+            *next = now + Duration::from_millis(300);
+            self.component.sync();
+            match reload(&self.component.ui) {
+                Ok(candidate) => {
+                    *previous_error = None;
+                    if let Some(ui) = candidate {
+                        self.component.replace_view(ui);
+                        window.request_redraw();
+                    }
+                }
+                Err(error) => {
+                    if previous_error.as_ref() != Some(&error) {
+                        eprintln!("Canto reload: {error}");
+                        *previous_error = Some(error);
+                    }
+                }
+            }
+        }
+        Some(*next)
+    }
     fn restore_gpu(&mut self, gpu: &Gpu) -> Result<(), String> {
         let restore = self
             .restore
@@ -415,6 +459,8 @@ fn resource_recreation_preserves_component_state() {
     let first = Gpu::try_new(&instance, None).unwrap().0;
     let next = Gpu::try_new(&instance, None).unwrap().0;
     let mut app = AppScene {
+        #[cfg(not(target_arch = "wasm32"))]
+        reload: None,
         restore: Some(std::rc::Rc::new(|_, canvas| {
             canvas.load_image(
                 "badge",

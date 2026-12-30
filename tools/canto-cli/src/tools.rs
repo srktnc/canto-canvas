@@ -61,10 +61,13 @@ impl View {
         report["props"] = self.data.clone();
         Ok(report)
     }
-    pub fn open(self) -> Result<()> {
-        self.program
-            .app(canto_canvas::reactive::signal(self.data))
-            .size(self.width, self.height)
+    pub fn open(self, watch: Option<(&str, &str)>) -> Result<()> {
+        let model = canto_canvas::reactive::signal(self.data);
+        let app = match watch {
+            Some((view, css)) => self.program.live_app(model, view.into(), css.into()),
+            None => self.program.app(model),
+        };
+        app.size(self.width, self.height)
             .title("Canto Preview")
             .run()?;
         Ok(())
