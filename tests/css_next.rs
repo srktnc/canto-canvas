@@ -18,3 +18,21 @@ fn logical_viewport_units_follow_resizes() {
     ui.try_layout(380., 280.).unwrap();
     assert_eq!(ui.get("b").unwrap().bounds.w, 190.);
 }
+
+#[test]
+fn implicit_grid_shorthand_places_along_each_axis() {
+    for (value, expected) in [
+        ("auto-flow 18px / 30px", (0., 18., 30., 18.)),
+        ("20px / dense auto-flow 42px", (42., 0., 42., 20.)),
+    ] {
+        let mut ui = Ui::parse(
+            "<Root><A/><B/></Root>",
+            &format!("Root{{display:grid;grid:{value}}}"),
+        )
+        .unwrap();
+        ui.try_layout(240., 120.).unwrap();
+        let b = ui.elements()[2].bounds;
+        assert_eq!((b.x, b.y, b.w, b.h), expected);
+    }
+    assert!(Ui::parse("<Root/>", "Root{display:grid;grid:auto-flow / auto-flow}").is_err());
+}
