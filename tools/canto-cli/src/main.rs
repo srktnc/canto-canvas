@@ -33,6 +33,7 @@ const HELP: &str = "Canto Canvas
   canto snapshot VIEW.ui STYLE.css NEW.png [--props data.json] [--size 960x640]
   canto tree VIEW.ui STYLE.css [--props data.json] [--size 960x640]
   canto compile VIEW.ui STYLE.css OUTPUT.rs
+  canto rjx VIEW.rjx          print generated Rust for a markup component
   canto dev                   rebuild and relaunch on source changes
   canto build                 release build
   canto test                  run project tests
@@ -327,6 +328,10 @@ fn cli() -> Result<()> {
         ),
         ["tree", view, css, options @ ..] => {
             println!("{}", tools::View::load(view, css, options)?.tree())
+        }
+        ["rjx", view] => {
+            let generated = compiler::compile_rjx(&fs::read_to_string(view)?)?;
+            print!("{}", generated.rust);
         }
         ["compile", view, css, out] => {
             let output = Path::new(out);

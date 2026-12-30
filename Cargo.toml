@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/language/canto-rjx",
     "crates/extensions/canto-syntax",
     "crates/language/canto-lsp",
     "crates/language/canto-codegen",
@@ -57,6 +58,7 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-rjx = { path = "crates/language/canto-rjx", version = "=1.0.0-rc.2" }
 canto-syntax = { path = "crates/extensions/canto-syntax", version = "=1.0.0-rc.2" }
 canto-lsp = { path = "crates/language/canto-lsp", version = "=1.0.0-rc.2" }
 canto-codegen = { path = "crates/language/canto-codegen", version = "=1.0.0-rc.2" }
@@ -183,6 +185,7 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-rjx.workspace = true
 canto-syntax.workspace = true
 canto-curve-editor.workspace = true
 canto-color-picker.workspace = true

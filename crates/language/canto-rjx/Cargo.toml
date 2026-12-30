@@ -1,0 +1,12 @@
+[package]
+name = "canto-rjx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Typed single-component RJX markup lowering for Canto"
+
+[dependencies]
+canto-compiler.workspace = true
+canto-parser.workspace = true
+roxmltree.workspace = true

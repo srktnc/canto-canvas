@@ -684,6 +684,7 @@ dependencies = [
  "canto-paint",
  "canto-primitives",
  "canto-render",
+ "canto-rjx",
  "canto-runtime",
  "canto-shader",
  "canto-syntax",
@@ -974,6 +975,15 @@ version = "1.0.0-rc.2"
 dependencies = [
  "pollster 0.4.0",
  "wgpu",
+]
+
+[[package]]
+name = "canto-rjx"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-compiler",
+ "canto-parser",
+ "roxmltree",
 ]
 
 [[package]]

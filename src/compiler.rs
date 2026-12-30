@@ -113,6 +113,10 @@ impl canto_compiler::Backend for Sheet {
 pub fn compile(view: &str, css: &str) -> Result<Generated, String> {
     canto_compiler::compile::<Sheet>(view, css)
 }
+/// Compile the single-component RJX markup subset with the standard CSS backend.
+pub fn compile_rjx(source: &str) -> Result<Generated, String> {
+    canto_rjx::compile::<Sheet>(source)
+}
 /// Resolve includes relative to each containing .ui file.
 pub fn compile_file(view: &Path, css: &Path) -> Result<Generated, String> {
     canto_compiler::compile_file::<Sheet>(view, css)
@@ -248,4 +252,13 @@ mod tests {
         ui.try_layout(200., 200.).unwrap();
         assert_eq!(ui.elements()[1].bounds.h, 36.);
     }
+}
+
+#[test]
+fn rjx_props_events_and_scoped_css_use_the_regular_backend() {
+    let result=compile_rjx(r#"component Welcome { prop title: String; view { <div class="card"><span>{title}</span><button id="save" on-click="Save">Save</button></div> } style { .card { padding: 8px; } } }"#).unwrap();
+    assert!(result.rust.contains("pub title: String"));
+    assert!(result.rust.contains("Event::Save"));
+    assert!(result.css.contains("data-canto"));
+    assert!(compile_rjx("component Card {view { <span>{missing}</span> }}").is_err());
 }
