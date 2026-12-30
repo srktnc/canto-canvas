@@ -131,3 +131,10 @@ server lifetime, document identity, transport and any large-file change stream.
 Pass one plain TextEdit and its original document revision to `apply_lsp_edit`.
 Undo restores previous primary and secondary selections. See the
 [paired measurements](../comparisons/controls/README.md).
+
+Run `cargo run --locked -p canto-canvas --example rich_text` to try the
+[Field notes editor](../examples/rich_text.rs). Drag to select, type directly
+and use Ctrl (Command on macOS) with B, I or U to change selected formatting.
+C and V use the example's in-memory rich clipboard with the same modifier.
+Z undoes an edit and Shift-Z redoes it. The sample targets a single visible
+page and draws its own caret in untransformed layout coordinates.

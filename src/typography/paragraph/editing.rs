@@ -9,6 +9,48 @@ impl PartialEq for Paragraph {
     }
 }
 impl Paragraph {
+    pub(crate) fn caret_rect(&self, fonts: &Fonts, s: &Style, r: Rect, byte: usize) -> Rect {
+        let layout = self.layout(fonts, s, Some(r.w));
+        let mut top = layout.top(r);
+        let mut end = None;
+        for line in &layout.lines {
+            let mut x = line.left(r, s.align);
+            if line.runs.is_empty() && byte == line.start {
+                return Rect::new(x, top, 1.5, line.h);
+            }
+            for run in &line.runs {
+                if (run.range.start..=run.range.end).contains(&byte) {
+                    let n = byte - run.range.start;
+                    let dx = run.map.as_ref().map_or_else(
+                        || {
+                            if (n == 0) ^ run.level.is_rtl() {
+                                0.
+                            } else {
+                                run.w
+                            }
+                        },
+                        |m| m.caret(n),
+                    );
+                    let caret = Rect::new(x + dx, top, 1.5, line.h);
+                    if byte < run.range.end {
+                        return caret;
+                    }
+                    end = Some(caret);
+                }
+                x += run.w;
+            }
+            top += line.h;
+        }
+        end.unwrap_or_else(|| {
+            let line = Line::new(0, s.text.leading(s.size));
+            Rect::new(
+                line.left(r, s.align),
+                r.y + (r.h - line.h).max(0.) * 0.5,
+                1.5,
+                line.h,
+            )
+        })
+    }
     fn append_range(&mut self, other: &Self, range: Range<usize>) {
         for run in &other.spans {
             let start = range.start.max(run.range.start);
@@ -113,6 +155,26 @@ impl RichEditor {
         let mut clip = Paragraph::new();
         clip.append_range(self.paragraph(), r);
         Ok(clip)
+    }
+    /// Type into a paragraph using the surrounding text's formatting.
+    /// Image replacement metadata stays attached only to the original image.
+    pub fn type_text(&mut self, r: Range<usize>, text: &str) -> Result<bool, String> {
+        self.check(&r)?;
+        let at = if r.is_empty() {
+            r.start.saturating_sub(1)
+        } else {
+            r.start
+        };
+        let style = self
+            .paragraph()
+            .spans
+            .iter()
+            .find(|run| run.range.contains(&at) && run.image.is_none())
+            .map(|run| run.style.clone())
+            .unwrap_or_default();
+        let mut inserted = Paragraph::new();
+        inserted.push_text(text, style);
+        self.replace(r, &inserted)
     }
     /// An empty fragment deletes the range. Validation precedes history changes.
     pub fn replace(&mut self, r: Range<usize>, fragment: &Paragraph) -> Result<bool, String> {

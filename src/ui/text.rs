@@ -4,6 +4,21 @@ pub use crate::typography::paragraph::{Paragraph, SpanStyle};
 use unicode_segmentation::UnicodeSegmentation;
 
 impl Ui {
+    /// Insertion caret in untransformed layout coordinates after layout.
+    /// Hosts may use this rectangle for a custom caret or IME placement.
+    pub fn paragraph_caret(&self, id: &str) -> Option<crate::Rect> {
+        let &index = self.index.get(id)?;
+        let range = self.selection_range(id)?;
+        if !range.is_empty() {
+            return None;
+        }
+        let el = &self.elements[index];
+        let p = self
+            .paragraphs
+            .get(&index)
+            .filter(|p| p.text() == el.text)?;
+        Some(p.caret_rect(&self.fonts, &el.style, el.content, range.start))
+    }
     /// Logical UTF-8 selection in the requested text node, including a collapsed caret.
     pub fn selection_range(&self, id: &str) -> Option<std::ops::Range<usize>> {
         let (i, a, b) = self.selection?;
