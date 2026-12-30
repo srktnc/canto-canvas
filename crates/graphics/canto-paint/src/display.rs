@@ -1,7 +1,7 @@
 //! Replayable, device-independent drawing commands for static portions of a view.
 use super::{Align, Canvas, Color, Paint, Rect};
 use std::sync::{
-    OnceLock,
+    Arc, OnceLock,
     atomic::{AtomicU64, Ordering},
 };
 
@@ -12,21 +12,36 @@ enum Op {
     Image(Rect, String, f32),
     Clip(Rect, DisplayList),
 }
+#[derive(Clone)]
+enum Prepared {
+    Fills(u64),
+    Labels(Arc<LabelRun>),
+    General,
+}
+
+struct LabelRun {
+    scale: f32,
+    size: f32,
+    color: Color,
+    coords: Vec<i16>,
+    glyphs: Vec<femtovg::PositionedGlyph>,
+}
+
 /// Commands own their text and refer to registered images by name. Record once
 /// and replay on any canvas with the same resources, including after a resize.
 #[derive(Clone, Default)]
 pub struct DisplayList {
     items: Vec<Op>,
     // Clones can share a key until one of the lists changes.
-    fill_key: OnceLock<Option<u64>>,
+    prepared: OnceLock<Prepared>,
 }
 impl DisplayList {
     pub fn clear(&mut self) {
-        self.fill_key.take();
+        self.prepared.take();
         self.items.clear();
     }
     pub fn fill(&mut self, r: Rect, radius: f32, color: Color) {
-        self.fill_key.take();
+        self.prepared.take();
         self.items.push(Op::Fill(r, radius, color))
     }
     pub fn label(
@@ -37,16 +52,16 @@ impl DisplayList {
         color: Color,
         align: Align,
     ) {
-        self.fill_key.take();
+        self.prepared.take();
         self.items
             .push(Op::Label(r, value.into(), size, color, align))
     }
     pub fn image(&mut self, r: Rect, name: impl Into<String>, opacity: f32) {
-        self.fill_key.take();
+        self.prepared.take();
         self.items.push(Op::Image(r, name.into(), opacity))
     }
     pub fn clip(&mut self, r: Rect, children: DisplayList) {
-        self.fill_key.take();
+        self.prepared.take();
         self.items.push(Op::Clip(r, children))
     }
     /// Remove fully covered fills behind a later opaque, square-cornered
@@ -54,7 +69,7 @@ impl DisplayList {
     /// larger. A two-pixel inset protects antialiased edges. Text can overhang
     /// its layout box, so it is never removed. Call once after recording.
     pub fn prune_occluded(&mut self) -> usize {
-        self.fill_key.take();
+        self.prepared.take();
         let mut removed = 0;
         // Bound work even when every item is opaque. Covers are local to
         // this clip and never merged across potentially unpainted gaps.
@@ -89,20 +104,92 @@ impl DisplayList {
         self.items.reverse();
         removed
     }
+    fn prepare(&self, c: &Canvas) -> Prepared {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        if self.items.iter().all(|op| {
+            matches!(op, Op::Fill(r, radius, _)
+            if r.w > 0. && r.h > 0. && *radius >= 0. && *radius <= r.w.min(r.h)*0.5)
+        }) {
+            return Prepared::Fills(NEXT.fetch_add(1, Ordering::Relaxed));
+        }
+        let Op::Label(_, _, size, color, _) = self.items[0] else {
+            return Prepared::General;
+        };
+        let scale = c.frame.as_ref().unwrap().scale;
+        // Only combine plain atlas text with one paint and one known face.
+        // Limit retained storage and leave mixed lists in their original order.
+        if c.sans != c.builtin_sans
+            || size * scale > 90.
+            || !self
+                .items
+                .iter()
+                .all(|op| matches!(op,Op::Label(_,_,s,ink,_) if *s==size && *ink==color))
+        {
+            return Prepared::General;
+        }
+        let mut paint = c.font(color, size, 500., false);
+        paint.set_text_baseline(super::Baseline::Middle);
+        let mut glyphs = Vec::new();
+        for item in &self.items {
+            let Op::Label(r, value, _, _, align) = item else {
+                unreachable!()
+            };
+            paint.set_text_align(*align);
+            let (cx, cy) = r.center();
+            let x = match align {
+                Align::Left => r.x,
+                Align::Center => cx,
+                Align::Right => r.x + r.w,
+            };
+            let Ok(layout) = c.vg.measure_text(x, cy, value, &paint) else {
+                return Prepared::General;
+            };
+            for g in layout.glyphs.into_iter().filter(|g| !g.c.is_control()) {
+                if g.font_id != c.sans || g.glyph_id == 0 || glyphs.len() >= 16384 {
+                    return Prepared::General;
+                }
+                glyphs.push(femtovg::PositionedGlyph {
+                    x: g.x,
+                    y: g.y,
+                    glyph_id: g.glyph_id,
+                });
+            }
+        }
+        if glyphs.is_empty() {
+            return Prepared::General;
+        }
+        // Match the variable weight used by Canvas::font for display labels.
+        use rustybuzz::ttf_parser::{Face, Tag};
+        let mut face = Face::parse(super::SANS_FONT, 0).expect("bundled sans");
+        face.set_variation(Tag::from_bytes(b"wght"), 500.);
+        let coords = face
+            .variation_coordinates()
+            .iter()
+            .map(|v| v.get())
+            .collect();
+        Prepared::Labels(Arc::new(LabelRun {
+            scale,
+            size,
+            color,
+            coords,
+            glyphs,
+        }))
+    }
+
     /// Return an error before drawing if any referenced image is missing.
     pub fn replay(&self, c: &mut Canvas) -> Result<(), String> {
         if self.items.len() >= 16 && c.can_batch() {
-            static NEXT: AtomicU64 = AtomicU64::new(1);
-            let key = self.fill_key.get_or_init(|| {
-                self.items
-                    .iter()
-                    .all(|op| {
-                        matches!(op, Op::Fill(r, radius, _)
-                    if r.w > 0. && r.h > 0. && *radius >= 0. && *radius <= r.w.min(r.h)*0.5)
-                    })
-                    .then(|| NEXT.fetch_add(1, Ordering::Relaxed))
-            });
-            if let Some(id) = *key {
+            let prepared = self.prepared.get_or_init(|| self.prepare(c));
+            if let Prepared::Labels(run) = prepared
+                && c.sans == c.builtin_sans
+                && run.scale == c.frame.as_ref().unwrap().scale
+            {
+                let paint = c.font(run.color, run.size, 500., false);
+                c.vg.fill_glyph_run(c.sans, &run.coords, run.glyphs.iter().cloned(), &paint)
+                    .expect("text rendering");
+                return Ok(());
+            }
+            if let Prepared::Fills(id) = *prepared {
                 // Remember only the last transient run. Other box submissions
                 // invalidate this key before changing or evicting its storage.
                 let f = c.frame.as_ref().unwrap();
@@ -312,4 +399,44 @@ fn static_fills_reuse_only_matching_content_and_scale() {
     copy.clear();
     copy.image(Rect::new(0., 0., 1., 1.), "missing", 1.);
     assert!(copy.replay(&mut c).is_err());
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn prepared_labels_match_vector_reference() {
+    use canto_gpu::{Gpu, read_rgba};
+    let (gpu, _) = Gpu::new(&wgpu::Instance::default(), None);
+    let mut c = Canvas::new(&gpu);
+    let target = crate::viewport(&gpu, &mut c, "labels", 540, 800).unwrap();
+    let mut list = DisplayList::default();
+    for i in 0..16 {
+        list.label(
+            Rect::new(1.25, i as f32 * 24., 245., 22.),
+            ["Inspector • Transform", "Çığ Şehir", "File 123"][i % 3],
+            14.,
+            Color::rgba(220, 210, 180, 200),
+            [Align::Left, Align::Center, Align::Right][i % 3],
+        );
+    }
+    let mut render = |list: &DisplayList, scale, batching| {
+        c.set_batching(batching);
+        c.frame(&gpu, &target, scale, |c, _| list.replay(c).unwrap());
+        read_rgba(&gpu, &target).unwrap()
+    };
+    for scale in [1., 1.5, 2.] {
+        let mut local = list.clone();
+        let expected = render(&local, scale, false);
+        assert!(expected.chunks_exact(4).any(|p| p[0] > 0));
+        let actual = render(&local, scale, true);
+        assert!(matches!(local.prepared.get(), Some(Prepared::Labels(_))));
+        assert!(
+            expected == actual,
+            "scale {scale}, {} bytes differ",
+            expected.iter().zip(&actual).filter(|(a, b)| a != b).count()
+        );
+        assert!(render(&local, scale, true) == expected);
+        assert!(render(&local, scale + 0.25, true) == render(&local, scale + 0.25, false));
+        local.fill(Rect::new(0., 0., 35., 25.), 0., Color::white());
+        assert!(render(&local, scale, true) == render(&local, scale, false));
+    }
 }
