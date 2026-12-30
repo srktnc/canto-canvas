@@ -8,6 +8,7 @@ mod draft;
 mod layout;
 mod material;
 mod panels;
+mod plugins;
 mod profile;
 mod project;
 mod source;
@@ -865,6 +866,7 @@ impl Studio {
     }
 }
 struct App {
+    plugins: plugins::Registry,
     studio: Studio,
     overlay: canto_canvas::inspector::Inspector,
     canvas: Canvas,
@@ -873,6 +875,7 @@ impl App {
     fn new(gpu: &Gpu) -> Self {
         Self {
             studio: Studio::new(),
+            plugins: Default::default(),
             overlay: Default::default(),
             canvas: Canvas::new(gpu),
         }
@@ -1102,6 +1105,13 @@ impl Scene for App {
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 let step = if s.mods.shift_key() { 10. } else { 1. };
                 match event.logical_key.as_ref() {
+                    Key::Named(NamedKey::F10)
+                        if !event.repeat && !s.preview && s.drag.is_none() =>
+                    {
+                        if let Err(e) = self.plugins.invoke(s, s.mods.shift_key()) {
+                            s.message = e;
+                        }
+                    }
                     Key::Named(NamedKey::F8) if !event.repeat => s.review_boards(),
                     Key::Named(NamedKey::F7) if !s.preview && !event.repeat => {
                         let id = s.view.elements()[s.selected + 1].id.clone();
@@ -1217,8 +1227,10 @@ fn main() {
     let mut source = false;
     let mut export = None;
     let mut poster = None;
+    let mut plugins = Vec::new();
     while let Some(option) = args.next() {
         match option.to_str() {
+            Some("--plugin") => plugins.push(args.next().expect("plugin JSON path")),
             Some("--patch") => patch = Some(args.next().expect("patch JSON path")),
             Some("--describe") => describe = true,
             Some("--profile") => profile = true,
@@ -1232,11 +1244,22 @@ fn main() {
             Some("--export") => export = Some(args.next().expect("new directory")),
             _ => {
                 eprintln!(
-                    "Usage: canto-studio [--graph] [--open FILE] [--describe | --patch FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER | --export-rjx NEW_FILE]"
+                    "Usage: canto-studio [--graph] [--plugin COMMAND.json] [--open FILE] [--describe | --patch FILE] [--source] [--inspect | --profile] [--snapshot FILE | --trace NEW_JSON | --export NEW_FOLDER | --export-rjx NEW_FILE]"
                 );
                 std::process::exit(2)
             }
         }
+    }
+    if !plugins.is_empty()
+        && (graph
+            || describe
+            || export.is_some()
+            || capture.is_some()
+            || trace.is_some()
+            || poster.is_some())
+    {
+        eprintln!("Plugins require the interactive design window");
+        std::process::exit(2)
     }
     if poster.is_some()
         && (describe
@@ -1345,6 +1368,14 @@ fn main() {
     }
     let create = |gpu: &Gpu, index: usize| {
         let mut app = App::new(gpu);
+        for path in &plugins {
+            if let Err(e) = app.plugins.load(Path::new(path)) {
+                eprintln!("Plugin error: {e}");
+                std::process::exit(1);
+            }
+            app.studio.message =
+                "F10 previews the current command · Shift+F10 switches commands".into();
+        }
         if let Some(path) = open.get(index)
             && let Err(e) = app.studio.load(&mut app.canvas, Path::new(path))
         {

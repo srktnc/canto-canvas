@@ -186,3 +186,9 @@ F7 in Design opens Source at the selected layer. In a valid draft place the care
 F8 checks base layout boxes against all artboards and displays the next board with overflow. The status shows the affected count. Hidden layers are ignored. This geometry check excludes animation, shadows and text overhang.
 
 In Design press F2 to sample, then F9 to see completion p95 and missed 60/120 Hz budgets. Exported traces include `fenced_budget` with missing samples and peak upload bytes. The fence includes host scheduling and does not isolate GPU execution.
+
+## Local command plugins
+
+Start with `cargo run -p canto-studio --features desktop -- --plugin apps/canto-studio/plugins/dim.json`. Select one or more layers, then press F10 to preview the current command in Source. Apply commits a single undo step and Escape discards the preview. Shift+F10 cycles through loaded commands. Pass `--plugin` up to eight times.
+
+The [example](../apps/canto-studio/plugins/dim.json) shows the version 1 data format. Each command has a unique identifier of at most 48 bytes and up to 32 edits targeting `$selected`. Studio expands every edit for each selected layer. Use the existing patch operations for text, fill, opacity, visibility, geometry or animation keys. The regular patch validator rejects incompatible edits before previewing. Documents are limited to 64 KiB and expansion to 256 edits. Plugins cannot load native code or scripts.

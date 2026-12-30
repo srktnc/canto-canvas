@@ -8,3 +8,4 @@ phase,operation,median_ns,p95_ns
 293,resolve_css_caret,80292,96250
 294,check_two_boards,14625,15625
 295,summarize_60_frames,2417,3833
+296,expand_plugin_for_selection,3958,4042
