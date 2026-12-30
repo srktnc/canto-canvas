@@ -156,3 +156,30 @@ display, sizing and flex defaults explicitly. Regenerate with
 `python3 comparisons/css/chromium.py /path/to/chrome` and run
 `cargo test --locked -p canto-canvas --test css_conformance chromium_geometry`.
 The test consumes checked-in measurements and does not launch a browser.
+
+## Modular CSS additions (267–276)
+
+The [incremental checks](tests/css_next.rs) cover these extensions. The
+[Chromium fixture](tests/chromium_geometry.json) compares 15 rectangle
+measurements, regenerated with Chrome 159.0.8154.113. Run
+`cargo test -p canto-canvas --test css_next --test css_conformance`.
+The [style sweeps](comparisons/css-next/README.md) are separate CPU probes.
+
+- Small, large and dynamic viewport units support logical axes and min/max.
+  All variants resolve to the active native viewport in horizontal writing.
+- The grid shorthand accepts implicit tracks with `auto-flow` and optional
+  `dense` on one side of the slash.
+- An unnamed `@container style(--density:compact)` compares serialized custom
+  property tokens on the direct parent. `style(--density)` checks existence.
+  Named style queries, boolean combinations and typed value equivalence remain open.
+- Nested selector functions can reference `&`. Expansion still uses individual
+  parent branches and their specificity. Layer rollback also clears matching
+  flex, gap, placement, overflow and alignment longhands within the same layer.
+- Mask and background origin and clip accept repeating border-box and
+  padding-box lists. Mask clip additionally accepts no-clip. Each background
+  blend uses its own geometry. The existing mask composition limits apply.
+- `rotate3d` accepts signed axis-aligned vectors, `scale3d` requires unit z and
+  `matrix3d` accepts planar affine matrices. The existing camera ordering and
+  nested-plane flattening apply. These are not general 3D scene transforms.
+- Scroll timelines can target `self`, `root` or `nearest` with an optional
+  axis in either order. Named timelines and view progress remain outside this subset.
