@@ -43,6 +43,15 @@ fn send(out: &mut impl Write, message: Value) -> io::Result<()> {
 
 fn diagnostics(uri: &str, text: &str) -> Vec<Value> {
     let error = if uri.ends_with(".css") {
+        if let Ok(edits) = canto_canvas::compiler::diagnostic::property_suggestions(text)
+            && !edits.is_empty()
+        {
+            return edits.into_iter().map(|e|{
+                let line=e.line-1;
+                let col=e.column-1;
+                json!({"range":{"start":{"line":line,"character":col},"end":{"line":line,"character":col as usize+e.property.encode_utf16().count()}},"severity":1,"source":"canto","message":format!("Unknown CSS property {}. Did you mean {}?",e.property,e.replacement)})
+            }).collect();
+        }
         canto_canvas::ui::Ui::parse("<Window/>", text)
             .err()
             .map(|e| (0, 0, e))
@@ -251,6 +260,7 @@ fn complete(text: &str, params: &Value, css: bool) -> Value {
     Value::Array(completions(false))
 }
 
+mod ids;
 pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
     let mut buffers = std::collections::HashMap::<String, String>::new();
     let mut shutting_down = false;
@@ -262,7 +272,7 @@ pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
         let id = &msg["id"];
         let result = match method {
             "initialize" => json!({"capabilities":{
-                "textDocumentSync":{"openClose":true,"change":1},"hoverProvider":true,"definitionProvider":true,
+                "textDocumentSync":{"openClose":true,"change":1},"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"renameProvider":true,
                 "completionProvider":{"triggerCharacters":["<","-",":","{"]}
             },"serverInfo":{"name":"Canto Canvas","version":env!("CARGO_PKG_VERSION")}}),
             "shutdown" => {
@@ -281,11 +291,20 @@ pub fn run(mut input: impl BufRead, mut out: impl Write) -> super::Result<()> {
                 params,
                 uri.ends_with(".css"),
             ),
-            "textDocument/definition" | "textDocument/hover" => {
-                buffers.get(uri).map_or(Value::Null, |text| {
-                    lookup(text, params, method.ends_with("hover"))
+            "textDocument/definition" | "textDocument/references" | "textDocument/rename" => {
+                ids::resolve(&buffers, params, method).unwrap_or_else(|| {
+                    if method.ends_with("definition")
+                        && let Some(text) = buffers.get(uri)
+                    {
+                        lookup(text, params, false)
+                    } else {
+                        Value::Null
+                    }
                 })
             }
+            "textDocument/hover" => buffers
+                .get(uri)
+                .map_or(Value::Null, |text| lookup(text, params, true)),
             "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose" => {
                 let text = if method.ends_with("Open") {
                     doc["text"].as_str()
