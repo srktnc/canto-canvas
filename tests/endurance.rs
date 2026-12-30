@@ -57,3 +57,74 @@ fn bounded_css_mutations_never_panic() {
         }
     }
 }
+
+/// Exercise longer runs explicitly. Each seed is reproducible and failures
+/// identify the operation that should be reduced to a regression case.
+#[test]
+#[ignore = "long CSS and layout mutation run"]
+fn seeded_css_and_retained_layout_soak() {
+    let xml = "<Root><Row><Box id='a'/><Box id='b'/></Row></Root>";
+    let tokens = [
+        ".hot",
+        ":is(Box)",
+        ":has(> Box)",
+        ":nth-child(2n)",
+        ":not(.cold)",
+        ":focus-visible",
+        "[id]",
+        "Row > Box",
+    ];
+    let values = [
+        "auto",
+        "3px",
+        "calc(30% - 2px)",
+        "min(2em,25%)",
+        "var(--dim,1px)",
+        "١",
+        "NaN",
+        "0",
+        "(",
+        "/*",
+        "1fr",
+        "50%",
+    ];
+    let mut seed = 0xf132_8ad1_u32;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        ((seed >> 8) as usize) % n
+    };
+    let mut parsed = 0;
+    for _ in 0..20000 {
+        let prop = ["height", "width", "padding", "margin-left"][next(4)];
+        let css = format!(
+            "Row{{height:60px;flex-direction:row}} Box{{height:10px;width:15px}} {}{{{prop}:{}}}",
+            tokens[next(tokens.len())],
+            values[next(values.len())]
+        );
+        let Ok(mut ui) = Ui::parse(xml, &css) else {
+            continue;
+        };
+        let w = (80 + next(1024)) as f32;
+        if ui.try_layout(w, 160.).is_err() {
+            continue;
+        }
+        parsed += 1;
+        assert!(ui.set_class("a", "hot"));
+        let fresh =
+            Ui::parse(&xml.replace("id='a'", "id='a' class='hot'"), &css).and_then(|mut view| {
+                view.try_layout(w, 160.)?;
+                Ok(view)
+            });
+        let left = ui.try_layout(w, 160.);
+        assert_eq!(left.is_ok(), fresh.is_ok(), "{css}");
+        if let Ok(fresh) = fresh {
+            for id in ["a", "b"] {
+                let a = ui.get(id).unwrap().bounds;
+                let b = fresh.get(id).unwrap().bounds;
+                assert_eq!([a.x, a.y, a.w, a.h], [b.x, b.y, b.w, b.h], "{css}");
+            }
+        }
+    }
+    assert!(parsed > 4000);
+    println!("{parsed} layouts accepted from 20000 seeds");
+}
