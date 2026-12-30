@@ -128,3 +128,29 @@ fn seeded_css_and_retained_layout_soak() {
     assert!(parsed > 4000);
     println!("{parsed} layouts accepted from 20000 seeds");
 }
+
+#[test]
+fn large_document_random_edits_match_contiguous_text_and_history() {
+    use canto_canvas::editor::Document;
+    let mut reference = "start π\n".repeat(20000);
+    let mut document = Document::new(&reference, true);
+    let mut state = 42usize;
+    for i in 0..10000 {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let at = reference.floor_char_boundary(state % reference.len());
+        let insertion = ["x", "\n", "β", "\n🌱\n", " "][i % 5];
+        document.move_to(at, false);
+        document.insert(insertion);
+        if i % 11 == 0 {
+            document.undo();
+            assert_eq!(document.len_bytes(), reference.len());
+            document.redo();
+        }
+        reference.insert_str(at, insertion);
+        if i % 250 == 0 {
+            assert_eq!(document.text(), reference);
+            assert_eq!(document.line_count(), reference.matches('\n').count() + 1);
+        }
+    }
+    assert_eq!(document.text(), reference);
+}
