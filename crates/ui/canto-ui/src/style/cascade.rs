@@ -257,13 +257,14 @@ impl Sheet {
         indices: &[usize],
         ctx: Context,
         scopes: Option<&Scope>,
+        parent: Option<&Style>,
     ) -> Vec<(State, &'a Decl)> {
         let mut props = vec![];
         for &i in indices {
             let rule = &self.rules[i];
             if rule.guards.iter().all(|(container, q)| {
                 if *container {
-                    q.in_container(scopes, ctx)
+                    q.in_container(scopes, ctx, parent)
                 } else {
                     q.matches(ctx.viewport, ctx.dark)
                 }

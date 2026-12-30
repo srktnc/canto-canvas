@@ -36,3 +36,18 @@ fn implicit_grid_shorthand_places_along_each_axis() {
     }
     assert!(Ui::parse("<Root/>", "Root{display:grid;grid:auto-flow / auto-flow}").is_err());
 }
+
+#[test]
+fn custom_property_style_query_follows_parent_edits() {
+    let mut ui=Ui::parse("<Root><Card id='a'><B/></Card></Root>","B{width:8px;height:12px} @container style(--density: compact){B{width:52px}} @container style(--density){B{height:16px}}").unwrap();
+    for (value, width, height) in [("compact", 52., 16.), ("loose", 8., 16.), ("", 8., 12.)] {
+        if value.is_empty() {
+            ui.remove_variable("a", "--density");
+        } else {
+            ui.set_variable("a", "--density", value).unwrap();
+        }
+        ui.try_layout(240., 120.).unwrap();
+        let b = ui.elements()[2].bounds;
+        assert_eq!((b.w, b.h), (width, height));
+    }
+}

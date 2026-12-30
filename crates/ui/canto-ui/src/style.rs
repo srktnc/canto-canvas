@@ -141,8 +141,12 @@ impl Sheet {
             "light-dark(",
             "vw",
             "vh",
-            "vi",
-            "vb",
+            "dvi",
+            "dvb",
+            "svi",
+            "svb",
+            "lvi",
+            "lvb",
             "vmin",
             "vmax",
         ]
@@ -196,7 +200,7 @@ impl Sheet {
             return Ok(None);
         }
         let Some((_, decl)) = self
-            .applicable(&[], &rules, Context::default(), None)
+            .applicable(&[], &rules, Context::default(), None, None)
             .into_iter()
             .rev()
             .find(|(_, d)| d.name == "content")
@@ -267,7 +271,7 @@ impl Sheet {
             let height = Scope::nearest(Some(scope), None, 2).map_or(ctx.viewport.1, |v| v.1);
             ctx.container = Some((width, height));
         }
-        let mut props = self.applicable(inline, rules, ctx, ancestors.as_deref());
+        let mut props = self.applicable(inline, rules, ctx, ancestors.as_deref(), parent);
         // CSS all preserves custom properties and the writing direction.
         if let Some(i) = props
             .iter()
