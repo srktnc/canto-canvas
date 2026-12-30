@@ -1298,7 +1298,7 @@ impl Ui {
             if el.visual.opacity < 1. {
                 c.vg.end_layer();
             }
-            s.decoration.end(c);
+            s.decoration.end(c, r);
             c.vg.restore();
             return;
         }
@@ -1347,7 +1347,7 @@ impl Ui {
         if el.visual.opacity < 1. {
             c.vg.end_layer();
         }
-        s.decoration.end(c);
+        s.decoration.end(c, r);
         c.vg.restore();
     }
 }

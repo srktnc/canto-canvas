@@ -17,7 +17,7 @@ fn pair(s: &str) -> Result<[f32; 2], String> {
 }
 
 fn primitive(n: roxmltree::Node<'_, '_>) -> Result<F, String> {
-    if n.has_attribute("in") || n.has_attribute("in2") || n.has_attribute("result") {
+    if n.has_attribute("in2") {
         return Err("SVG filter branching is unsupported".into());
     }
     Ok(match n.tag_name().name() {
@@ -98,11 +98,28 @@ impl Filters {
                 .filter(|s| !s.is_empty())
                 .ok_or("missing SVG filter id")?;
             let mut chain = vec![];
-            for child in node.children().filter(|n| n.is_element()) {
-                if chain.len() >= 32 {
+            let mut results = HashMap::new();
+            for (count, child) in node.children().filter(|n| n.is_element()).enumerate() {
+                if count >= 32 {
                     return Err("too many SVG filter primitives".into());
                 }
-                chain.push(primitive(child)?)
+                match child.attribute("in") {
+                    None => (),
+                    Some("SourceGraphic") => chain.clear(),
+                    Some(id) => {
+                        chain = results
+                            .get(id)
+                            .cloned()
+                            .ok_or_else(|| format!("unknown SVG filter input {id}"))?
+                    }
+                }
+                chain.push(primitive(child)?);
+                if let Some(name) = child.attribute("result") {
+                    if name.trim().is_empty() || name == "SourceGraphic" {
+                        return Err("invalid SVG result name".into());
+                    }
+                    results.insert(name, chain.clone());
+                }
             }
             if chain.is_empty() || filters.0.insert(id.into(), chain).is_some() {
                 return Err(format!("empty or duplicate SVG filter {id}"));
@@ -121,6 +138,19 @@ impl Filters {
 #[cfg(test)]
 mod tests {
     use crate::ui::Ui;
+    #[test]
+    fn named_filter_inputs_follow_only_reachable_steps() {
+        let svg = "<filter id='a'><feOffset dx='10' result='shift'/><feGaussianBlur in='SourceGraphic' stdDeviation='4'/><feOffset in='shift' dx='2'/></filter>";
+        let filters = super::Filters::parse(svg).unwrap();
+        assert!(matches!(
+            filters.lookup("#a").unwrap(),
+            [
+                super::F::Offset { dx: 10., .. },
+                super::F::Offset { dx: 2., .. }
+            ]
+        ));
+    }
+
     #[test]
     fn local_filter_references_are_strict() {
         let css = "Box{filter:url(#mist) contrast(110%);color-interpolation-filters:sRGB}";
@@ -173,5 +203,13 @@ fn render_svg_matrix_and_mask_intersection() {
     for (x, g) in [(8, 0), (32, 255), (56, 0)] {
         let i = (16 * 64 + x) * 4;
         assert_eq!(&pixels[i..i + 4], &[0, g, 0, 255]);
+    }
+    let mut ui=Ui::parse("<Root><Box/></Root>","Root{background:black}Box{width:64px;height:32px;background:red;mask-image:url(left),url(right);mask-composite:subtract;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%)}").unwrap();
+    ui.try_layout(64., 32.).unwrap();
+    canvas.frame(&gpu, &target, 1., |c, _| ui.draw(c, |_, _| {}));
+    let pixels = crate::snapshot::read_rgba(&gpu, &target).unwrap();
+    for (x, r) in [(8, 255), (32, 0), (56, 0)] {
+        let i = (16 * 64 + x) * 4;
+        assert_eq!(&pixels[i..i + 4], &[r, 0, 0, 255]);
     }
 }

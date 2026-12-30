@@ -10,6 +10,7 @@ pub(super) struct Effects {
     isolated: bool,
     masks: Vec<String>,
     intersect: bool,
+    subtract: bool,
     mask_pos: Vec<[Length; 2]>,
     mask_size: Vec<MaskSize>,
     mask_padding: bool,
@@ -189,7 +190,7 @@ enum Clip {
     Circle(Length, [Length; 2]),
     Ellipse([Length; 2], [Length; 2]),
     Inset([Length; 4], Length),
-    Polygon(Vec<[Length; 2]>),
+    Polygon(Vec<[Length; 2]>, Option<FillRule>),
     Xywh([Length; 4], Length),
 }
 fn point(v: &str) -> Result<[Length; 2], String> {
@@ -267,14 +268,23 @@ impl Clip {
                 Ok(Self::Inset(border::quad(&lens)?, Length::parse(radius)?))
             }
             "polygon" => {
-                let points = list(args)?
+                let mut points = list(args)?;
+                let rule = match points.first() {
+                    Some(&"evenodd") => Some(FillRule::EvenOdd),
+                    Some(&"nonzero") => Some(FillRule::NonZero),
+                    _ => None,
+                };
+                if rule.is_some() {
+                    points.remove(0);
+                }
+                let points = points
                     .into_iter()
                     .map(point)
                     .collect::<Result<Vec<_>, _>>()?;
                 if points.len() < 3 {
                     return Err("polygon needs at least 3 points".into());
                 }
-                Ok(Self::Polygon(points))
+                Ok(Self::Polygon(points, rule))
             }
             _ => Err(format!("unknown clip-path {s}")),
         }
@@ -329,7 +339,7 @@ impl Clip {
                 let h = (r.h - y - bottom.resolve(r.h)).max(0.);
                 path.rounded_rect(r.x + x, r.y + y, w, h, radius.resolve(w.min(h)));
             }
-            Self::Polygon(points) => {
+            Self::Polygon(points, _) => {
                 for (i, p) in points.iter().enumerate() {
                     let (x, y) = at(p);
                     if i == 0 {
@@ -374,9 +384,10 @@ impl Effects {
                 }
             }
             "mask-composite" => {
+                self.subtract = v == "subtract";
                 self.intersect = match v {
                     "intersect" => true,
-                    "add" => false,
+                    "subtract" | "add" => false,
                     _ => return Err(format!("unsupported mask composition {v}")),
                 }
             }
@@ -439,14 +450,29 @@ impl Effects {
         }
         Ok(true)
     }
+    fn layers(&self) -> usize {
+        if self.subtract && self.masks.len() == 2 {
+            1
+        } else {
+            self.masks.len().max(usize::from(self.group()))
+        }
+    }
     fn group(&self) -> bool {
         self.isolated || self.blend.is_some() || !self.masks.is_empty()
     }
 }
 impl Decoration {
     pub fn validate_masks(&self) -> Result<(), String> {
+        if self.effects.subtract
+            && self.effects.masks.len() == 2
+            && !layer_value(&self.effects.luminance, 1).unwrap_or(false)
+        {
+            return Ok(());
+        }
         if self.effects.masks.len() > 1 && !self.effects.intersect {
-            return Err("multiple mask layers require mask-composite: intersect".into());
+            return Err(
+                "multiple masks need intersect or subtract with a second alpha mask".into(),
+            );
         }
         Ok(())
     }
@@ -471,7 +497,11 @@ impl Decoration {
     pub fn begin(&self, c: &mut Canvas, r: Rect) {
         let fx = &self.effects;
         if let Some(clip) = &fx.clip {
-            c.vg.clip_path(&clip.path(r), fx.clip_rule)
+            let rule = match clip {
+                Clip::Polygon(_, Some(rule)) => *rule,
+                _ => fx.clip_rule,
+            };
+            c.vg.clip_path(&clip.path(r), rule)
         }
         if fx.backdrop > 0. {
             // No readable backdrop while a different ancestor capture is open.
@@ -480,7 +510,7 @@ impl Decoration {
                 c.vg.blur_path(&self.shape(r), FillRule::NonZero, fx.backdrop);
         }
         // Nest alpha captures. Multiplying their coverage implements intersection.
-        for i in 0..fx.masks.len().max(usize::from(fx.group())) {
+        for i in 0..fx.layers() {
             let mut effects = LayerEffects::new();
             if i == 0
                 && let Some(blend) = fx.blend
@@ -493,18 +523,8 @@ impl Decoration {
                     c.vg.intersect_scissor(clip.x, clip.y, clip.w, clip.h);
                 }
                 if let Some(id) = c.image(name) {
-                    let origin = self.painting_box(r, fx.mask_padding);
-                    let (w, h) = match layer_value(&fx.mask_size, i) {
-                        Some(size) => size.resolve(origin, c.vg.image_size(id).unwrap_or((1, 1))),
-                        None => (origin.w, origin.h),
-                    };
-                    let [x, y] = layer_value(&fx.mask_pos, i).unwrap_or([Length::Fraction(0.); 2]);
-                    let r = Rect::new(
-                        origin.x + x.resolve(origin.w - w),
-                        origin.y + y.resolve(origin.h - h),
-                        w,
-                        h,
-                    );
+                    let r = self.mask_rect(c, r, i, id);
+                    let (w, h) = (r.w, r.h);
                     let m = c.vg.transform();
                     let (x, y) = m.transform_point(r.x, r.y);
                     let (right, bottom) = m.transform_point(r.x + r.w, r.y + r.h);
@@ -583,14 +603,41 @@ impl Decoration {
                 c.vg.begin_layer(&LayerEffects::new().with_filters(&filters));
         }
     }
-    pub fn end(&self, c: &mut Canvas) {
-        let count = self.effects.filters.len()
-            + self
-                .effects
-                .masks
-                .len()
-                .max(usize::from(self.effects.group()));
-        for _ in 0..count {
+    fn mask_rect(&self, c: &Canvas, r: Rect, i: usize, id: femtovg::ImageId) -> Rect {
+        let fx = &self.effects;
+        let origin = self.painting_box(r, fx.mask_padding);
+        let (w, h) = match layer_value(&fx.mask_size, i) {
+            Some(size) => size.resolve(origin, c.vg.image_size(id).unwrap_or((1, 1))),
+            None => (origin.w, origin.h),
+        };
+        let [x, y] = layer_value(&fx.mask_pos, i).unwrap_or([Length::Fraction(0.); 2]);
+        Rect::new(
+            origin.x + x.resolve(origin.w - w),
+            origin.y + y.resolve(origin.h - h),
+            w,
+            h,
+        )
+    }
+    pub fn end(&self, c: &mut Canvas, r: Rect) {
+        let fx = &self.effects;
+        for _ in &fx.filters {
+            c.vg.end_layer();
+        }
+        // Mask the isolated capture by (1 - bottom alpha) before applying
+        // the top mask. Keep destination-out local to this capture.
+        if fx.subtract
+            && fx.masks.len() == 2
+            && let Some(id) = c.image(&fx.masks[1])
+        {
+            let m = self.mask_rect(c, r, 1, id);
+            if m.w > 0. && m.h > 0. {
+                c.vg.save();
+                c.vg.global_composite_operation(femtovg::CompositeOperation::DestinationOut);
+                c.rect(m, 0., &Paint::image(id, m.x, m.y, m.w, m.h, 0., 1.));
+                c.vg.restore();
+            }
+        }
+        for _ in 0..fx.layers() {
             c.vg.end_layer();
         }
     }
