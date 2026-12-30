@@ -3,7 +3,7 @@
   "fileTypes": ["ui", "rjx"],
   "scopeName": "text.canto",
   "patterns": [
-    {"name":"keyword.control.canto", "match":"\\b(component|state|prop|view|style|if|else|for)\\b|@click"},
+    {"name":"keyword.control.canto", "match":"\\b(component|state|prop|view|style|if|else|for|struct|enum|computed|resource|Slot|Fill|on_mount|on_unmount|bind:value|bind:checked)\\b|@click"},
     {
       "name": "meta.style.canto",
       "begin": "(<Style>)",

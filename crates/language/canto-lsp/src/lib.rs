@@ -62,18 +62,38 @@ pub fn symbols(text: &str) -> Vec<(&str, &str, usize)> {
     if text.trim_start().starts_with("component ") {
         let mut out = Vec::new();
         if let Some((_, body)) = text.split_once('{') {
-            for decl in body.split(';') {
-                let Some((kind, rest)) = decl.trim().split_once(char::is_whitespace) else {
-                    break;
+            let mut header = body.trim_start();
+            while let Some((kind, tail)) = header.split_once(char::is_whitespace) {
+                let (name, ty) = match kind {
+                    "struct" | "enum" | "fn" => {
+                        let Some((head, content)) = tail.split_once('{') else {
+                            break;
+                        };
+                        let Some((_, after)) = content.split_once('}') else {
+                            break;
+                        };
+                        header = after.trim_start();
+                        (head.split('(').next().unwrap().trim(), kind)
+                    }
+                    "prop" | "state" | "resource" | "computed" => {
+                        let Some((decl, after)) = tail.split_once(';') else {
+                            break;
+                        };
+                        header = after.trim_start();
+                        if kind == "computed" {
+                            let Some((name, _)) = decl.split_once('=') else {
+                                break;
+                            };
+                            (name.trim(), "computed")
+                        } else {
+                            let Some((name, ty)) = decl.split_once(':') else {
+                                break;
+                            };
+                            (name.trim(), ty.split('=').next().unwrap_or_default().trim())
+                        }
+                    }
+                    _ => break,
                 };
-                if !matches!(kind, "prop" | "state") {
-                    break;
-                }
-                let Some((name, ty)) = rest.split_once(':') else {
-                    break;
-                };
-                let name = name.trim();
-                let ty = ty.split('=').next().unwrap_or_default().trim();
                 if !name.is_empty() && !ty.is_empty() {
                     out.push((name, ty, name.as_ptr() as usize - text.as_ptr() as usize));
                 }
@@ -197,4 +217,15 @@ fn rjx_state_hover_and_definition_are_utf16() {
         lookup(text, &params, false)["range"]["start"],
         position(text, text.find("count").unwrap())
     );
+}
+
+#[test]
+fn rjx_definition_after_type_and_resource_headers() {
+    let src = "component Inbox {struct Msg {id:String} resource msgs:Vec<Msg>; computed len=msgs.len(); fn reset(&mut self){n=0;} view{<span>🍎{len}";
+    let params = json!({"position":position(src,src.rfind("len").unwrap())});
+    assert_eq!(
+        lookup(src, &params, false)["range"]["start"],
+        position(src, src.find("len=").unwrap())
+    );
+    assert_eq!(symbols(src).len(), 4);
 }

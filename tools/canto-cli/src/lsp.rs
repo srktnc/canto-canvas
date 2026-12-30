@@ -6,9 +6,22 @@ use std::io::{BufRead, Write};
 use canto_lsp::{byte_at, lookup, position, receive, row_fields, send, symbols};
 fn diagnostics(uri: &str, text: &str) -> Vec<Value> {
     let error = if uri.ends_with(".rjx") {
-        canto_canvas::compiler::compile_rjx(text)
-            .err()
-            .map(|e| (0, 0, e))
+        let Err(message) = canto_canvas::compiler::compile_rjx(text) else {
+            return Vec::new();
+        };
+        // Match an exact binding token only. Preserve document-start fallback
+        // for errors with no stable source mapping.
+        let range = ["unknown text binding ", "unknown field ", "unknown member "]
+            .into_iter()
+            .find_map(|prefix| {
+                let field = message.strip_prefix(prefix)?;
+                let start = text.find(&format!("{{{field}}}"))? + 1;
+                Some((start, start + field.len()))
+            })
+            .unwrap_or((0, text.chars().next().map_or(0, char::len_utf8)));
+        return vec![
+            json!({"range":{"start":position(text,range.0),"end":position(text,range.1)},"severity":1,"source":"canto","message":message}),
+        ];
     } else if uri.ends_with(".css") {
         if let Ok(edits) = canto_canvas::compiler::diagnostic::property_suggestions(text)
             && !edits.is_empty()
@@ -98,6 +111,16 @@ fn complete(text: &str, params: &Value, css: bool) -> Value {
                 "component",
                 "prop",
                 "state",
+                "resource",
+                "computed",
+                "struct",
+                "enum",
+                "on_mount",
+                "on_unmount",
+                "Slot",
+                "Fill",
+                "bind:checked",
+                "bind:value",
                 "view",
                 "style",
                 "@click",
@@ -323,4 +346,14 @@ mod tests {
     fn rejects_invalid_content_length() {
         assert!(run("Content-Length: 9876543210\r\n\r\n".as_bytes(), vec![]).is_err());
     }
+}
+
+#[test]
+fn rjx_error_span_uses_the_binding_after_multibyte_text() {
+    let src = "component App {view{<span>🍏{missing}</span>}}";
+    let items = diagnostics("file:///app.rjx", src);
+    assert_eq!(
+        items[0]["range"]["start"],
+        position(src, src.find("missing").unwrap())
+    );
 }
