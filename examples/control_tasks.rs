@@ -26,4 +26,11 @@ fn main() {
         u.try_layout(360., 260.).unwrap();
         assert_eq!(u.get("a").unwrap().bounds.h, 28.);
     });
+    let dock = DockLayout::new(120);
+    sample("dock_preview", || {
+        black_box(
+            dock.preview_drop(3, 9, Placement::Split(Dock::Left, 0.3), |_, _, _| true)
+                .unwrap(),
+        );
+    });
 }

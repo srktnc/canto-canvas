@@ -431,3 +431,32 @@ fn recover_unavailable_native_slots() {
     assert!(DockWindows::restore_slots(&saved, 4, &[]).is_err());
     assert!(DockWindows::restore_slots(&saved, 3, &[1]).is_err());
 }
+
+impl DockLayout {
+    /// Preview a drop without mutating the current workspace. Discard on
+    /// Escape, or replace the live layout with the result on release.
+    pub fn preview_drop(
+        &self,
+        tab: usize,
+        target: usize,
+        placement: Placement,
+        allow: impl FnOnce(usize, usize, Placement) -> bool,
+    ) -> Option<Self> {
+        if !allow(tab, target, placement) {
+            return None;
+        }
+        let mut next = self.clone();
+        next.place(tab, target, placement).then_some(next)
+    }
+}
+#[test]
+fn cancelled_dock_preview_keeps_the_workspace() {
+    let layout = DockLayout::new(3);
+    let p = Placement::Split(Dock::Right, 0.5);
+    assert!(layout.preview_drop(0, 1, p, |_, _, _| false).is_none());
+    assert_ne!(
+        layout.preview_drop(0, 1, p, |_, _, _| true).unwrap(),
+        layout
+    );
+    assert_eq!(layout, DockLayout::new(3));
+}
