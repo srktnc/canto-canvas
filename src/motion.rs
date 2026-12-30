@@ -4,15 +4,9 @@ use femtovg::Transform2D;
 
 mod path;
 mod transform;
+pub(crate) use canto_animation::scalar;
 pub(crate) use path::{Distance, MotionPath, distance};
 pub(crate) use transform::{Origin, Transform};
-pub(crate) fn scalar(s: &str) -> Result<f32, String> {
-    s.trim()
-        .parse::<f32>()
-        .ok()
-        .filter(|n| n.is_finite())
-        .ok_or_else(|| format!("invalid number {s}"))
-}
 
 fn dimension(s: &str, unit: &str) -> Result<f32, String> {
     let s = s.trim();
@@ -84,8 +78,7 @@ impl Patch {
     }
 }
 
-mod timing;
-pub(crate) use timing::{Curve, Timing, list, spring_step, time};
+pub(crate) use canto_animation::{Curve, Timing, list, time};
 #[derive(Default)]
 pub(crate) struct Transitions {
     bg: Timing,

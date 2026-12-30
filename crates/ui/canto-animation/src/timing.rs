@@ -2,7 +2,7 @@ use super::scalar;
 use cssparser::{Parser, Token};
 
 /// Preserve nested functions such as cubic-bezier(..., ...) as a single field.
-pub(crate) fn list(s: &str) -> Result<Vec<Vec<&str>>, String> {
+pub fn list(s: &str) -> Result<Vec<Vec<&str>>, String> {
     let mut p = Parser::new(s);
     let mut items = vec![vec![]];
     while !p.is_exhausted() {
@@ -34,7 +34,7 @@ pub(crate) fn list(s: &str) -> Result<Vec<Vec<&str>>, String> {
     Ok(items)
 }
 
-pub(crate) fn time(value: &str) -> Result<f64, String> {
+pub fn time(value: &str) -> Result<f64, String> {
     let (s, unit) = if let Some(ms) = value.strip_suffix("ms") {
         (ms, 1000.)
     } else if value == "0" {
@@ -53,7 +53,7 @@ pub(crate) fn time(value: &str) -> Result<f64, String> {
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
-pub(crate) struct Timing {
+pub struct Timing {
     pub seconds: f64,
     pub delay: f64,
     pub curve: Curve,
@@ -106,7 +106,7 @@ impl Timing {
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
-pub(crate) enum Curve {
+pub enum Curve {
     #[default]
     Linear,
     Bezier([f32; 4]),
@@ -243,7 +243,7 @@ impl Curve {
 
 /// Closed-form evolution of x'' + damping*x' + stiffness*x = 0.
 /// x is the signed displacement from a fixed target, with mass divided out.
-pub(crate) fn spring_step(x: f64, v: f64, stiffness: f64, damping: f64, t: f64) -> (f64, f64) {
+pub fn spring_step(x: f64, v: f64, stiffness: f64, damping: f64, t: f64) -> (f64, f64) {
     let d = damping * 0.5;
     let disc = d * d - stiffness;
     if disc > 0. {

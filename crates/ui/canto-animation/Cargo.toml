@@ -1,0 +1,12 @@
+[package]
+name = "canto-animation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Window-independent timelines, easing, drag springs and Lottie transforms"
+
+[dependencies]
+canto-core.workspace = true
+cssparser.workspace = true
+serde_json.workspace = true

@@ -610,6 +610,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "canto-animation"
+version = "1.0.0-rc.2"
+dependencies = [
+ "canto-core",
+ "cssparser",
+ "serde_json",
+]
+
+[[package]]
 name = "canto-canvas"
 version = "1.0.0-rc.2"
 dependencies = [
@@ -617,10 +626,12 @@ dependencies = [
  "accesskit_winit",
  "arboard",
  "base64",
+ "canto-animation",
  "canto-compositor",
  "canto-core",
  "canto-css",
  "canto-gpu",
+ "canto-layout",
  "canto-paint",
  "canto-render",
  "canto-shader",
@@ -700,6 +711,14 @@ version = "1.0.0-rc.2"
 dependencies = [
  "pollster 0.4.0",
  "wgpu",
+]
+
+[[package]]
+name = "canto-layout"
+version = "1.0.0-rc.2"
+dependencies = [
+ "cssparser",
+ "taffy",
 ]
 
 [[package]]

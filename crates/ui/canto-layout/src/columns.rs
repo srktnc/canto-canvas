@@ -21,7 +21,7 @@ fn boundary(s: &str) -> Result<Break, String> {
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
-pub(crate) struct Columns {
+pub struct Columns {
     count: Option<usize>,
     width: Option<f32>,
     sequential: bool,
@@ -101,7 +101,7 @@ struct Item {
     top: f32,
 }
 
-pub(crate) struct ColumnLayout {
+pub struct ColumnLayout {
     parent: NodeId,
     count: usize,
     limit: Option<f32>,

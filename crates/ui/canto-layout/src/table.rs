@@ -3,7 +3,7 @@
 use taffy::prelude::*;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
-pub(crate) struct Table {
+pub struct Table {
     container: bool,
     row: bool,
     fixed: bool,
@@ -62,7 +62,7 @@ fn in_flow(tree: &TaffyTree<usize>, parent: NodeId) -> Vec<NodeId> {
         .collect()
 }
 
-pub(crate) fn arrange_table(
+pub fn arrange_table(
     tree: &mut TaffyTree<usize>,
     parent: NodeId,
     table: Table,

@@ -1,0 +1,11 @@
+[package]
+name = "canto-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CSS layout properties, columns, table and subgrid layout on Taffy"
+
+[dependencies]
+cssparser.workspace = true
+taffy.workspace = true

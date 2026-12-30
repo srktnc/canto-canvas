@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/ui/canto-animation",
+    "crates/ui/canto-layout",
     "crates/ui/canto-css",
     "crates/graphics/canto-compositor",
     "crates/graphics/canto-shader",
@@ -18,6 +20,8 @@ edition = "2024"
 repository = "https://github.com/srktnc/canto-canvas"
 
 [workspace.dependencies]
+canto-animation = { path = "crates/ui/canto-animation", version = "=1.0.0-rc.2" }
+canto-layout = { path = "crates/ui/canto-layout", version = "=1.0.0-rc.2" }
 canto-css = { path = "crates/ui/canto-css", version = "=1.0.0-rc.2" }
 canto-compositor = { path = "crates/graphics/canto-compositor", version = "=1.0.0-rc.2" }
 canto-shader = { path = "crates/graphics/canto-shader", version = "=1.0.0-rc.2" }
@@ -115,6 +119,8 @@ web-time.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [dependencies]
+canto-animation.workspace = true
+canto-layout.workspace = true
 canto-css.workspace = true
 canto-compositor.workspace = true
 canto-shader.workspace = true

@@ -48,7 +48,7 @@ fn tracks(
     (sizes, names, length(gap))
 }
 
-pub(crate) fn resolve_subgrid(
+pub fn resolve_subgrid(
     tree: &TaffyTree<usize>,
     parent: NodeId,
     child: NodeId,
