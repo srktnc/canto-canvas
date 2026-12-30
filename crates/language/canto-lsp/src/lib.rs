@@ -58,6 +58,29 @@ pub fn position(text: &str, byte: usize) -> Value {
     json!({"line":prefix.bytes().filter(|b|*b==b'\n').count(),"character":prefix.rsplit('\n').next().unwrap_or("").encode_utf16().count()})
 }
 pub fn symbols(text: &str) -> Vec<(&str, &str, usize)> {
+    // Keep completion useful while the view following a valid header is incomplete.
+    if text.trim_start().starts_with("component ") {
+        let mut out = Vec::new();
+        if let Some((_, body)) = text.split_once('{') {
+            for decl in body.split(';') {
+                let Some((kind, rest)) = decl.trim().split_once(char::is_whitespace) else {
+                    break;
+                };
+                if !matches!(kind, "prop" | "state") {
+                    break;
+                }
+                let Some((name, ty)) = rest.split_once(':') else {
+                    break;
+                };
+                let name = name.trim();
+                let ty = ty.split('=').next().unwrap_or_default().trim();
+                if !name.is_empty() && !ty.is_empty() {
+                    out.push((name, ty, name.as_ptr() as usize - text.as_ptr() as usize));
+                }
+            }
+        }
+        return out;
+    }
     let Ok(doc) = roxmltree::Document::parse(text) else {
         return vec![];
     };
@@ -160,4 +183,18 @@ fn positions_count_utf16_code_units() {
 #[test]
 fn rejects_oversized_frames_before_reading_content() {
     assert!(receive(&mut "Content-Length: 8388609\r\n\r\n".as_bytes()).is_err());
+}
+
+#[test]
+fn rjx_state_hover_and_definition_are_utf16() {
+    let text = "component Card {prop title:String; state count: i32=0; view {<span>🍎{count}";
+    let params = json!({"textDocument":{"uri":"file:///a.rjx"},"position":position(text,text.rfind("count").unwrap())});
+    assert_eq!(
+        lookup(text, &params, true)["contents"]["value"],
+        "count: i32"
+    );
+    assert_eq!(
+        lookup(text, &params, false)["range"]["start"],
+        position(text, text.find("count").unwrap())
+    );
 }

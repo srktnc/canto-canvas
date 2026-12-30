@@ -5,7 +5,11 @@ use std::io::{BufRead, Write};
 
 use canto_lsp::{byte_at, lookup, position, receive, row_fields, send, symbols};
 fn diagnostics(uri: &str, text: &str) -> Vec<Value> {
-    let error = if uri.ends_with(".css") {
+    let error = if uri.ends_with(".rjx") {
+        canto_canvas::compiler::compile_rjx(text)
+            .err()
+            .map(|e| (0, 0, e))
+    } else if uri.ends_with(".css") {
         if let Ok(edits) = canto_canvas::compiler::diagnostic::property_suggestions(text)
             && !edits.is_empty()
         {
@@ -75,6 +79,36 @@ fn complete(text: &str, params: &Value, css: bool) -> Value {
         return Value::Array(completions(false));
     };
     let prefix = &text[..i];
+    if params["textDocument"]["uri"]
+        .as_str()
+        .is_some_and(|uri| uri.ends_with(".rjx"))
+    {
+        let mut items = if prefix.rfind("style {") > prefix.rfind("view {") {
+            completions(true)
+        } else {
+            completions(false)
+        };
+        items.extend(
+            symbols(text)
+                .into_iter()
+                .map(|(name, ty, _)| json!({"label":name,"detail":ty,"kind":6})),
+        );
+        items.extend(
+            [
+                "component",
+                "prop",
+                "state",
+                "view",
+                "style",
+                "@click",
+                "if",
+                "for",
+            ]
+            .into_iter()
+            .map(|word| json!({"label":word,"kind":14})),
+        );
+        return Value::Array(items);
+    }
     if prefix.rfind("<Style>") > prefix.rfind("</Style>") {
         return Value::Array(completions(true));
     }
@@ -270,4 +304,23 @@ fn field_completion_is_scoped_and_definitions_point_to_the_record() {
         position(text, text.find("year").unwrap())
     );
     assert!(lookup(text, &pos(text.rfind("year").unwrap() + 1), true).is_null());
+}
+
+#[test]
+fn rjx_buffers_use_the_frontend_and_offer_state_completions() {
+    let src = "component A { state n:i32=0; view {<span>{n}</span>} }";
+    assert!(diagnostics("file:///a.rjx", src).is_empty());
+    assert_eq!(
+        diagnostics("file:///a.rjx", &src.replace("{n}", "{missing}")).len(),
+        1
+    );
+    let params = json!({"textDocument":{"uri":"file:///a.rjx"},"position":position(src,src.find("{n}").unwrap()+1)});
+    let result = complete(src, &params, false);
+    assert!(
+        result
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["label"] == "n")
+    );
 }
